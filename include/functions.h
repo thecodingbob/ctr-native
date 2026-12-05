@@ -912,6 +912,18 @@ void MM_QuickRace_RequestStart(struct RectMenu *mainMenu);
 void MM_QuickRace_SetupRace(void);
 void MM_MenuProc_Main(struct RectMenu *mainMenu);
 void MM_ConfigMenu_Open(struct RectMenu *returnMenu, enum ConfigMenuContext context);
+/* Show the menu again as it was left, after a trip through a level. */
+void MM_ConfigMenu_Resume(struct RectMenu *returnMenu);
+void MM_CustomContent_PreviewCaptured(b32 saved);
+struct NativeTrackMetadata;
+void MM_TrackPreviewCapture_Start(const struct NativeTrackMetadata *track);
+// True until the requested track load can start; the menu must not move on.
+bool MM_TrackPreviewCapture_Pending(void);
+// True while the level being loaded or running is there only to be looked at:
+// no pickups, countdown or race HUD, and a hidden, motionless kart that only
+// anchors the camera on the start line.
+bool MM_TrackPreviewCapture_SceneOnly(void);
+void MM_TrackPreviewCapture_Update(struct GameTracker *gGT);
 void MM_CustomContent_Open(struct RectMenu *menu, b32 allowImport);
 void MM_CustomContent_ResetNavigation(void);
 b32 MM_CustomContent_Update(struct RectMenu *menu);

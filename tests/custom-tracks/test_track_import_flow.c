@@ -49,14 +49,15 @@ static char s_lastTitle[256], s_lastAuthor[256];
 static enum NativeTextEditResult s_editResult;
 static size_t s_characterLimit;
 static const char *s_editValue;
-static int s_previewRetail, s_previewRestores;
+static int s_previewRetail, s_previewRestores, s_previewRequestsSinceRestore;
 static char s_previewIdentity[256];
 void MusicPreview_Request(int retail, const struct NativeTrackMetadata *track)
 {
 	s_previewRetail = retail;
+	s_previewRequestsSinceRestore++;
 	snprintf(s_previewIdentity, sizeof(s_previewIdentity), "%s", track != NULL ? track->identity : "");
 }
-void MusicPreview_Restore(void) { s_previewRestores++; }
+void MusicPreview_Restore(void) { s_previewRestores++; s_previewRequestsSinceRestore = 0; }
 int MusicPreview_Busy(void) { return 0; }
 static int s_musicRetail = -1;
 static char s_musicIdentity[256];
@@ -160,6 +161,28 @@ int NativeFolderDialog_Open(void) { s_dialogResult = NATIVE_FOLDER_DIALOG_PENDIN
 int NativeFileDialog_OpenPatch(void) { return NativeFolderDialog_Open(); }
 enum NativeFolderDialogResult NativeFolderDialog_Result(void) { return s_dialogResult; }
 const char *NativeFolderDialog_Path(void) { return "C:/source"; }
+int NativeFileDialog_OpenImage(void) { return NativeFolderDialog_Open(); }
+static int s_previewImports, s_previewImportResult;
+static const struct NativeTrackMetadata *s_captureTrack;
+static bool s_capturePending;
+void MM_TrackPreviewCapture_Start(const struct NativeTrackMetadata *track)
+{
+	s_captureTrack = track;
+	s_capturePending = true;
+	MusicPreview_Restore();
+}
+bool MM_TrackPreviewCapture_Pending(void) { return s_capturePending; }
+int NativeTrackPreview_Import(const struct NativeTrackMetadata *track, const char *source)
+{
+	s_previewImports += track != NULL && strcmp(source, "C:/source") == 0;
+	return s_previewImportResult;
+}
+void MM_TrackPreview_DrawWindow(const RECT *window, const struct NativeTrackMetadata *track, int reload)
+{
+	(void)window;
+	(void)track;
+	(void)reload;
+}
 const char *NativeAssets_GetAssetDir(void) { return "C:/assets"; }
 enum ExpandedLngString NativeContentPatch_PrepareFolder(const char *assets, const char *source) { (void)assets; (void)source; s_prepared++; return s_prepareError; }
 static int s_preparedCharacters;
@@ -377,6 +400,36 @@ int main(void)
 	MM_ContentImport_Update(0);
 	CTR_TEST_CHECK(strcmp(s_lastTitle, "New Name") == 0 && strcmp(s_lastAuthor, "Author") == 0,
 	               "enter saves the edited name without changing attribution");
+	s_trackReviewRow = TRACK_REVIEW_PREVIEW;
+	MM_ContentImport_Update(BTN_CROSS);
+	MM_TrackImport_GetReview(&view);
+	CTR_TEST_CHECK(view.previewTrack != NULL, "preview image opens its page for the reviewed track");
+	MM_ContentImport_Update(BTN_CROSS);
+	CTR_TEST_CHECK(s_trackPreviewPage.choosing, "import from file opens the image dialog");
+	s_dialogResult = NATIVE_FOLDER_DIALOG_CANCELLED;
+	MM_ContentImport_Update(0);
+	CTR_TEST_CHECK(!s_trackPreviewPage.choosing && s_previewImports == 0, "a cancelled dialog imports nothing");
+	MM_ContentImport_Update(BTN_CROSS);
+	s_dialogResult = NATIVE_FOLDER_DIALOG_SELECTED;
+	MM_ContentImport_Update(0);
+	CTR_TEST_CHECK(s_previewImports == 1 && s_trackPreviewPage.message != NULL, "an unreadable image is reported");
+	s_previewImportResult = 1;
+	MM_ContentImport_Update(BTN_CROSS);
+	s_dialogResult = NATIVE_FOLDER_DIALOG_SELECTED;
+	MM_ContentImport_Update(0);
+	CTR_TEST_CHECK(s_previewImports == 2 && s_trackPreviewPage.message == NULL, "a chosen image is imported");
+	s_trackPreviewPage.row = TRACK_PREVIEW_ROW_GENERATE;
+	MM_ContentImport_Update(BTN_CROSS);
+	CTR_TEST_CHECK(s_trackPreviewPage.open && !s_trackPreviewPage.choosing, "generate captures the reviewed track from its page");
+	CTR_TEST_CHECK(s_captureTrack != NULL && s_contentImportState == CONTENT_IMPORT_REVIEW && s_discards == 0,
+	               "generating keeps the review");
+	CTR_TEST_CHECK(s_previewRequestsSinceRestore == 0, "the capture waits for menu music that nothing requests away");
+	s_capturePending = false;
+	MM_ContentImport_Update(BTN_TRIANGLE);
+	MM_TrackImport_GetReview(&view);
+	CTR_TEST_CHECK(view.previewTrack == NULL && s_contentImportState == CONTENT_IMPORT_REVIEW && s_discards == 0,
+	               "back leaves the preview page but keeps the review");
+	s_sound = 0;
 	MM_ContentImport_Update(BTN_TRIANGLE);
 	CTR_TEST_CHECK(s_discards == 1 && s_commits == 0 && s_refresh == 0 && s_sound == 2 &&
 	               s_contentImportState == CONTENT_IMPORT_DISCARDING,
