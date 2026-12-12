@@ -1,4 +1,5 @@
 #include <common.h>
+#include <game/adventure-rules/AdventureSession.h>
 #include <character_icon.h>
 
 extern struct RectMenu menuArcadeRaceEnd;
@@ -83,6 +84,13 @@ static s32 RR_TeamTargetTime(struct GameTracker *gGT, s32 tier)
 	return GAMEPROG_RelicTargetTime(gGT->levelID, tier);
 }
 
+// A better time on a relic race shows the relic when its position gives nothing.
+static s32 RR_EndEvent_PodiumPrize(void)
+{
+	const int prize = AdventureSession_ShowPrize();
+	return prize != NOFUNC ? prize : STATIC_RELIC;
+}
+
 void RR_EndEvent_UnlockAward(void)
 {
 	if ((GAME_TRACKER->gameMode1 & ADVENTURE_MODE) == 0)
@@ -105,19 +113,14 @@ void RR_EndEvent_UnlockAward(void)
 
 	{
 		struct GameTracker *gGT;
-		u32 *rewards;
-		s32 rewardBit;
 
 		gGT = GAME_TRACKER;
 
 		if (tier >= RR_SAPPHIRE_RELIC_INDEX)
 		{
-			rewards = GAME_ADV_PROGRESS.rewards;
-			rewardBit = gGT->levelID + ADV_REWARD_FIRST_SAPPHIRE_RELIC;
-			if (!CHECK_ADV_BIT(rewards, rewardBit))
+			if (AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, AdventureSession_PadOfLevel(gGT->levelID), ADV_RELIC_SAPPHIRE))
 			{
-				UNLOCK_ADV_BIT(rewards, rewardBit);
-				gGT->podiumRewardID = STATIC_RELIC;
+				gGT->podiumRewardID = RR_EndEvent_PodiumPrize();
 				gGT->gameModeEnd |= NEW_RELIC;
 
 				if (gGT->levelID == TURBO_TRACK)
@@ -130,18 +133,13 @@ void RR_EndEvent_UnlockAward(void)
 
 	{
 		struct GameTracker *gGT;
-		u32 *rewards;
-		s32 rewardBit;
 
 		gGT = GAME_TRACKER;
 		if (tier >= RR_GOLD_RELIC_INDEX)
 		{
-			rewards = GAME_ADV_PROGRESS.rewards;
-			rewardBit = gGT->levelID + ADV_REWARD_FIRST_GOLD_RELIC;
-			if (!CHECK_ADV_BIT(rewards, rewardBit))
+			if (AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, AdventureSession_PadOfLevel(gGT->levelID), ADV_RELIC_GOLD))
 			{
-				UNLOCK_ADV_BIT(rewards, rewardBit);
-				gGT->podiumRewardID = STATIC_RELIC;
+				gGT->podiumRewardID = RR_EndEvent_PodiumPrize();
 				gGT->gameModeEnd |= NEW_RELIC;
 
 				RR_RELIC_TIME_1MIN = goldTarget / RR_RACE_TIME_ONE_MINUTE;
@@ -155,18 +153,13 @@ void RR_EndEvent_UnlockAward(void)
 
 	{
 		struct GameTracker *gGT;
-		u32 *rewards;
-		s32 rewardBit;
 
 		gGT = GAME_TRACKER;
 		if (tier >= RR_PLATINUM_RELIC_INDEX)
 		{
-			rewards = GAME_ADV_PROGRESS.rewards;
-			rewardBit = gGT->levelID + ADV_REWARD_FIRST_PLATINUM_RELIC;
-			if (!CHECK_ADV_BIT(rewards, rewardBit))
+			if (AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, AdventureSession_PadOfLevel(gGT->levelID), ADV_RELIC_PLATINUM))
 			{
-				UNLOCK_ADV_BIT(rewards, rewardBit);
-				gGT->podiumRewardID = STATIC_RELIC;
+				gGT->podiumRewardID = RR_EndEvent_PodiumPrize();
 				gGT->gameModeEnd |= NEW_RELIC;
 
 				RR_RELIC_TIME_1MIN = platinumTarget / RR_RACE_TIME_ONE_MINUTE;

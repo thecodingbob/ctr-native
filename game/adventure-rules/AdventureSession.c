@@ -1,0 +1,540 @@
+#include "AdventureSession.h"
+
+#include "AdventureRetailBits.h"
+#include "AdventureSave.h"
+#include "AdventureValidation.h"
+
+#include <ovr_232.h>
+#include <string.h>
+
+// Retail: rules built once from the game's own tables, progress read from the slot's reward bits.
+static struct AdventureRules s_retailRules;
+static bool s_retailRulesReady;
+static struct AdventureProgress s_retailProgress;
+static u32 s_retailProgressBits[ADV_PROGRESS_WORD_COUNT];
+static bool s_retailProgressReady;
+// The hub and portal of each pad the game has, which no rules change.
+static struct AdventureRetailPad s_pads[ADV_RULES_PAD_COUNT];
+
+const struct AdventureRules *AdventureSession_RetailRules(void)
+{
+	if (!s_retailRulesReady)
+	{
+		s16 tokenColors[ADV_RULES_RETAIL_LEVEL_COUNT];
+		s16 trophiesToOpen[ADV_RULES_RETAIL_LEVEL_COUNT];
+		for (int level = 0; level < ADV_RULES_RETAIL_LEVEL_COUNT; level++)
+		{
+			tokenColors[level] = data.metaDataLEV[level].ctrTokenGroupID;
+			trophiesToOpen[level] = data.metaDataLEV[level].numTrophiesToOpen;
+		}
+		const struct AdventureRetailSource source = {
+		    .hubTrackIDs = data.advHubTrackIDs,
+		    .tokenColorByLevel = tokenColors,
+		    .trophiesToOpenByLevel = trophiesToOpen,
+		    .keysNeededByHubID = D232.keysNeededByHub,
+		    .arenaLevels = {[ADV_HUB_N_SANITY_BEACH] = SKULL_ROCK,
+		                    [ADV_HUB_THE_LOST_RUINS] = RAMPAGE_RUINS,
+		                    [ADV_HUB_GLACIER_PARK] = ROCKY_ROAD,
+		                    [ADV_HUB_CITADEL_CITY] = NITRO_COURT},
+		    .relicOnlyLevels = {SLIDE_COLISEUM, TURBO_TRACK},
+		};
+		AdventureRules_InitRetail(&s_retailRules, &source);
+		AdventureRules_InitPads(s_pads, &source);
+		s_retailRulesReady = true;
+	}
+	return &s_retailRules;
+}
+
+int AdventureSession_TokenColor(int level)
+{
+	return level >= 0 && level < ADV_RULES_RETAIL_LEVEL_COUNT ? data.metaDataLEV[level].ctrTokenGroupID : 0;
+}
+
+// Rebuilt only when the reward bits differ from the ones it was read from, so
+// no write to them needs to announce itself.
+static const struct AdventureProgress *AdventureSession_RetailProgress(void)
+{
+	const u32 *rewards = GAME_ADV_PROGRESS.rewards;
+	if (!s_retailProgressReady || memcmp(s_retailProgressBits, rewards, sizeof(s_retailProgressBits)) != 0)
+	{
+		AdventureRetailBits_ReadProgress(rewards, AdventureSession_RetailRules(), &s_retailProgress);
+		memcpy(s_retailProgressBits, rewards, sizeof(s_retailProgressBits));
+		s_retailProgressReady = true;
+	}
+	return &s_retailProgress;
+}
+
+// A boss made available waits for the next arrival at a hub, where it is introduced.
+enum AdventureBossIntro
+{
+	ADV_BOSS_INTRO_NONE,
+	ADV_BOSS_INTRO_PENDING,
+	ADV_BOSS_INTRO_PLAYING,
+};
+
+// Custom: the rules a slot was created with and what its player has collected under them.
+static struct
+{
+	bool active;
+	struct AdventureRules rules;
+	struct AdventureProgress progress;
+	uint8_t prize;
+	uint8_t podiumKind;
+	bool prizeFromBoss;
+	bool podiumFromBoss;
+	bool hudPrizePending;
+	bool padEntered;
+	int enteredPad;
+	// How far the introduction of each hub's boss has gone.
+	uint8_t bossIntro[LOAD_ADV_HUB_COUNT];
+} s_custom;
+
+void *AdventureSession_State(void)
+{
+	return &s_custom;
+}
+
+int AdventureSession_StateSize(void)
+{
+	return (int)sizeof(s_custom);
+}
+
+bool AdventureSession_IsCustom(void)
+{
+	return s_custom.active;
+}
+
+const struct AdventureRules *AdventureSession_Rules(void)
+{
+	return s_custom.active ? &s_custom.rules : AdventureSession_RetailRules();
+}
+
+const struct AdventureProgress *AdventureSession_Progress(void)
+{
+	return s_custom.active ? &s_custom.progress : AdventureSession_RetailProgress();
+}
+
+void AdventureSession_BeginCustom(const struct AdventureRules *rules)
+{
+	memset(&s_custom, 0, sizeof(s_custom));
+	s_custom.rules = *rules;
+	s_custom.active = true;
+}
+
+void AdventureSession_ResumeCustom(const struct AdventureRules *rules, const struct AdventureSaveRecord *record)
+{
+	AdventureSession_BeginCustom(rules);
+	AdventureSave_ToProgress(record, rules, &s_custom.progress);
+}
+
+static void AdventureSession_CustomSummary(struct AdventureSummary *summary)
+{
+	const struct AdventureRewardTotals *totals = AdventureProgress_Totals(&s_custom.progress);
+	summary->trophies = totals->trophies;
+	summary->keys = totals->keys;
+	summary->relics = totals->sapphireRelics;
+	summary->percent = AdventureProgress_Percent(AdventureProgress_CompletedCount(&s_custom.progress), AdventureRules_PositionTotal(&s_custom.rules));
+}
+
+void AdventureSession_ExportCustom(struct AdventureSaveRecord *record)
+{
+	AdventureSave_FromProgress(record, &s_custom.progress);
+	AdventureSession_CustomSummary(&record->summary);
+}
+
+void AdventureSession_EndCustom(void)
+{
+	memset(&s_custom, 0, sizeof(s_custom));
+}
+
+bool AdventureSession_Met(int event)
+{
+	return s_custom.active ? AdventureValidation_EventOpen(&s_custom.rules, &s_custom.progress, event)
+	                       : AdventureValidation_RequirementMet(AdventureSession_Rules(), AdventureSession_Progress(), event);
+}
+
+bool AdventureSession_Won(int event)
+{
+	return AdventureProgress_IsGranted(AdventureSession_Progress(), event, 0);
+}
+
+static const struct AdventurePortal *AdventureSession_PortalOfPad(int pad)
+{
+	AdventureSession_RetailRules();
+	if (pad < 0 || pad >= ADV_RULES_PAD_COUNT || s_pads[pad].hub < 0)
+	{
+		return NULL;
+	}
+	return &AdventureSession_Rules()->portals[s_pads[pad].hub][s_pads[pad].portal];
+}
+
+int AdventureSession_PadEvent(int kind, int pad)
+{
+	const struct AdventurePortal *portal = AdventureSession_PortalOfPad(pad);
+	return portal && kind >= 0 && kind < ADV_EVENT_KIND_COUNT ? portal->events[kind] : -1;
+}
+
+int AdventureSession_RaceDestination(int pad)
+{
+	const struct AdventurePortal *portal = AdventureSession_PortalOfPad(pad);
+	return portal && portal->level >= 0 ? portal->level : pad;
+}
+
+int AdventureSession_ChallengeReward(int pad)
+{
+	int event = AdventureSession_PadEvent(ADV_EVENT_CTR_CHALLENGE, pad);
+	if (event < 0)
+	{
+		event = AdventureSession_PadEvent(ADV_EVENT_CRYSTAL_ARENA, pad);
+	}
+	return event < 0 ? ADV_REWARD_KIND_TOKEN_RED : AdventureSession_Rules()->events[event].positions[0];
+}
+
+int AdventureSession_EnterPad(int pad)
+{
+	if (s_custom.active)
+	{
+		s_custom.padEntered = true;
+		s_custom.enteredPad = pad;
+	}
+	return AdventureSession_RaceDestination(pad);
+}
+
+int AdventureSession_PadOfLevel(int level)
+{
+	// A level the entered pad does not play was reached some other way.
+	bool entered = s_custom.active && s_custom.padEntered && AdventureSession_RaceDestination(s_custom.enteredPad) == level;
+	return entered ? s_custom.enteredPad : level;
+}
+
+static bool AdventureSession_DescribeUnlock(const struct AdventureRequirement *requirement, struct AdventureUnlockProgress *result)
+{
+	struct AdventureClause clause;
+	if (!AdventureRules_UnlockClause(requirement, &clause))
+	{
+		return false;
+	}
+	result->counter = clause.counter;
+	result->needed = clause.amount;
+	result->owned = AdventureValidation_ClauseHave(AdventureSession_Progress(), &clause);
+	result->color = clause.counter == ADV_COUNTER_TOKEN_COLOR ? clause.arg : 0;
+	return true;
+}
+
+int AdventureSession_PadActivation(int pad)
+{
+	const struct AdventurePortal *portal = AdventureSession_PortalOfPad(pad);
+	return portal ? AdventureProgress_PortalUnlockEvent(AdventureSession_Progress(), portal) : -1;
+}
+
+bool AdventureSession_UnlockProgress(int pad, struct AdventureUnlockProgress *result)
+{
+	int event = AdventureSession_PadActivation(pad);
+	return event >= 0 && AdventureSession_DescribeUnlock(AdventureRules_Access(AdventureSession_Rules(), event), result);
+}
+
+int AdventureSession_FindDoor(int hubLevel, int id)
+{
+	return AdventureRules_FindDoor(AdventureSession_Rules(), AdventureRules_HubOfLevel(hubLevel), id);
+}
+
+bool AdventureSession_DoorOpen(int door)
+{
+	return AdventureProgress_IsDoorOpen(AdventureSession_Progress(), door);
+}
+
+bool AdventureSession_DoorRequirementMet(int door)
+{
+	const struct AdventureRules *rules = AdventureSession_Rules();
+	return door >= 0 && door < ADV_RULES_DOOR_COUNT &&
+	       AdventureValidation_RequirementSatisfied(rules, AdventureSession_Progress(), &rules->doors[door].requirement);
+}
+
+bool AdventureSession_DoorUnlockProgress(int door, struct AdventureUnlockProgress *result)
+{
+	return door >= 0 && door < ADV_RULES_DOOR_COUNT &&
+	       AdventureSession_DescribeUnlock(&AdventureSession_Rules()->doors[door].requirement, result);
+}
+
+void AdventureSession_OpenDoor(int door)
+{
+	if (s_custom.active)
+	{
+		AdventureProgress_OpenDoor(&s_custom.progress, door);
+		return;
+	}
+	AdventureRetailBits_OpenDoor(GAME_ADV_PROGRESS.rewards, door);
+}
+
+int AdventureSession_BossEvent(int hubLevel)
+{
+	return AdventureRules_FindEvent(AdventureSession_Rules(), ADV_EVENT_BOSS, AdventureRules_HubOfLevel(hubLevel), ADV_RULES_OXIDE_PORTAL);
+}
+
+int AdventureSession_RelicBest(int level)
+{
+	int event = AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, level);
+	for (int grade = ADV_RELIC_PLATINUM; grade >= ADV_RELIC_SAPPHIRE; grade--)
+	{
+		if (event >= 0 && AdventureProgress_IsGranted(AdventureSession_Progress(), event, grade))
+		{
+			return grade;
+		}
+	}
+	return -1;
+}
+
+int AdventureSession_RelicNext(int level)
+{
+	int best = AdventureSession_RelicBest(level);
+	return best >= ADV_RELIC_PLATINUM ? ADV_RELIC_PLATINUM : best + 1;
+}
+
+static int AdventureSession_FinaleEvent(void)
+{
+	return AdventureRules_FindEvent(AdventureSession_Rules(), ADV_EVENT_FINAL_BOSS, ADV_HUB_GEM_STONE_VALLEY, ADV_RULES_OXIDE_PORTAL);
+}
+
+bool AdventureSession_FinaleWon(void)
+{
+	return AdventureSession_Won(AdventureSession_FinaleEvent());
+}
+
+bool AdventureSession_AllRelicsOfGrade(int grade)
+{
+	const struct AdventureRules *rules = AdventureSession_Rules();
+	for (int event = 0; event < rules->eventCount; event++)
+	{
+		if (rules->events[event].kind == ADV_EVENT_RELIC_RACE &&
+		    !AdventureProgress_IsGranted(AdventureSession_Progress(), event, grade))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool AdventureSession_PadWon(int kind, int pad)
+{
+	return AdventureSession_Won(AdventureSession_PadEvent(kind, pad));
+}
+
+void AdventureSession_Summary(const u32 *rewards, struct AdventureSummary *summary)
+{
+	if (!AdventureSession_IsCustom())
+	{
+		AdventureRetailBits_Summary(rewards, summary);
+		return;
+	}
+	AdventureSession_CustomSummary(summary);
+}
+
+bool AdventureSession_FinaleOffered(void)
+{
+	int event = AdventureSession_FinaleEvent();
+	if (s_custom.active || event < 0)
+	{
+		return AdventureSession_Met(event);
+	}
+	// Retail allows the rematch as soon as all relics are collected.
+	return AdventureSession_Progress()->totals.sapphireRelics >= ADV_OXIDE_FINAL_RELIC_COUNT;
+}
+
+bool AdventureSession_RelicBroughtFinale(void)
+{
+	if (!AdventureSession_FinaleOffered())
+	{
+		return false;
+	}
+	const struct AdventureRequirement *requirement = AdventureRules_Access(AdventureSession_Rules(), AdventureSession_FinaleEvent());
+	for (int i = 0; i < requirement->clauseCount; i++)
+	{
+		if (requirement->clauses[i].counter == ADV_COUNTER_RELICS)
+		{
+			return AdventureValidation_ClauseHave(AdventureSession_Progress(), &requirement->clauses[i]) == requirement->clauses[i].amount;
+		}
+	}
+	return false;
+}
+
+// Whether a hub's boss can be raced and is still to beat.
+static bool AdventureSession_BossOpen(int hub)
+{
+	const int boss = AdventureRules_FindEvent(AdventureSession_Rules(), ADV_EVENT_BOSS, hub, ADV_RULES_OXIDE_PORTAL);
+	return boss >= 0 && AdventureSession_Met(boss) && !AdventureSession_Won(boss);
+}
+
+static bool AdventureSession_GrantCustom(int event, int position)
+{
+	bool wasOpen[LOAD_ADV_HUB_COUNT];
+	for (int hub = 0; hub < LOAD_ADV_HUB_COUNT; hub++)
+	{
+		wasOpen[hub] = AdventureSession_BossOpen(hub);
+	}
+	if (!AdventureProgress_Grant(&s_custom.progress, &s_custom.rules, event, position))
+	{
+		return false;
+	}
+	for (int hub = 0; hub < LOAD_ADV_HUB_COUNT; hub++)
+	{
+		if (!wasOpen[hub] && AdventureSession_BossOpen(hub))
+		{
+			s_custom.bossIntro[hub] = ADV_BOSS_INTRO_PENDING;
+		}
+	}
+	return true;
+}
+
+bool AdventureSession_PodiumOpensBoss(int hubLevel)
+{
+	// Only retail trophies count towards a retail boss, so any podium that finds it open
+	// has just opened it.
+	const int hub = AdventureRules_HubOfLevel(hubLevel);
+	return AdventureSession_BossOpen(hub) && (!s_custom.active || s_custom.bossIntro[hub] != ADV_BOSS_INTRO_NONE);
+}
+
+// The hub whose boss is still to be introduced and can be walked into, or the one arrived at.
+static int AdventureSession_HubToIntroduce(int arrival)
+{
+	for (int hub = 0; hub < LOAD_ADV_HUB_COUNT; hub++)
+	{
+		// A hub the player cannot walk into could not be left either.
+		if (s_custom.bossIntro[hub] == ADV_BOSS_INTRO_PENDING && AdventureSession_BossOpen(hub))
+		{
+			return hub;
+		}
+	}
+	return arrival;
+}
+
+int AdventureSession_ArriveAtHub(int level, s16 *podiumRewardID)
+{
+	const int arrival = AdventureRules_HubOfLevel(level);
+	if (!s_custom.active || arrival < 0)
+	{
+		return level;
+	}
+	// The previous arrival is over, and its introductions with it.
+	for (int hub = 0; hub < LOAD_ADV_HUB_COUNT; hub++)
+	{
+		if (s_custom.bossIntro[hub] == ADV_BOSS_INTRO_PLAYING)
+		{
+			s_custom.bossIntro[hub] = ADV_BOSS_INTRO_NONE;
+		}
+	}
+	// The scene of a boss just beaten belongs to the hub returned to.
+	const bool beatBoss = *podiumRewardID != NOFUNC && s_custom.podiumFromBoss;
+	const bool stays = beatBoss || s_custom.bossIntro[arrival] == ADV_BOSS_INTRO_PENDING;
+	const int hubLevel = GEM_STONE_VALLEY + (stays ? arrival : AdventureSession_HubToIntroduce(arrival));
+	for (int hub = 0; hub < LOAD_ADV_HUB_COUNT; hub++)
+	{
+		if (s_custom.bossIntro[hub] == ADV_BOSS_INTRO_PENDING)
+		{
+			s_custom.bossIntro[hub] = ADV_BOSS_INTRO_PLAYING;
+		}
+	}
+	// The boss is introduced from a podium, which some races do not have.
+	if (*podiumRewardID == NOFUNC && AdventureSession_PodiumOpensBoss(hubLevel))
+	{
+		*podiumRewardID = AdventureSession_ShowPrize();
+	}
+	s_custom.hudPrizePending = *podiumRewardID == NOFUNC && s_custom.prize != ADV_REWARD_KIND_NONE;
+	if (s_custom.hudPrizePending)
+	{
+		AdventureSession_ShowPrize();
+	}
+	s_custom.prize = ADV_REWARD_KIND_NONE;
+	return hubLevel;
+}
+
+int AdventureSession_TakeHudPrize(void)
+{
+	if (!s_custom.hudPrizePending)
+	{
+		return NOFUNC;
+	}
+	s_custom.hudPrizePending = false;
+	return AdventureSession_PrizeModel(s_custom.podiumKind);
+}
+
+bool AdventureSession_Grant(int event, int position)
+{
+	const struct AdventureRules *rules = AdventureSession_Rules();
+	if (event < 0 || event >= rules->eventCount || position < 0 || position >= rules->events[event].positionCount ||
+	    AdventureProgress_IsGranted(AdventureSession_Progress(), event, position))
+	{
+		return false;
+	}
+	s_custom.prize = rules->events[event].positions[position];
+	s_custom.prizeFromBoss = rules->events[event].kind == ADV_EVENT_BOSS;
+	if (s_custom.active)
+	{
+		return AdventureSession_GrantCustom(event, position);
+	}
+	AdventureRetailBits_Grant(GAME_ADV_PROGRESS.rewards, rules, event, position);
+	return true;
+}
+
+int AdventureSession_ShowPrize(void)
+{
+	s_custom.podiumKind = s_custom.prize;
+	s_custom.podiumFromBoss = s_custom.prizeFromBoss;
+	return AdventureSession_PrizeModel(s_custom.prize);
+}
+
+int AdventureSession_ShownPositions(int event)
+{
+	return s_custom.active ? AdventureSession_Rules()->events[event].positionCount : 1;
+}
+
+int AdventureSession_PrizeModel(int rewardKind)
+{
+	switch (rewardKind)
+	{
+	case ADV_REWARD_KIND_TROPHY: return STATIC_TROPHY;
+	case ADV_REWARD_KIND_RELIC_SAPPHIRE:
+	case ADV_REWARD_KIND_RELIC_GOLD:
+	case ADV_REWARD_KIND_RELIC_PLATINUM: return STATIC_RELIC;
+	case ADV_REWARD_KIND_KEY: return STATIC_KEY;
+	default:
+		if (AdventureRules_GemColor(rewardKind) >= 0)
+		{
+			return STATIC_GEM;
+		}
+		return AdventureRules_TokenColor(rewardKind) >= 0 ? STATIC_TOKEN : NOFUNC;
+	}
+}
+
+bool AdventureSession_PodiumBeatBoss(void)
+{
+	return s_custom.podiumFromBoss;
+}
+
+int AdventureSession_PodiumReward(void)
+{
+	return s_custom.podiumKind;
+}
+
+bool AdventureSession_GrantPad(int kind, int pad, int position)
+{
+	return AdventureSession_Grant(AdventureSession_PadEvent(kind, pad), position);
+}
+
+int AdventureSession_BossEventByID(int bossID)
+{
+	if (bossID == ADV_BOSS_ID_OXIDE_FINAL)
+	{
+		return AdventureSession_FinaleEvent();
+	}
+	int hub = bossID < ADV_REWARD_BOSS_KEY_COUNT ? ADV_HUB_N_SANITY_BEACH + bossID : ADV_HUB_GEM_STONE_VALLEY;
+	return AdventureRules_FindEvent(AdventureSession_Rules(), ADV_EVENT_BOSS, hub, ADV_RULES_OXIDE_PORTAL);
+}
+
+bool AdventureSession_GrantBoss(int bossID)
+{
+	if (bossID == ADV_BOSS_ID_OXIDE_FINAL)
+	{
+		AdventureSession_Grant(AdventureSession_BossEventByID(ADV_BOSS_ID_OXIDE), 0);
+	}
+	return AdventureSession_Grant(AdventureSession_BossEventByID(bossID), 0);
+}

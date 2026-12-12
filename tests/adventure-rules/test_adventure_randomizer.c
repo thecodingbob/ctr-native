@@ -1,0 +1,258 @@
+#include <shared/ctr_test.h>
+#include <string.h>
+#include "retail_fixture.h"
+#include <common.h>
+#include <game/MixRNG/RngDeadCoed.c>
+#include <game/adventure-rules/AdventureRules.c>
+#include <game/adventure-rules/AdventureProgress.c>
+#include <game/adventure-rules/AdventureValidation.c>
+
+// Stand-ins for the session, which Apply reaches through the active rules.
+static struct AdventureRules s_active;
+static int s_begun;
+
+static struct AdventureRules s_retail;
+static const struct RetailFixture *s_fixture;
+
+int AdventureSession_TokenColor(int level)
+{
+	return s_fixture->source.tokenColorByLevel[level];
+}
+
+const struct AdventureRules *AdventureSession_RetailRules(void)
+{
+	return &s_retail;
+}
+
+void AdventureSession_BeginCustom(const struct AdventureRules *rules)
+{
+	s_active = *rules;
+	s_begun++;
+}
+
+#include <game/adventure-rules/AdventureRandomizer.c>
+
+static bool IsArena(int level)
+{
+	return level >= NITRO_COURT && level <= LAB_BASEMENT;
+}
+
+static const struct AdventureRandomizerOptions destinationsOnly = {.destinations = true};
+
+static int Count(const struct AdventureRules *rules, int rewardKind)
+{
+	int count = 0;
+	for (int event = 0; event < rules->eventCount; event++)
+	{
+		for (int position = 0; position < rules->events[event].positionCount; position++)
+		{
+			count += rules->events[event].positions[position] == rewardKind;
+		}
+	}
+	return count;
+}
+
+static int KeysOnBosses(const struct AdventureRules *rules)
+{
+	int count = 0;
+	for (int event = 0; event < rules->eventCount; event++)
+	{
+		for (int position = 0; position < rules->events[event].positionCount; position++)
+		{
+			count += rules->events[event].kind == ADV_EVENT_BOSS && rules->events[event].positions[position] == ADV_REWARD_KIND_KEY;
+		}
+	}
+	return count;
+}
+
+int main(void)
+{
+	struct RetailFixture retail;
+	RetailFixture_Init(&retail);
+	s_fixture = &retail;
+	struct AdventureRules original;
+	AdventureRules_InitRetail(&original, &retail.source);
+
+	CTR_TEST_SECTION("Destinations");
+	int unsuited = 0;
+	int duplicates = 0;
+	int changedGates = 0;
+	int arenaAtRacePortal = 0;
+	int raceAtArenaPortal = 0;
+	int raceAtRelicOnly = 0;
+	int dropped = 0;
+	int bare = 0;
+	for (uint32_t seed = 1; seed <= 500; seed++)
+	{
+		struct AdventureRules rules = original;
+		AdventureRandomizer_Destinations(&rules, seed);
+		bool played[GEM_STONE_VALLEY] = {0};
+		for (int hub = 0; hub < LOAD_ADV_HUB_COUNT; hub++)
+		{
+			for (int id = 0; id < ADV_RULES_PORTAL_LOOKUP_COUNT; id++)
+			{
+				const struct AdventurePortal *portal = &rules.portals[hub][id];
+				changedGates += memcmp(portal->access, original.portals[hub][id].access, sizeof(portal->access)) != 0;
+				if (portal->level >= 0)
+				{
+					duplicates += played[portal->level];
+					played[portal->level] = true;
+				}
+			}
+		}
+		for (int event = 0; event < rules.eventCount; event++)
+		{
+			const struct AdventureEvent *entry = &rules.events[event];
+			int level = rules.portals[entry->hub][entry->portal].level;
+			unsuited += level >= 0 && !AdventureRules_Hosts(entry->kind, level);
+			if (entry->kind == ADV_EVENT_TROPHY_RACE)
+			{
+				const struct AdventurePortal *portal = &rules.portals[entry->hub][entry->portal];
+				bare += portal->events[ADV_EVENT_RELIC_RACE] < 0 ||
+				        (AdventureRules_Hosts(ADV_EVENT_CTR_CHALLENGE, level) && portal->events[ADV_EVENT_CTR_CHALLENGE] < 0);
+			}
+			arenaAtRacePortal += entry->kind == ADV_EVENT_CRYSTAL_ARENA && entry->portal != ADV_RULES_ARENA_PORTAL;
+		}
+		raceAtArenaPortal += AdventureRules_FindEvent(&rules, ADV_EVENT_TROPHY_RACE, ADV_HUB_N_SANITY_BEACH, ADV_RULES_ARENA_PORTAL) >= 0;
+		raceAtRelicOnly += AdventureRules_FindEvent(&rules, ADV_EVENT_TROPHY_RACE, ADV_HUB_GEM_STONE_VALLEY, ADV_RULES_RELIC_ONLY_SLIDE) >= 0;
+		dropped += rules.eventCount < original.eventCount;
+	}
+	CTR_TEST_CHECK_EQ(unsuited, 0, "every event plays a track that hosts it");
+	CTR_TEST_CHECK_EQ(changedGates, 0, "shuffling destinations leaves both portal gates untouched");
+	CTR_TEST_CHECK_EQ(duplicates, 0, "no two portals play one track");
+	CTR_TEST_CHECK(arenaAtRacePortal > 100, "a race portal can come to host a crystal challenge");
+	CTR_TEST_CHECK(raceAtArenaPortal > 100, "an arena portal can come to host a race");
+	CTR_TEST_CHECK_EQ(bare, 0, "a trophy race comes with the challenges its track hosts");
+	CTR_TEST_CHECK(raceAtRelicOnly == 0, "a portal never gains an event it did not have");
+	CTR_TEST_CHECK(dropped > 100, "events a track does not host are dropped");
+
+	struct AdventureRules first = original;
+	struct AdventureRules again = original;
+	AdventureRandomizer_Destinations(&first, 77);
+	AdventureRandomizer_Destinations(&again, 77);
+	CTR_TEST_CHECK(memcmp(&first, &again, sizeof(first)) == 0, "a seed gives one arrangement");
+
+	CTR_TEST_SECTION("Adapting events to the track");
+	struct AdventureRules two;
+	AdventureRules_Clear(&two);
+	struct AdventureEvent trophy = {.kind = ADV_EVENT_TROPHY_RACE, .hub = ADV_HUB_N_SANITY_BEACH, .portal = 0};
+	struct AdventureEvent challenge = {.kind = ADV_EVENT_CTR_CHALLENGE, .hub = ADV_HUB_N_SANITY_BEACH, .portal = 0};
+	two.portals[trophy.hub][trophy.portal].level = SKULL_ROCK;
+	AdventureRules_AddEvent(&two, &trophy);
+	AdventureRules_AddEvent(&two, &challenge);
+	AdventureRandomizer_Adapt(&two);
+	CTR_TEST_CHECK(two.eventCount == 1 && AdventureRules_FindEvent(&two, ADV_EVENT_CRYSTAL_ARENA, ADV_HUB_N_SANITY_BEACH, 0) == 0 && IsArena(two.portals[trophy.hub][trophy.portal].level),
+	               "a trophy race on a battle level becomes a crystal challenge and the CTR challenge goes");
+
+	struct AdventureRules arena;
+	AdventureRules_Clear(&arena);
+	struct AdventureEvent crystals = {.kind = ADV_EVENT_CRYSTAL_ARENA, .hub = ADV_HUB_N_SANITY_BEACH, .portal = ADV_RULES_ARENA_PORTAL};
+	arena.portals[crystals.hub][crystals.portal].level = BLIZZARD_BLUFF;
+	AdventureRules_AddClause(&arena.portals[crystals.hub][crystals.portal].access[ADV_ACTIVATION_CHALLENGE], ADV_COUNTER_GEMS, 0, 3);
+	AdventureRules_AddEvent(&arena, &crystals);
+	AdventureRandomizer_Adapt(&arena);
+	const int gained = AdventureRules_FindEvent(&arena, ADV_EVENT_CTR_CHALLENGE, ADV_HUB_N_SANITY_BEACH, ADV_RULES_ARENA_PORTAL);
+	const int gainedRelic = AdventureRules_FindEvent(&arena, ADV_EVENT_RELIC_RACE, ADV_HUB_N_SANITY_BEACH, ADV_RULES_ARENA_PORTAL);
+	CTR_TEST_CHECK(arena.eventCount == 3 && AdventureRules_FindEvent(&arena, ADV_EVENT_TROPHY_RACE, ADV_HUB_N_SANITY_BEACH, ADV_RULES_ARENA_PORTAL) == 0 && gained >= 0 && gainedRelic >= 0,
+	               "a crystal challenge on a race track becomes the trophy race with its token and relic challenges");
+	CTR_TEST_CHECK(arena.events[gained].positions[0] == AdventureRules_TokenKind(retail.source.tokenColorByLevel[BLIZZARD_BLUFF]) &&
+	                   arena.events[gainedRelic].positions[ADV_RELIC_SAPPHIRE] == ADV_REWARD_KIND_RELIC_SAPPHIRE,
+	               "the challenges give what the track's own would");
+	CTR_TEST_CHECK(AdventureRules_Access(&arena, gainedRelic) == AdventureRules_Access(&arena, gained) && AdventureRules_Access(&arena, gained)->clauseCount == 1 &&
+	                   AdventureRules_Access(&arena, gained)->clauses[0].counter == ADV_COUNTER_GEMS,
+	               "both challenges inherit the portal gate even when it asks for gems");
+
+	int emptied = 0;
+	for (uint32_t seed = 1; seed <= 200; seed++)
+	{
+		struct AdventureRules rules = original;
+		AdventureRandomizer_Destinations(&rules, seed);
+		for (int portal = ADV_RULES_RELIC_ONLY_SLIDE; portal <= ADV_RULES_RELIC_ONLY_TURBO; portal++)
+		{
+			emptied += AdventureRules_FindEvent(&rules, ADV_EVENT_RELIC_RACE, ADV_HUB_GEM_STONE_VALLEY, portal) < 0 &&
+			           AdventureRules_FindEvent(&rules, ADV_EVENT_CRYSTAL_ARENA, ADV_HUB_GEM_STONE_VALLEY, portal) < 0;
+		}
+	}
+	CTR_TEST_CHECK_EQ(emptied, 0, "a relic-only portal always has something to play");
+
+	CTR_TEST_SECTION("Lowering thresholds");
+	int completable = 0;
+	int withDrops = 0;
+	for (uint32_t seed = 1; seed <= 200; seed++)
+	{
+		struct AdventureRules rules = original;
+		AdventureRandomizer_Destinations(&rules, seed);
+		completable += AdventureValidation_LowerThresholds(&rules);
+		withDrops += rules.eventCount < original.eventCount;
+	}
+	CTR_TEST_CHECK_EQ(completable, 200, "what the dropped events leave is always completable once the thresholds follow");
+	CTR_TEST_CHECK(withDrops > 100, "even though events were dropped");
+	struct AdventureRules fresh = original;
+	CTR_TEST_CHECK(AdventureValidation_LowerThresholds(&fresh) && memcmp(&fresh, &original, sizeof(fresh)) == 0, "a completable adventure keeps its thresholds");
+
+	CTR_TEST_SECTION("Rewards follow the role");
+	int traded = 0;
+	for (uint32_t seed = 1; seed <= 200; seed++)
+	{
+		struct AdventureRules rules = original;
+		AdventureRandomizer_Destinations(&rules, seed);
+		for (int event = 0; event < rules.eventCount; event++)
+		{
+			const struct AdventureEvent *entry = &rules.events[event];
+			traded += entry->kind == ADV_EVENT_CRYSTAL_ARENA && entry->positions[0] != ADV_REWARD_KIND_TOKEN_PURPLE;
+			traded += entry->kind == ADV_EVENT_TROPHY_RACE && entry->positions[0] != ADV_REWARD_KIND_TROPHY;
+		}
+	}
+	CTR_TEST_CHECK_EQ(traded, 0, "a crystal challenge always gives a token and a trophy race a trophy");
+	CTR_TEST_SECTION("Rewards");
+	const struct AdventureRandomizerOptions rewardsOnly = {.rewards = true};
+	const struct AdventureRandomizerOptions keysOnly = {.keys = true};
+	const struct AdventureRandomizerOptions both = {.rewards = true, .keys = true};
+	int changed = 0, countsKept = 0, keysStayed = 0, keysLeft = 0, keysMoved = 0, keysAlone = 0;
+	for (uint32_t seed = 1; seed <= 200; seed++)
+	{
+		struct AdventureRules rules = original;
+		AdventureRandomizer_Rewards(&rules, &rewardsOnly, seed);
+		changed += memcmp(&rules, &original, sizeof(rules)) != 0;
+		for (int kind = ADV_REWARD_KIND_NONE; kind <= ADV_REWARD_KIND_FINALE; kind++)
+		{
+			countsKept += Count(&rules, kind) != Count(&original, kind);
+		}
+		keysStayed += KeysOnBosses(&rules) != ADV_REWARD_BOSS_KEY_COUNT;
+		struct AdventureRules moved = original;
+		AdventureRandomizer_Rewards(&moved, &both, seed);
+		keysLeft += KeysOnBosses(&moved) < ADV_REWARD_BOSS_KEY_COUNT;
+		struct AdventureRules only = original;
+		AdventureRandomizer_Rewards(&only, &keysOnly, seed);
+		keysMoved += KeysOnBosses(&only) < ADV_REWARD_BOSS_KEY_COUNT;
+		keysAlone += Count(&only, ADV_REWARD_KIND_KEY) != ADV_REWARD_BOSS_KEY_COUNT || Count(&only, ADV_REWARD_KIND_TROPHY) != Count(&original, ADV_REWARD_KIND_TROPHY);
+	}
+	CTR_TEST_CHECK_EQ(changed, 200, "randomizing rewards moves them");
+	CTR_TEST_CHECK_EQ(countsKept, 0, "every kind of reward keeps its count");
+	CTR_TEST_CHECK_EQ(keysStayed, 0, "the keys stay on their bosses unless asked to move");
+	CTR_TEST_CHECK(keysLeft > 150 && keysMoved > 150, "asked to move, they leave the bosses, with the other rewards or alone");
+	CTR_TEST_CHECK_EQ(keysAlone, 0, "moving only the keys keeps every count");
+	struct AdventureRules finale = original;
+	AdventureRandomizer_Rewards(&finale, &both, 9);
+	CTR_TEST_CHECK_EQ(Count(&finale, ADV_REWARD_KIND_FINALE), Count(&original, ADV_REWARD_KIND_FINALE), "the finale is not dealt out");
+	int everything = 0;
+	for (uint32_t seed = 1; seed <= 100; seed++)
+	{
+		const struct AdventureRandomizerOptions all = {.destinations = true, .rewards = true, .keys = true};
+		s_retail = original;
+		everything += AdventureRandomizer_Apply(&all, seed) && AdventureValidation_Playable(&s_active);
+	}
+	CTR_TEST_CHECK_EQ(everything, 100, "everything together still gives a completable adventure");
+
+	CTR_TEST_SECTION("Active adventure");
+	s_retail = original;
+	memset(&s_active, 0, sizeof(s_active));
+	s_begun = 0;
+	CTR_TEST_CHECK(AdventureRandomizer_Apply(&destinationsOnly, 5) && s_begun == 1, "the active adventure becomes the randomized one");
+	CTR_TEST_CHECK(memcmp(&s_active, &original, sizeof(original)) != 0 && AdventureValidation_Playable(&s_active), "which can still be completed");
+	struct AdventureRules clean = s_active;
+	AdventureRules_RemoveEvent(&s_active, 0);
+	AdventureRandomizer_Apply(&destinationsOnly, 5);
+	CTR_TEST_CHECK(memcmp(&s_active, &clean, sizeof(clean)) == 0, "the active adventure does not matter, the original campaign is what is shuffled");
+	return CtrTest_Summary();
+}

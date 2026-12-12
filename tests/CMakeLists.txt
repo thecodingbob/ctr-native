@@ -178,6 +178,39 @@ ctr_add_test_suite(test_native_text_edit
     LIBRARIES SDL3::SDL3
 )
 
+ctr_add_test_suite(test_adventure_rules
+    SOURCES adventure-rules/test_adventure_rules.c
+)
+
+ctr_add_test_suite(test_adventure_retail_parity
+    SOURCES adventure-rules/test_adventure_retail_parity.c
+)
+
+ctr_add_test_suite(test_adventure_session
+    SOURCES adventure-rules/test_adventure_session.c
+)
+
+ctr_add_test_suite(test_adventure_randomizer
+    SOURCES adventure-rules/test_adventure_randomizer.c
+)
+
+ctr_add_test_suite(test_adventure_save
+    SOURCES adventure-rules/test_adventure_save.c
+)
+
+ctr_add_test_suite(test_adventure_rules_toml
+    SOURCES adventure-rules/test_adventure_rules_toml.c ${CMAKE_SOURCE_DIR}/platform/adventure-rules/native_adventure_rules_toml.c
+    LIBRARIES tomlc17
+)
+
+ctr_add_test_suite(test_adventure_rules_storage
+    SOURCES adventure-rules/test_adventure_rules_storage.c
+        ${CMAKE_SOURCE_DIR}/platform/adventure-rules/native_adventure_rules_toml.c
+        ${CMAKE_SOURCE_DIR}/platform/native_ini.c
+        ${CMAKE_SOURCE_DIR}/platform/native_external_file.c
+    LIBRARIES SDL3::SDL3 tomlc17
+)
+
 ctr_add_test_suite(test_level_info
     SOURCES test_level_info.c
 )

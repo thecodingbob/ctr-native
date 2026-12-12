@@ -37,6 +37,30 @@ void CDSYS_XAPauseForce(void)
 	s_stops++;
 }
 
+bool AdventureSession_FinaleOffered(void)
+{
+	return s_tracker.currAdvProfile.numRelics >= ADV_OXIDE_FINAL_RELIC_COUNT;
+}
+
+bool AdventureSession_RelicBroughtFinale(void)
+{
+	return AdventureSession_FinaleOffered();
+}
+
+// Whether the podium under test rewards a first boss win.
+static bool s_beatBoss;
+
+bool AdventureSession_PodiumBeatBoss(void)
+{
+	return s_beatBoss;
+}
+
+// A fresh adventure has not beaten Oxide twice.
+bool AdventureSession_FinaleWon(void)
+{
+	return false;
+}
+
 void CS_Podium_ClearTires(void)
 {
 }
@@ -106,16 +130,18 @@ void MainRaceTrack_RequestLoad(s16 level)
 	s_requestedLevel = level;
 }
 
+static bool s_goodGuy = true;
+static int s_voice;
+
 b32 VehPickupItem_MaskBoolGoodGuy(struct Driver *driver)
 {
 	(void)driver;
-	return 1;
+	return s_goodGuy;
 }
 
 int CDSYS_XAPlay(int category, int index)
 {
-	(void)category;
-	(void)index;
+	s_voice = category == 1 ? index : -1;
 	return 0;
 }
 
@@ -138,6 +164,7 @@ static void Reset(int mode, int index, CutscenePhase phase)
 	CS_PHASE = phase;
 	s_tracker.gameMode2 = VEH_FREEZE_PODIUM;
 	s_tracker.podiumRewardID = STATIC_KEY;
+	s_beatBoss = true;
 	s_stops = s_resumes = s_loads = s_prompts = 0;
 	s_levelRequests = 0;
 }
@@ -221,10 +248,49 @@ static void TestAllAutomaticSkips(void)
 	CTR_TEST_CHECK((s_pads.gamepad[0].buttonsTapped & BTN_START) == 0, "a chained scene skip also consumes the pause input");
 }
 
+static void TestBossDefeatFollowsTheBoss(void)
+{
+	CTR_TEST_SECTION("the boss defeat scene follows the boss, not the key");
+	struct Driver driver = {0};
+	struct Instance inst = {0};
+	struct Level level = {0};
+	struct SpawnPosRot podium = {0};
+	struct SpawnType2 spawns[2] = {0};
+	spawns[1].coords.posRot = &podium;
+	level.ptrSpawnType2_PosRot = spawns;
+	driver.instSelf = &inst;
+
+	// The player stands on the podium, so only the reward can send them to a boss scene.
+	Reset(BOSS_CUTSCENES_UNSKIPPABLE, ROO_START, CS_WAIT_INPUT);
+	s_tracker.drivers[0] = &driver;
+	s_tracker.level1 = &level;
+	CTR_TEST_CHECK(CS_Camera_BoolGotoBoss(), "a first boss win plays its scene");
+	s_tracker.podiumRewardID = STATIC_TROPHY;
+	CTR_TEST_CHECK(CS_Camera_BoolGotoBoss(), "whatever the boss gave");
+	s_tracker.podiumRewardID = STATIC_KEY;
+	s_beatBoss = false;
+	CTR_TEST_CHECK(!CS_Camera_BoolGotoBoss(), "a key won elsewhere plays none");
+}
+
+static void TestAwardVoice(void)
+{
+	CTR_TEST_SECTION("award voice");
+	Reset(BOSS_CUTSCENES_UNSKIPPABLE, ROO_START, CS_WAIT_INPUT);
+	s_tracker.podiumRewardID = NOFUNC;
+	CS_Podium_PlayAwardVoice(STATIC_TOKEN);
+	CTR_TEST_CHECK_EQ(s_voice, ADV_MASK_HINT_ID_CTR_TOKEN_AWARDED, "Aku Aku announces a token without a podium");
+	s_goodGuy = false;
+	CS_Podium_PlayAwardVoice(STATIC_KEY);
+	CTR_TEST_CHECK_EQ(s_voice, ADV_MASK_HINT_ID_KEY_AWARDED + ADV_MASK_HINT_UKA_UKA_XA_OFFSET, "Uka Uka announces the actual custom prize");
+	s_goodGuy = true;
+}
+
 int main(void)
 {
 	TestModesAndPrompt();
 	TestAllAutomaticSkips();
 	TestPodiumExitRequestsLoadOnce();
+	TestBossDefeatFollowsTheBoss();
+	TestAwardVoice();
 	return CtrTest_Summary();
 }

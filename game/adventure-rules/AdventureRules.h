@@ -1,0 +1,267 @@
+#ifndef ADVENTURE_RULES_H
+#define ADVENTURE_RULES_H
+
+// Owner of the Adventure event/reward model. A rules set lists the logical
+// events of one adventure, the reward each reward position grants, and
+// the destination each portal plays. Retail is one particular rules set;
+// nothing here reads or writes saved progress.
+
+#include <common.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+enum
+{
+	ADV_RULES_HUB_PORTAL_COUNT = ADV_REWARD_RACE_TRACK_COUNT / ADV_REWARD_HUB_COUNT,
+	ADV_RULES_TOKEN_COLOR_COUNT = 5,
+	ADV_RULES_RELIC_GRADE_COUNT = 3,
+	ADV_RULES_MAX_POSITIONS = ADV_RULES_RELIC_GRADE_COUNT,
+	// A race portal, including the two relic-only
+	// ones, can offer a trophy race, a CTR challenge and a relic race.
+	ADV_RULES_RACE_PORTAL_EVENTS = 3,
+	// Events per physical portal type: race portals, one arena and one boss garage per
+	// hub, the gem cups, and Oxide's garage with its first race and final challenge.
+	ADV_RULES_MAX_EVENTS = ADV_REWARD_RELIC_TRACK_COUNT * ADV_RULES_RACE_PORTAL_EVENTS + ADV_REWARD_HUB_COUNT +
+	                       ADV_REWARD_HUB_COUNT + ADV_REWARD_GEM_COUNT + 2,
+	ADV_RULES_CUP_TOKENS_NEEDED = 4,
+	// The hub doors are the retail door reward bits, in bit order.
+	ADV_RULES_DOOR_COUNT = ADV_REWARD_DOOR_GLACIER_PARK_TO_CITADEL_CITY - ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY + 1,
+	// A hub's only door, which needs no instance ID to tell it from another.
+	ADV_RULES_ANY_DOOR_ID = -1,
+	// Keys the beach door to Glacier Park asks for; the game hardcodes it.
+	ADV_RULES_BEACH_GLACIER_DOOR_KEYS = 2,
+	// A hub's portals are numbered so that no two physical ones share a number: the race
+	// portals, then the arena and Oxide's garage; Gem Stone Valley numbers its five cups from
+	// 0 and its two relic-only portals after Oxide's garage.
+	ADV_RULES_ARENA_PORTAL = ADV_RULES_HUB_PORTAL_COUNT,
+	ADV_RULES_OXIDE_PORTAL = ADV_RULES_HUB_PORTAL_COUNT + 1,
+	ADV_RULES_RELIC_ONLY_SLIDE = ADV_RULES_OXIDE_PORTAL + 1,
+	ADV_RULES_RELIC_ONLY_TURBO = ADV_RULES_OXIDE_PORTAL + 2,
+	// The game's own numbering of its pads: the race and battle levels, and the cups after them.
+	ADV_RULES_PAD_COUNT = ADVENTURE_CUP_SYNTHETIC_LEVEL_ID_BASE + ADV_REWARD_GEM_COUNT,
+	// Retail per-level tables are indexed by the race and battle levels, which precede the hubs.
+	ADV_RULES_RETAIL_LEVEL_COUNT = GEM_STONE_VALLEY,
+	ADV_RULES_MAX_CLAUSES = 4,
+	ADV_RULES_FULL_PERCENT = 101,
+	ADV_RULES_PORTAL_LOOKUP_COUNT = ADV_RULES_RELIC_ONLY_TURBO + 1,
+};
+
+// Hubs use the retail hub ID, which is the hub's level ID counted from Gem Stone
+// Valley, so tables such as keysNeededByHub index by it directly.
+enum AdventureHub
+{
+	ADV_HUB_GEM_STONE_VALLEY = GEM_STONE_VALLEY - GEM_STONE_VALLEY,
+	ADV_HUB_N_SANITY_BEACH = N_SANITY_BEACH - GEM_STONE_VALLEY,
+	ADV_HUB_THE_LOST_RUINS = THE_LOST_RUINS - GEM_STONE_VALLEY,
+	ADV_HUB_GLACIER_PARK = GLACIER_PARK - GEM_STONE_VALLEY,
+	ADV_HUB_CITADEL_CITY = CITADEL_CITY - GEM_STONE_VALLEY,
+};
+
+enum AdventureDoorIndex
+{
+	ADV_DOOR_BEACH_TO_GEMSTONE_VALLEY = ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY - ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY,
+	ADV_DOOR_GEMSTONE_VALLEY_TO_CUPS = ADV_REWARD_DOOR_GEMSTONE_VALLEY_TO_CUPS - ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY,
+	ADV_DOOR_BEACH_TO_GLACIER_PARK = ADV_REWARD_DOOR_BEACH_TO_GLACIER_PARK - ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY,
+	ADV_DOOR_LOST_RUINS_TO_GLACIER_PARK = ADV_REWARD_DOOR_LOST_RUINS_TO_GLACIER_PARK - ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY,
+	ADV_DOOR_GLACIER_PARK_TO_CITADEL_CITY = ADV_REWARD_DOOR_GLACIER_PARK_TO_CITADEL_CITY - ADV_REWARD_DOOR_BEACH_TO_GEMSTONE_VALLEY,
+};
+
+enum AdventureEventKind
+{
+	ADV_EVENT_TROPHY_RACE,
+	ADV_EVENT_CTR_CHALLENGE,
+	ADV_EVENT_RELIC_RACE,
+	ADV_EVENT_BOSS,
+	ADV_EVENT_CRYSTAL_ARENA,
+	ADV_EVENT_GEM_CUP,
+	ADV_EVENT_FINAL_BOSS,
+	ADV_EVENT_KIND_COUNT,
+};
+
+enum AdventureRewardKind
+{
+	ADV_REWARD_KIND_NONE,
+	ADV_REWARD_KIND_TROPHY,
+	ADV_REWARD_KIND_TOKEN_RED,
+	ADV_REWARD_KIND_TOKEN_GREEN,
+	ADV_REWARD_KIND_TOKEN_BLUE,
+	ADV_REWARD_KIND_TOKEN_YELLOW,
+	ADV_REWARD_KIND_TOKEN_PURPLE,
+	ADV_REWARD_KIND_RELIC_SAPPHIRE,
+	ADV_REWARD_KIND_RELIC_GOLD,
+	ADV_REWARD_KIND_RELIC_PLATINUM,
+	ADV_REWARD_KIND_KEY,
+	ADV_REWARD_KIND_GEM_RED,
+	ADV_REWARD_KIND_GEM_GREEN,
+	ADV_REWARD_KIND_GEM_BLUE,
+	ADV_REWARD_KIND_GEM_YELLOW,
+	ADV_REWARD_KIND_GEM_PURPLE,
+	ADV_REWARD_KIND_FINALE,
+	ADV_REWARD_KIND_COUNT,
+};
+
+// Relic grades order the reward positions of a relic race by time threshold.
+enum AdventureRelicGrade
+{
+	ADV_RELIC_SAPPHIRE,
+	ADV_RELIC_GOLD,
+	ADV_RELIC_PLATINUM,
+};
+
+// Requirements only ever compare a non-consumable counter or a completed event
+// against a threshold, so earning more can never lock anything again.
+enum AdventureCounter
+{
+	ADV_COUNTER_TROPHIES,
+	ADV_COUNTER_HUB_TROPHIES,
+	// Sapphire relics, the ones a retail requirement asks for.
+	ADV_COUNTER_RELICS,
+	ADV_COUNTER_GOLD_RELICS,
+	ADV_COUNTER_PLATINUM_RELICS,
+	ADV_COUNTER_KEYS,
+	ADV_COUNTER_GEMS,
+	ADV_COUNTER_TOKENS,
+	ADV_COUNTER_TOKEN_COLOR,
+	ADV_COUNTER_EVENT_WON,
+	ADV_COUNTER_COUNT,
+};
+
+struct AdventureClause
+{
+	uint8_t counter;
+	// Hub for hub trophies, color for color tokens, event index for a won event.
+	int8_t arg;
+	int16_t amount;
+};
+
+struct AdventureRequirement
+{
+	int clauseCount;
+	struct AdventureClause clauses[ADV_RULES_MAX_CLAUSES];
+};
+
+// A door between areas: it opens once its requirement is met and the player has seen
+// it open, which is progress of its own and not derived from the requirement.
+struct AdventureDoor
+{
+	// The hub the door stands in and the instance ID that tells it from the hub's others.
+	int8_t hub;
+	int16_t id;
+	struct AdventureRequirement requirement;
+};
+
+struct AdventureEvent
+{
+	uint8_t kind;
+	int8_t hub;
+	int8_t portal;
+	uint8_t positionCount;
+	// The reward kind each position grants.
+	uint8_t positions[ADV_RULES_MAX_POSITIONS];
+};
+
+enum AdventureActivation
+{
+	ADV_ACTIVATION_MAIN,
+	ADV_ACTIVATION_CHALLENGE,
+	ADV_ACTIVATION_COUNT,
+};
+
+struct AdventurePortal
+{
+	int16_t level; // -1 for a garage, cup or empty portal.
+	int8_t events[ADV_EVENT_KIND_COUNT]; // -1 for absent events.
+	struct AdventureRequirement access[ADV_ACTIVATION_COUNT];
+};
+
+struct AdventureRules
+{
+	int eventCount;
+	// Reward positions of all events, see RecountPositions.
+	int positionTotal;
+	struct AdventureEvent events[ADV_RULES_MAX_EVENTS];
+	struct AdventurePortal portals[LOAD_ADV_HUB_COUNT][ADV_RULES_PORTAL_LOOKUP_COUNT];
+	struct AdventureDoor doors[ADV_RULES_DOOR_COUNT];
+	// Needed to enter each hub, by hub ID.
+	struct AdventureRequirement hubAccess[LOAD_ADV_HUB_COUNT];
+};
+
+// Inputs retail owns outside this module: the four hubs' race tracks in hub and portal
+// order, the per-level token color group and trophies needed to open (ADV_RULES_RETAIL_LEVEL_COUNT entries), the keys
+// each retail hub ID asks for, each hub's arena, and the two relic-only levels.
+struct AdventureRetailSource
+{
+	const int16_t *hubTrackIDs;
+	const int16_t *tokenColorByLevel;
+	const int16_t *trophiesToOpenByLevel;
+	const int16_t *keysNeededByHubID;
+	// By hub ID; Gem Stone Valley has none.
+	int16_t arenaLevels[LOAD_ADV_HUB_COUNT];
+	int16_t relicOnlyLevels[ADV_REWARD_RELIC_TRACK_COUNT - ADV_REWARD_RACE_TRACK_COUNT];
+};
+
+void AdventureRules_InitRetail(struct AdventureRules *rules, const struct AdventureRetailSource *source);
+
+// An empty rules set: no events, no requirements, the doors in their places. Add events
+// with AdventureRules_AddEvent, fill the requirements, then call RecountPositions.
+void AdventureRules_Clear(struct AdventureRules *rules);
+
+// Turns an event into another kind at the same portal, which must not hold one of that
+// kind. A trophy race or crystal challenge takes the reward the original campaign gives that
+// kind (a trophy, the purple token); requirements still name the event.
+void AdventureRules_ChangeKind(struct AdventureRules *rules, int event, int kind);
+
+// Appends a copy of the event; its index, or -1 when the set is full, a field is out of
+// range, the game has no such portal, or the portal already hosts an event of that kind.
+int AdventureRules_AddEvent(struct AdventureRules *rules, const struct AdventureEvent *event);
+// The color group of a token reward kind, or -1 for any other kind, and the kind of a color group.
+int AdventureRules_TokenColor(int rewardKind);
+int AdventureRules_TokenKind(int color);
+int AdventureRules_GemColor(int rewardKind);
+int AdventureRules_GemKind(int color);
+
+void AdventureRules_RecountPositions(struct AdventureRules *rules);
+
+// Reward conditions of all events, including relic grades that grant nothing.
+int AdventureRules_PositionTotal(const struct AdventureRules *rules);
+
+// Takes an event out for good, with every clause that asked for it. Later events move down
+// one index, so this edits rules before any progress is kept under them.
+void AdventureRules_RemoveEvent(struct AdventureRules *rules, int event);
+
+// The hub a hub level is, or -1 for any other level.
+int AdventureRules_HubOfLevel(int level);
+
+// Returns the door index for a door standing in a hub, or -1.
+int AdventureRules_FindDoor(const struct AdventureRules *rules, int hub, int id);
+
+// Returns the event index for a physical portal and kind, or -1.
+int AdventureRules_FindEvent(const struct AdventureRules *rules, int kind, int hub, int portal);
+
+// The clause a pad advertises for a requirement: the last one that is not a won event,
+// so clauses run from prerequisites to the unlock itself. False when there is none.
+bool AdventureRules_UnlockClause(const struct AdventureRequirement *requirement, struct AdventureClause *unlock);
+
+// Whether the game has a portal where an event of this kind can stand. Every portal that
+// plays a track hosts any event that plays one: the track decides what suits it.
+bool AdventureRules_PortalExists(int kind, int hub, int portal);
+
+// Where the game's own pads stand: the hub and portal of the pad numbered by index, or a hub
+// of -1 for a level that is no pad. A pad keeps its place when it is made to play another track.
+struct AdventureRetailPad
+{
+	int8_t hub;
+	int8_t portal;
+};
+void AdventureRules_InitPads(struct AdventureRetailPad pads[ADV_RULES_PAD_COUNT], const struct AdventureRetailSource *source);
+
+// A standalone challenge uses the first activation. Otherwise it follows the opening race.
+int AdventureRules_Predecessor(const struct AdventurePortal *portal, int kind);
+const struct AdventureRequirement *AdventureRules_Access(const struct AdventureRules *rules, int event);
+struct AdventureRequirement *AdventureRules_EditAccess(struct AdventureRules *rules, int event);
+bool AdventureRules_Hosts(int kind, int level);
+void AdventureRules_OfferChallenges(struct AdventureRules *rules, int trophy, int color);
+
+bool AdventureRules_AddClause(struct AdventureRequirement *requirement, int counter, int arg, int amount);
+
+#endif

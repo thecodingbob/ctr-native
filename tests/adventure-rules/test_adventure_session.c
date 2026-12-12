@@ -1,0 +1,457 @@
+#include <shared/ctr_test.h>
+#include <string.h>
+#include "retail_fixture.h"
+#include <ovr_232.h>
+
+struct sData sdata_static;
+struct Data data;
+struct OverlayDATA_232 D232;
+
+#include <game/adventure-rules/AdventureRules.c>
+#include <game/adventure-rules/AdventureProgress.c>
+#include <game/adventure-rules/AdventureValidation.c>
+#include <game/adventure-rules/AdventureRetailBits.c>
+#include <game/adventure-rules/AdventureSave.c>
+#include <game/adventure-rules/AdventureSession.c>
+#include <game/adventure-rules/AdventureSlots.c>
+#include <game/adventure-rules/AdventureRulesFiles.c>
+
+// Stands in for the rules files: one result, and the rules to hand out when it is OK.
+static enum NativeAdventureRulesStorageResult s_storageResult;
+static struct AdventureRules s_storedRules;
+// Which slots have a rules file.
+static bool s_files[MEMCARD_ADV_PROFILE_COUNT];
+static bool s_writeFails;
+
+enum NativeAdventureRulesStorageResult NativeAdventureRulesStorage_Save(int slot, const struct AdventureRules *rules, uint32_t *digest)
+{
+	(void)rules;
+	if (s_writeFails)
+	{
+		return NATIVE_ADVENTURE_RULES_IO_ERROR;
+	}
+	s_files[slot] = true;
+	*digest = 77;
+	return NATIVE_ADVENTURE_RULES_OK;
+}
+
+void NativeAdventureRulesStorage_Delete(int slot)
+{
+	s_files[slot] = false;
+}
+
+enum NativeAdventureRulesStorageResult NativeAdventureRulesStorage_Load(int slot, uint32_t digest, struct AdventureRules *rules)
+{
+	(void)slot;
+	(void)digest;
+	*rules = s_storedRules;
+	return s_storageResult;
+}
+
+enum NativeAdventureRulesStorageResult NativeAdventureRulesStorage_Import(const char *path, struct AdventureRules *rules)
+{
+	(void)path;
+	*rules = s_storedRules;
+	return s_storageResult;
+}
+
+static struct AdventureRules s_exportedRules;
+enum NativeAdventureRulesStorageResult NativeAdventureRulesStorage_Export(const char *path, const struct AdventureRules *rules)
+{
+	(void)path;
+	s_exportedRules = *rules;
+	return s_writeFails ? NATIVE_ADVENTURE_RULES_IO_ERROR : NATIVE_ADVENTURE_RULES_OK;
+}
+
+static bool BossGarageOpen(int hubLevel)
+{
+	return AdventureSession_Met(AdventureSession_BossEvent(hubLevel));
+}
+
+static int ActivePercent(void)
+{
+	struct AdventureSummary summary;
+	AdventureSession_Summary(GAME_ADV_PROGRESS.rewards, &summary);
+	return summary.percent;
+}
+
+int main(void)
+{
+	struct RetailFixture retail;
+	RetailFixture_Init(&retail);
+	for (int level = 0; level < ADV_RULES_RETAIL_LEVEL_COUNT; level++)
+	{
+		data.metaDataLEV[level].ctrTokenGroupID = retail.colors[level];
+		data.metaDataLEV[level].numTrophiesToOpen = retail.trophiesToOpen[level];
+	}
+	memcpy(data.advHubTrackIDs, retail.hubTracks, sizeof(retail.hubTracks));
+	memcpy(D232.keysNeededByHub, retail.keysNeeded, sizeof(retail.keysNeeded));
+
+	CTR_TEST_SECTION("Session follows the slot's reward bits");
+	CTR_TEST_CHECK(!BossGarageOpen(N_SANITY_BEACH), "a new slot has every boss garage closed");
+	for (int i = 0; i < ADV_RULES_HUB_PORTAL_COUNT; i++)
+	{
+		UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_TROPHY + retail.hubTracks[i]);
+		CTR_TEST_CHECK(BossGarageOpen(N_SANITY_BEACH) == (i == ADV_RULES_HUB_PORTAL_COUNT - 1),
+		               "the beach garage opens with its fourth trophy and not before");
+	}
+	CTR_TEST_CHECK(!BossGarageOpen(THE_LOST_RUINS), "other hubs stay closed");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	CTR_TEST_CHECK(!BossGarageOpen(N_SANITY_BEACH), "a slot reset closes the garage again");
+
+	CTR_TEST_SECTION("Oxide's garage");
+	for (int key = 0; key < ADV_REWARD_BOSS_KEY_COUNT; key++)
+	{
+		CTR_TEST_CHECK(!BossGarageOpen(GEM_STONE_VALLEY), "Oxide stays closed until every key is held");
+		UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_BOSS_KEY + key);
+	}
+	CTR_TEST_CHECK(BossGarageOpen(GEM_STONE_VALLEY), "Oxide opens with the fourth key");
+	CTR_TEST_CHECK(AdventureSession_Progress()->totals.keys == ADV_REWARD_BOSS_KEY_COUNT, "the session progress counts the keys");
+
+	CTR_TEST_SECTION("Race destinations");
+	bool samePads = true;
+	for (int slot = 0; slot < ADV_REWARD_RACE_TRACK_COUNT; slot++)
+	{
+		samePads &= AdventureSession_RaceDestination(retail.hubTracks[slot]) == retail.hubTracks[slot];
+	}
+	CTR_TEST_CHECK(samePads, "retail pads play the track of their own number");
+	CTR_TEST_CHECK_EQ(AdventureSession_RaceDestination(SLIDE_COLISEUM), SLIDE_COLISEUM, "a relic-only pad plays its own track");
+	CTR_TEST_CHECK_EQ(AdventureSession_RaceDestination(SKULL_ROCK), SKULL_ROCK, "a pad without a race event plays the track of its number");
+	RetailFixture_Portal(&retail, &s_retailRules, CRASH_COVE)->level = ROO_TUBES;
+	CTR_TEST_CHECK_EQ(AdventureSession_RaceDestination(CRASH_COVE), ROO_TUBES, "a reassigned destination is read from the portal");
+	CTR_TEST_SECTION("Relic grades");
+	int gradeMismatches = 0;
+	for (int combo = 0; combo < 8; combo++)
+	{
+		memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+		bool sapphire = combo & 1;
+		bool gold = combo & 2;
+		bool platinum = combo & 4;
+		for (int i = 0; i < ADV_REWARD_RELIC_TRACK_COUNT; i++)
+		{
+			if (sapphire) { UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_SAPPHIRE_RELIC + i); }
+			if (gold) { UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_GOLD_RELIC + i); }
+			if (platinum) { UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_PLATINUM_RELIC + i); }
+		}
+		// What the clock and the HUD worked out from the bits.
+		int legacyNext = gold || platinum ? ADV_RELIC_PLATINUM : (sapphire ? ADV_RELIC_GOLD : ADV_RELIC_SAPPHIRE);
+		int legacyBest = platinum ? ADV_RELIC_PLATINUM : (gold ? ADV_RELIC_GOLD : (sapphire ? ADV_RELIC_SAPPHIRE : -1));
+		gradeMismatches += AdventureSession_RelicNext(CRASH_COVE) != legacyNext;
+		gradeMismatches += AdventureSession_RelicBest(CRASH_COVE) != legacyBest;
+	}
+	CTR_TEST_CHECK_EQ(gradeMismatches, 0, "relic grades follow the owned relic bits as the clock and HUD did");
+
+	CTR_TEST_SECTION("Finale and complete relic sets");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	CTR_TEST_CHECK(!AdventureSession_FinaleWon(), "the finale is not won on a new slot");
+	UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_BEAT_OXIDE_SECOND_BOSS);
+	CTR_TEST_CHECK(AdventureSession_FinaleWon(), "the second Oxide win marks the finale");
+	CTR_TEST_CHECK(!AdventureSession_AllRelicsOfGrade(ADV_RELIC_SAPPHIRE), "no relics is not a complete set");
+	for (int i = 0; i < ADV_REWARD_RELIC_TRACK_COUNT; i++)
+	{
+		UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_SAPPHIRE_RELIC + i);
+	}
+	CTR_TEST_CHECK(AdventureSession_AllRelicsOfGrade(ADV_RELIC_SAPPHIRE), "every sapphire relic is a complete set");
+	CTR_TEST_CHECK(!AdventureSession_AllRelicsOfGrade(ADV_RELIC_GOLD), "sapphire relics alone are not a gold set");
+
+	CTR_TEST_SECTION("Pause page reads");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_TROPHY + TIGER_TEMPLE);
+	UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_CTR_TOKEN + TIGER_TEMPLE);
+	UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_GEM + 2);
+	UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_PURPLE_TOKEN);
+	CTR_TEST_CHECK(AdventureSession_PadWon(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE), "the trophy of a track is read by its pad");
+	CTR_TEST_CHECK(!AdventureSession_PadWon(ADV_EVENT_TROPHY_RACE, COCO_PARK), "another track has no trophy");
+	CTR_TEST_CHECK(AdventureSession_PadWon(ADV_EVENT_CTR_CHALLENGE, TIGER_TEMPLE), "the CTR token of a track is read by its pad");
+	CTR_TEST_CHECK(AdventureSession_PadWon(ADV_EVENT_GEM_CUP, ADVENTURE_CUP_SYNTHETIC_LEVEL_ID_BASE + 2) &&
+	                   !AdventureSession_PadWon(ADV_EVENT_GEM_CUP, ADVENTURE_CUP_SYNTHETIC_LEVEL_ID_BASE + 1),
+	               "gems are read by cup");
+	CTR_TEST_CHECK(AdventureSession_PadWon(ADV_EVENT_CRYSTAL_ARENA, SKULL_ROCK) && !AdventureSession_PadWon(ADV_EVENT_CRYSTAL_ARENA, RAMPAGE_RUINS),
+	               "the first purple token belongs to the beach arena");
+
+	CTR_TEST_SECTION("Completion percent");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_TROPHY + TIGER_TEMPLE);
+	CTR_TEST_CHECK_EQ(ActivePercent(), 2, "the retail adventure keeps the retail points");
+
+	CTR_TEST_SECTION("Granting rewards");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	CTR_TEST_CHECK(AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE, 0), "a first trophy is granted");
+	CTR_TEST_CHECK(CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_TROPHY + TIGER_TEMPLE), "it lands on the retail trophy bit");
+	CTR_TEST_CHECK(!AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE, 0), "a second grant reports nothing new");
+	CTR_TEST_CHECK(!AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, SLIDE_COLISEUM, 0), "a track without a trophy grants nothing");
+
+	CTR_TEST_CHECK(AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE, ADV_RELIC_GOLD), "a gold relic is granted without the sapphire one");
+	CTR_TEST_CHECK(!CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_SAPPHIRE_RELIC + TIGER_TEMPLE), "grades are independent");
+	CTR_TEST_CHECK(CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_GOLD_RELIC + TIGER_TEMPLE), "it lands on the gold relic bit");
+
+	CTR_TEST_CHECK(AdventureSession_Grant(AdventureSession_BossEventByID(1), 0), "the second boss grants a key");
+	CTR_TEST_CHECK(CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_BOSS_KEY + 1), "it lands on that hub's key bit");
+	CTR_TEST_CHECK(AdventureSession_Grant(AdventureSession_BossEventByID(ADV_REWARD_BOSS_KEY_COUNT), 0), "Oxide's first win is granted");
+	CTR_TEST_CHECK((GAME_ADV_PROGRESS.rewards[ADV_PROGRESS_WORD_STORY] & ADV_REWARD_OXIDE_FIRST_WIN_FLAGS) == ADV_REWARD_OXIDE_FIRST_WIN_FLAGS,
+	               "it sets both story flags");
+	CTR_TEST_CHECK(!AdventureSession_Grant(AdventureSession_BossEventByID(ADV_REWARD_BOSS_KEY_COUNT), 0), "Oxide's first win is granted once");
+
+	CTR_TEST_CHECK(AdventureSession_GrantPad(ADV_EVENT_CRYSTAL_ARENA, SKULL_ROCK, 0), "the beach arena grants its token");
+	CTR_TEST_CHECK(CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_PURPLE_TOKEN), "on the first purple token bit");
+	CTR_TEST_CHECK(AdventureSession_GrantPad(ADV_EVENT_GEM_CUP, ADVENTURE_CUP_SYNTHETIC_LEVEL_ID_BASE + 3, 0), "a gem cup grants its gem");
+	CTR_TEST_CHECK(CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_GEM + 3), "on that cup's gem bit");
+
+	CTR_TEST_SECTION("Podium prize");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE, 0);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShowPrize(), STATIC_TROPHY, "a trophy shows the trophy");
+	AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE, ADV_RELIC_SAPPHIRE);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShowPrize(), STATIC_RELIC, "a sapphire relic shows the relic");
+	AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE, ADV_RELIC_GOLD);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShowPrize(), STATIC_RELIC, "a gold relic shows the relic");
+	AdventureSession_Grant(AdventureSession_BossEventByID(1), 0);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShowPrize(), STATIC_KEY, "a boss shows its key");
+	CTR_TEST_CHECK(AdventureSession_PodiumBeatBoss(), "and its podium follows a boss win");
+	AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE, ADV_RELIC_PLATINUM);
+	AdventureSession_ShowPrize();
+	CTR_TEST_CHECK(!AdventureSession_PodiumBeatBoss(), "a later race podium does not");
+
+	CTR_TEST_SECTION("Custom adventure");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	struct AdventureRules custom;
+	AdventureRules_InitRetail(&custom, &retail.source);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShownPositions(AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE)), 1, "a retail pad shows one relic");
+	AdventureSession_BeginCustom(&custom);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShownPositions(AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE)), ADV_RULES_RELIC_GRADE_COUNT,
+	                  "a custom pad shows every position");
+	int customRelic = RetailFixture_FindEventByPad(&retail, &custom, ADV_EVENT_RELIC_RACE, TIGER_TEMPLE);
+	AdventureRules_RemoveEvent(&custom, customRelic);
+	AdventureSession_BeginCustom(&custom);
+	int trophy = AdventureSession_PadEvent(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE);
+	CTR_TEST_CHECK(AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE) == -1, "the session reads the custom rules");
+	CTR_TEST_CHECK(AdventureSession_Grant(trophy, 0) && AdventureSession_Won(trophy), "a custom grant is recorded");
+	CTR_TEST_CHECK(!CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_TROPHY + TIGER_TEMPLE), "it does not touch the retail bits");
+	CTR_TEST_CHECK(!AdventureSession_Grant(trophy, 0), "a custom reward is granted once");
+	const int ruinsBoss = AdventureRules_FindEvent(&custom, ADV_EVENT_BOSS, ADV_HUB_THE_LOST_RUINS, ADV_RULES_OXIDE_PORTAL);
+	const struct AdventureRequirement retailBoss = *AdventureRules_EditAccess(&custom, ruinsBoss);
+	AdventureRules_EditAccess(&custom, ruinsBoss)->clauseCount = 0;
+	AdventureRules_AddClause(AdventureRules_EditAccess(&custom, ruinsBoss), ADV_COUNTER_HUB_TROPHIES, ADV_HUB_THE_LOST_RUINS, 1);
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_EnterPad(TIGER_TEMPLE);
+	CTR_TEST_CHECK(!AdventureSession_PodiumOpensBoss(THE_LOST_RUINS), "a closed boss has no introduction");
+	AdventureSession_Grant(trophy, 0);
+	CTR_TEST_CHECK(AdventureSession_PodiumOpensBoss(THE_LOST_RUINS), "the reward that opens a boss introduces it");
+	s16 podium = NOFUNC;
+	CTR_TEST_CHECK_EQ(AdventureSession_ArriveAtHub(TIGER_TEMPLE, &podium), TIGER_TEMPLE, "a load of a track is left alone");
+	CTR_TEST_CHECK_EQ(AdventureSession_ArriveAtHub(GLACIER_PARK, &podium), THE_LOST_RUINS, "a race elsewhere returns to that hub");
+	CTR_TEST_CHECK_EQ(podium, STATIC_TROPHY, "with a podium where the race has none");
+	CTR_TEST_CHECK_EQ(AdventureSession_TakeHudPrize(), NOFUNC, "the boss podium already shows the prize");
+	CTR_TEST_CHECK(AdventureSession_PodiumOpensBoss(THE_LOST_RUINS), "the hub arrived at introduces it");
+	podium = NOFUNC;
+	CTR_TEST_CHECK_EQ(AdventureSession_ArriveAtHub(GLACIER_PARK, &podium), GLACIER_PARK, "only the first arrival is redirected");
+	CTR_TEST_CHECK(!AdventureSession_PodiumOpensBoss(THE_LOST_RUINS), "later ones do not introduce it again");
+	AdventureRules_AddClause(&custom.hubAccess[ADV_HUB_THE_LOST_RUINS], ADV_COUNTER_KEYS, 0, 1);
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(trophy, 0);
+	CTR_TEST_CHECK_EQ(AdventureSession_ArriveAtHub(GLACIER_PARK, &podium), GLACIER_PARK, "a hub the player cannot enter is not loaded");
+	custom.hubAccess[ADV_HUB_THE_LOST_RUINS].clauseCount = 0;
+	AdventureRules_EditAccess(&custom, ruinsBoss)->clauseCount = 0;
+	AdventureRules_AddClause(AdventureRules_EditAccess(&custom, ruinsBoss), ADV_COUNTER_KEYS, 0, 1);
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(AdventureSession_BossEventByID(1), 0);
+	podium = AdventureSession_ShowPrize();
+	CTR_TEST_CHECK_EQ(AdventureSession_ArriveAtHub(N_SANITY_BEACH, &podium), N_SANITY_BEACH, "a boss just beaten keeps the player for its scene");
+	*AdventureRules_EditAccess(&custom, ruinsBoss) = retailBoss;
+	custom.events[trophy].positions[0] = ADV_REWARD_KIND_NONE;
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(trophy, 0);
+	CTR_TEST_CHECK_EQ(AdventureSession_ShowPrize(), NOFUNC, "a position that gives nothing shows nothing");
+	custom.events[trophy].positions[0] = ADV_REWARD_KIND_TOKEN_BLUE;
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(trophy, 0);
+	CTR_TEST_CHECK(AdventureSession_ShowPrize() == STATIC_TOKEN && AdventureSession_PodiumReward() == ADV_REWARD_KIND_TOKEN_BLUE, "a trophy race that gives a token shows that token");
+	custom.events[trophy].positions[0] = ADV_REWARD_KIND_TOKEN_YELLOW;
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(trophy, 0);
+	AdventureSession_ShowPrize();
+	AdventureSession_Grant(AdventureSession_PadEvent(ADV_EVENT_CTR_CHALLENGE, TIGER_TEMPLE), 0);
+	CTR_TEST_CHECK_EQ(AdventureSession_PodiumReward(), ADV_REWARD_KIND_TOKEN_YELLOW, "a later grant does not change the color the podium shows");
+	AdventureSession_BeginCustom(&custom);
+	const int challenge = AdventureSession_PadEvent(ADV_EVENT_CTR_CHALLENGE, TIGER_TEMPLE);
+	podium = NOFUNC;
+	AdventureSession_Grant(challenge, 0);
+	AdventureSession_ArriveAtHub(THE_LOST_RUINS, &podium);
+	CTR_TEST_CHECK(podium == NOFUNC && AdventureSession_TakeHudPrize() == STATIC_TOKEN &&
+	               AdventureSession_PodiumReward() == custom.events[challenge].positions[0], "the CTR prize flies to its counter without a podium");
+	CTR_TEST_CHECK_EQ(AdventureSession_TakeHudPrize(), NOFUNC, "the HUD picks up the prize once");
+	AdventureSession_Grant(challenge, 0);
+	AdventureSession_ArriveAtHub(THE_LOST_RUINS, &podium);
+	CTR_TEST_CHECK_EQ(AdventureSession_TakeHudPrize(), NOFUNC, "winning again does not replay the animation");
+	custom.events[trophy].positions[0] = ADV_REWARD_KIND_GEM_BLUE;
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(trophy, 0);
+	CTR_TEST_CHECK(AdventureSession_ShowPrize() == STATIC_GEM && AdventureSession_PodiumReward() == ADV_REWARD_KIND_GEM_BLUE, "a gem shows its own color");
+	const int size = AdventureSession_StateSize();
+	void *checkpoint = malloc(size);
+	memcpy(checkpoint, AdventureSession_State(), size);
+	AdventureSession_Grant(AdventureSession_BossEventByID(1), 0);
+	AdventureSession_ShowPrize();
+	memcpy(AdventureSession_State(), checkpoint, size);
+	free(checkpoint);
+	CTR_TEST_CHECK(!AdventureSession_PodiumBeatBoss() && AdventureSession_PodiumReward() == ADV_REWARD_KIND_GEM_BLUE &&
+	               AdventureSession_ShowPrize() == STATIC_GEM, "a checkpoint restores the podium and the last grant together");
+	custom.events[trophy].positions[0] = ADV_REWARD_KIND_TROPHY;
+	AdventureSession_BeginCustom(&custom);
+	AdventureSession_Grant(trophy, 0);
+	CTR_TEST_CHECK(!AdventureSession_GrantPad(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE, 0), "a removed event grants nothing");
+	AdventureSession_OpenDoor(ADV_DOOR_BEACH_TO_GLACIER_PARK);
+	CTR_TEST_CHECK(AdventureSession_DoorOpen(ADV_DOOR_BEACH_TO_GLACIER_PARK) && !AdventureSession_DoorOpen(ADV_DOOR_BEACH_TO_GEMSTONE_VALLEY),
+	               "a custom door opens on its own");
+	CTR_TEST_CHECK_EQ(ActivePercent(), AdventureProgress_Percent(1, AdventureRules_PositionTotal(&custom)),
+	                  "the custom percent counts the active positions");
+
+	struct AdventureSaveRecord saved;
+	CTR_TEST_CHECK(AdventureSession_IsCustom(), "a custom adventure is active");
+	AdventureSession_ExportCustom(&saved);
+	AdventureSession_EndCustom();
+	CTR_TEST_CHECK(!AdventureSession_Won(AdventureSession_PadEvent(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE)), "ending it returns to the retail progress");
+	CTR_TEST_CHECK(!AdventureSession_IsCustom(), "ending it leaves the retail adventure");
+	CTR_TEST_CHECK(AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE) >= 0, "and the retail rules");
+
+	AdventureSession_ResumeCustom(&custom, &saved);
+	CTR_TEST_CHECK(AdventureSession_Won(trophy), "a resumed adventure has what it had collected");
+	AdventureSession_EndCustom();
+
+	CTR_TEST_SECTION("Entered pad");
+	CTR_TEST_CHECK(AdventureSession_EnterPad(TIGER_TEMPLE) == TIGER_TEMPLE && AdventureSession_PadOfLevel(ROO_TUBES) == ROO_TUBES,
+	               "a retail pad is its track");
+	struct AdventureRules swapped;
+	AdventureRules_InitRetail(&swapped, &retail.source);
+	RetailFixture_Portal(&retail, &swapped, TIGER_TEMPLE)->level = ROO_TUBES;
+	RetailFixture_Portal(&retail, &swapped, ROO_TUBES)->level = TIGER_TEMPLE;
+	AdventureSession_BeginCustom(&swapped);
+	CTR_TEST_CHECK_EQ(AdventureSession_PadOfLevel(ROO_TUBES), ROO_TUBES, "before entering a pad a level stands for itself");
+	CTR_TEST_CHECK_EQ(AdventureSession_EnterPad(TIGER_TEMPLE), ROO_TUBES, "a swapped pad loads the other track");
+	CTR_TEST_CHECK_EQ(AdventureSession_PadOfLevel(ROO_TUBES), TIGER_TEMPLE, "and the race counts for the pad entered");
+	CTR_TEST_CHECK(AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, AdventureSession_PadOfLevel(ROO_TUBES), 0) &&
+	               AdventureSession_PadWon(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE) && !AdventureSession_PadWon(ADV_EVENT_TROPHY_RACE, ROO_TUBES),
+	               "its trophy goes there");
+	CTR_TEST_CHECK_EQ(AdventureSession_PadOfLevel(CRASH_COVE), CRASH_COVE, "another level is not the entered pad's");
+	AdventureSession_EndCustom();
+	CTR_TEST_CHECK_EQ(AdventureSession_PadOfLevel(ROO_TUBES), ROO_TUBES, "ending the adventure forgets the pad");
+
+	CTR_TEST_SECTION("Pads follow their events");
+	struct AdventureRules moved;
+	AdventureRules_InitRetail(&moved, &retail.source);
+	int movedToken = RetailFixture_FindEventByPad(&retail, &moved, ADV_EVENT_CTR_CHALLENGE, TIGER_TEMPLE);
+	moved.events[movedToken].positions[0] = ADV_REWARD_KIND_TOKEN_YELLOW;
+	AdventureRules_RemoveEvent(&moved, RetailFixture_FindEventByPad(&retail, &moved, ADV_EVENT_TROPHY_RACE, ROO_TUBES));
+	AdventureRules_RemoveEvent(&moved, RetailFixture_FindEventByPad(&retail, &moved, ADV_EVENT_RELIC_RACE, ROO_TUBES));
+	RetailFixture_Portal(&retail, &moved, ROO_TUBES)->level = CRASH_COVE;
+	AdventureSession_BeginCustom(&moved);
+	CTR_TEST_CHECK_EQ(AdventureRules_TokenColor(AdventureSession_ChallengeReward(TIGER_TEMPLE)), 3, "the token has its reward's color");
+	CTR_TEST_CHECK_EQ(AdventureRules_TokenColor(AdventureSession_ChallengeReward(SKULL_ROCK)), ADV_RULES_TOKEN_COLOR_COUNT - 1, "an arena's too");
+	CTR_TEST_CHECK_EQ(AdventureSession_RaceDestination(ROO_TUBES), CRASH_COVE, "a pad with only a token race still has its track");
+	AdventureSession_EndCustom();
+
+	CTR_TEST_SECTION("Portal activation across a save");
+	struct AdventureRules campaign;
+	AdventureRules_InitRetail(&campaign, &retail.source);
+	struct AdventurePortal *cove = RetailFixture_Portal(&retail, &campaign, CRASH_COVE);
+	cove->access[ADV_ACTIVATION_CHALLENGE] = (struct AdventureRequirement){0};
+	AdventureRules_AddClause(&cove->access[ADV_ACTIVATION_CHALLENGE], ADV_COUNTER_TROPHIES, 0, 2);
+	AdventureSession_BeginCustom(&campaign);
+	CTR_TEST_CHECK_EQ(AdventureSession_PadActivation(CRASH_COVE), cove->events[ADV_EVENT_TROPHY_RACE], "the opening race comes first");
+	AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, CRASH_COVE, 0);
+	AdventureSession_ExportCustom(&saved);
+	AdventureSession_EndCustom();
+	AdventureSession_ResumeCustom(&campaign, &saved);
+	struct AdventureUnlockProgress unlock;
+	CTR_TEST_CHECK(AdventureSession_UnlockProgress(CRASH_COVE, &unlock) && unlock.needed == 2 && unlock.owned == 1,
+	               "the resumed pad advertises its second gate");
+	CTR_TEST_CHECK(!AdventureSession_Met(cove->events[ADV_EVENT_CTR_CHALLENGE]) && !AdventureSession_Met(cove->events[ADV_EVENT_RELIC_RACE]),
+	               "the second gate holds both challenges");
+	AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, ROO_TUBES, 0);
+	CTR_TEST_CHECK(AdventureSession_Met(cove->events[ADV_EVENT_CTR_CHALLENGE]) && AdventureSession_Met(cove->events[ADV_EVENT_RELIC_RACE]),
+	               "both challenges become available together");
+	AdventureSession_EndCustom();
+
+	CTR_TEST_SECTION("Oxide and the finale");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+	CTR_TEST_CHECK(!AdventureSession_FinaleOffered(), "no final challenge without relics");
+	for (int i = 0; i < ADV_OXIDE_FINAL_RELIC_COUNT; i++)
+	{
+		UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_FIRST_SAPPHIRE_RELIC + i);
+	}
+	CTR_TEST_CHECK(AdventureSession_FinaleOffered() && AdventureSession_RelicBroughtFinale(),
+	               "every relic brings it, before Oxide was ever beaten");
+	CTR_TEST_CHECK(AdventureSession_GrantBoss(ADV_BOSS_ID_OXIDE_FINAL), "winning it is new");
+	CTR_TEST_CHECK(AdventureSession_FinaleWon(), "the finale is won");
+	CTR_TEST_CHECK(AdventureSession_Won(AdventureSession_BossEventByID(ADV_BOSS_ID_OXIDE)), "and counts as the first win over Oxide");
+	CTR_TEST_CHECK(CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_BEAT_OXIDE_SECOND) &&
+	               CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, ADV_REWARD_BEAT_OXIDE_FIRST),
+	               "both story flags are set as in retail");
+	memset(GAME_ADV_PROGRESS.rewards, 0, sizeof(GAME_ADV_PROGRESS.rewards));
+
+	CTR_TEST_SECTION("Profile slots");
+	AdventureSlots_ResetCard();
+	struct AdventureSaveRecord slotRecord;
+	AdventureSlots_Save(1);
+	CTR_TEST_CHECK(!AdventureSlots_Record(1, &slotRecord), "saving a retail adventure stores no custom record");
+	AdventureSession_BeginCustom(&custom);
+	AdventureSlots_Save(2);
+	CTR_TEST_CHECK(AdventureSlots_Record(2, &slotRecord) && slotRecord.rulesDigest == 77, "saving a custom adventure stores its record");
+	AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE, 0);
+	AdventureSlots_Save(2);
+	struct AdventureSummary listed;
+	AdventureSlots_Summary(2, GAME_ADV_PROGRESS.rewards, &listed);
+	CTR_TEST_CHECK(listed.trophies == 1 && listed.percent == ActivePercent(), "a custom slot lists its own figures");
+	AdventureSlots_Summary(1, GAME_ADV_PROGRESS.rewards, &listed);
+	CTR_TEST_CHECK(listed.trophies == 0 && listed.percent == 0, "a retail slot lists its profile's");
+	CTR_TEST_CHECK(s_files[2] && !s_files[1], "and writes that slot's rules file");
+	s_writeFails = true;
+	CTR_TEST_CHECK(!AdventureSlots_Save(3) && !AdventureSlots_Record(3, &slotRecord), "a file that cannot be written leaves the slot as it was");
+	s_writeFails = false;
+	AdventureSlots_Clear(2);
+	CTR_TEST_CHECK(!AdventureSlots_Record(2, &slotRecord) && !s_files[2], "clearing a slot returns it to retail and deletes its file");
+	AdventureSlots_Save(2);
+	AdventureSession_EndCustom();
+	AdventureSlots_Save(2);
+	CTR_TEST_CHECK(!s_files[2], "saving a retail adventure over it deletes the file too");
+	AdventureSession_BeginCustom(&custom);
+	AdventureSlots_Save(2);
+	s_storedRules = custom;
+	s_storageResult = NATIVE_ADVENTURE_RULES_NOT_FOUND;
+	CTR_TEST_CHECK_EQ(AdventureSlots_Load(2), ADV_SLOT_RULES_MISSING, "a custom slot without its rules file does not load");
+	s_storageResult = NATIVE_ADVENTURE_RULES_CHANGED;
+	CTR_TEST_CHECK_EQ(AdventureSlots_Load(2), ADV_SLOT_RULES_CHANGED, "nor with a changed file");
+	s_storageResult = NATIVE_ADVENTURE_RULES_INVALID;
+	CTR_TEST_CHECK_EQ(AdventureSlots_Load(2), ADV_SLOT_RULES_UNUSABLE, "nor with an unusable one");
+	CTR_TEST_CHECK(AdventureSession_IsCustom(), "a failed load leaves the active adventure in place");
+	s_storageResult = NATIVE_ADVENTURE_RULES_OK;
+	AdventureSession_EndCustom();
+	CTR_TEST_CHECK_EQ(AdventureSlots_Load(2), ADV_SLOT_LOADED, "a custom slot loads with its rules");
+	CTR_TEST_CHECK(AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE) == -1, "and plays under them");
+	CTR_TEST_CHECK_EQ(AdventureSlots_Load(1), ADV_SLOT_LOADED, "a retail slot loads");
+	CTR_TEST_CHECK(AdventureSession_PadEvent(ADV_EVENT_RELIC_RACE, TIGER_TEMPLE) >= 0, "loading a retail slot leaves the retail rules active");
+	CTR_TEST_CHECK_EQ(AdventureSlots_Load(MEMCARD_ADV_PROFILE_COUNT), ADV_SLOT_RULES_UNUSABLE, "a slot out of range is refused");
+
+	CTR_TEST_SECTION("Rules files");
+	AdventureSession_EndCustom();
+	s_writeFails = false;
+	s_storageResult = NATIVE_ADVENTURE_RULES_OK;
+	CTR_TEST_CHECK(AdventureRulesFiles_Export("original") && s_exportedRules.eventCount == AdventureSession_Rules()->eventCount,
+	               "the original campaign can be exported");
+	s_storedRules = s_exportedRules;
+	CTR_TEST_CHECK_EQ(AdventureRulesFiles_Import("original"), ADV_RULES_IMPORTED, "and loaded back");
+	CTR_TEST_CHECK(AdventureSession_IsCustom(), "which makes the new adventure a custom one");
+
+	AdventureSession_EndCustom();
+	s_storageResult = NATIVE_ADVENTURE_RULES_INVALID;
+	CTR_TEST_CHECK_EQ(AdventureRulesFiles_Import("broken"), ADV_RULES_IMPORT_UNREADABLE, "a file that does not decode is refused");
+	s_storageResult = NATIVE_ADVENTURE_RULES_OK;
+	const int boss = AdventureSession_BossEvent(N_SANITY_BEACH);
+	*AdventureRules_EditAccess(&s_storedRules, boss) = (struct AdventureRequirement){.clauseCount = 1, .clauses = {{.counter = ADV_COUNTER_TROPHIES, .amount = 99}}};
+	CTR_TEST_CHECK_EQ(AdventureRulesFiles_Import("blocked"), ADV_RULES_IMPORT_BLOCKED, "so is one that cannot be completed");
+	CTR_TEST_CHECK(!AdventureSession_IsCustom(), "and neither changes the adventure");
+	s_writeFails = true;
+	CTR_TEST_CHECK(!AdventureRulesFiles_Export("original"), "a failed export is reported");
+
+	return CtrTest_Summary();
+}

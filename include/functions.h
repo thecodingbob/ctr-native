@@ -136,6 +136,8 @@ void GAMEPAD_ShockForce2(struct Driver *d, s32 frame, s32 val);
 
 b32 GAMEPROG_CheckGhostsBeaten(s32 ghostID);
 void GAMEPROG_AdvPercent(struct AdvProgress *adv);
+// Like AdvPercent, for the profile of a card slot that need not be the one being played.
+void GAMEPROG_SlotPercent(int slot, struct AdvProgress *adv);
 void GAMEPROG_NewGame_OnBoot(void);
 void GAMEPROG_GetPtrHighScoreTrack(void);
 struct HighScoreTrack *GAMEPROG_CustomHighScoreTrack(int levelID);
@@ -709,6 +711,8 @@ void UI_ThTick_big1(struct Thread *bucket);
 int UI_ConvertX_2(int posX, int scale);
 int UI_ConvertY_2(int posY, int scale);
 
+u32 UI_AdventurePrizeColor(int reward);
+char *UI_ChallengeAwardText(void);
 void UI_INSTANCE_InitAll(void);
 int UI_RelicHudShift(void);
 int UI_WumpaHudShift(int driverID);
@@ -728,6 +732,10 @@ void UI_DrawNumKey(s16 posX, s16 posY, struct Driver *driver);
 void UI_DrawNumRelic(s16 posX, s16 posY, struct Driver *driver);
 void UI_DrawNumTrophy(s16 posX, s16 posY, struct Driver *driver);
 void UI_DrawNumCrystal(s16 posX, s16 posY);
+void UI_DrawHudCount(s16 posX, s16 posY, s32 num);
+void UI_AdventureCounters_Birth(void);
+void UI_DrawAdventureCounters(void);
+bool UI_AdventureCounters_AimPrize(int rewardKind, SVec2 *screenPos);
 int UI_Crystal_CountCollected(const struct GameTracker *gGT);
 void UI_DrawNumTimebox(s16 posX, s16 posY, int collected);
 void UI_DrawSpeedBG(void);
@@ -967,10 +975,19 @@ void MM_MenuProc_AdvDifficulty(struct RectMenu *menu);
 // The new-file chain: the screens between the Adventure new/load menu and a new
 // race. Each step is optional and gated on its own option, so "New" walks this
 // rather than any screen naming what follows it. A step stacks below the step
-// before it, so the boxes already answered stay on screen. MM_MenuProc_Chaos
-// calls the last two.
+// before it, so the boxes already answered stay on screen.
 void MM_NewLoad_Advance(struct RectMenu *screen);
 void MM_NewLoad_Retreat(struct RectMenu *screen);
+void MM_NewLoad_ReopenCharacterSelect(void);
+
+// The full-screen setup of a new Adventure: `Enter` builds it and returns its menu,
+// `Resume` comes back to it from Chaos Setup.
+struct RectMenu *MM_AdventureOptions_Enter(void);
+void MM_AdventureOptions_Resume(void);
+struct RectMenu *MM_AdventureRandomize_Enter(void);
+void MM_ChaosConfig_OnEnter(void);
+// Whether the chosen Chaos rules leave something to play with.
+bool MM_ChaosConfig_CanConfirm(void);
 void MM_ChaosConfig_OpenReadOnly(struct RectMenu *returnMenu);
 void MM_ChaosConfig_OpenSession(void);
 void MM_ChaosSession_FinishSetup(bool confirm);
@@ -1170,11 +1187,13 @@ s16 *AH_WarpPad_GetSpawnPosRot(s16 *posData);
 void AH_WarpPad_AllWarppadNum(void);
 void AH_WarpPad_MenuProc(struct RectMenu *menu);
 
-void AH_WarpPad_SpinRewards(struct Instance *prizeInst, struct WarpPad *warppadObj, s16 index, Vec3 position);
+void AH_WarpPad_SpinRewards(struct Instance *prizeInst, struct WarpPad *warppadObj, s16 index, s32 count, Vec3 position);
 
 void AH_WarpPad_ThTick(struct Thread *t);
 void AH_WarpPad_ThDestroy(struct Thread *t);
 void AH_WarpPad_LInB(struct Instance *inst);
+// The displayed name of a retail or custom track.
+char *AH_WarpPad_LevelTitle(int level);
 void AH_Garage_ThDestroy(struct Thread *t);
 void AH_Garage_Open(struct ScratchpadStruct *sps, void *hitObject);
 void AH_Garage_ThTick(struct Thread *t);

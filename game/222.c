@@ -1,4 +1,5 @@
 #include <common.h>
+#include <game/adventure-rules/AdventureSession.h>
 #include <character_icon.h>
 #include "UI/UI_ResultGrid.h"
 
@@ -102,7 +103,6 @@ void AA_EndEvent_DrawMenu(void)
 	s16 timeOffsetFrames;
 	s16 driverIconFrame;
 	u16 continueDelayOffset;
-	s32 rewardBit;
 	s16 letterCOffsetX;
 	s16 letterTOffsetX;
 	s16 letterROffsetX;
@@ -225,12 +225,7 @@ void AA_EndEvent_DrawMenu(void)
 		}
 		else
 		{
-			register s32 tokenRewardBit CTR_PSX_REGISTER("$3");
-
-			CTR_PSX_CLOBBER("$3");
-			tokenRewardBit = adventureGameTracker->levelID + ADV_REWARD_FIRST_CTR_TOKEN;
-
-			if (CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, tokenRewardBit))
+			if (AdventureSession_PadWon(ADV_EVENT_CTR_CHALLENGE, AdventureSession_PadOfLevel(adventureGameTracker->levelID)))
 			{
 				ctrAnimationFrame = GAME_FRAMES_SINCE_RACE_ENDED;
 				ctrUnlockedFlyoutStartFrame = AA_CTR_ALREADY_UNLOCKED_FLYOUT_FRAME;
@@ -376,7 +371,7 @@ void AA_EndEvent_DrawMenu(void)
 					// the text fly-out.
 					UI_Lerp2D_Linear(CTR_VECTOR_DATA(&pos), 0x100, 0xa6, -150, 0xa6, tokenAwardFrame - AA_CTR_TEXT_FLYOUT_AWARD_OFFSET,
 					                 AA_TOKEN_AWARD_TEXT_FLY_FRAMES);
-					DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[LNG_CTR_TOKEN_AWARDED], pos.x, pos.y, FONT_BIG,
+					DecalFont_DrawLine(UI_ChallengeAwardText(), pos.x, pos.y, FONT_BIG,
 					                   (GAME_TRACKER->timer & 1) ? (s16)(JUSTIFY_CENTER | RED) : (s16)(JUSTIFY_CENTER | WHITE));
 				}
 				else
@@ -387,7 +382,7 @@ void AA_EndEvent_DrawMenu(void)
 					}
 					UI_Lerp2D_Linear(CTR_VECTOR_DATA(&pos), 0x264, 0xa6, 0x100, 0xa6, tokenAwardFrame - AA_CTR_TEXT_FLYIN_START_FRAME,
 					                 AA_TOKEN_AWARD_TEXT_FLY_FRAMES);
-					DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[LNG_CTR_TOKEN_AWARDED], pos.x, pos.y, FONT_BIG,
+					DecalFont_DrawLine(UI_ChallengeAwardText(), pos.x, pos.y, FONT_BIG,
 					                   (GAME_TRACKER->timer & 1) ? (s16)(JUSTIFY_CENTER | RED) : (s16)(JUSTIFY_CENTER | WHITE));
 				}
 			finish_token_award_text:
@@ -635,31 +630,23 @@ race_won:
 
 			// The four area bosses award keys. Oxide records story progress and
 			// uses the empty podium reward.
-			if (raceGameTracker->bossID < AA_KEY_BOSS_COUNT)
 			{
-				if (!CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, raceGameTracker->bossID + ADV_REWARD_FIRST_BOSS_KEY))
+				bool newlyWon = AdventureSession_GrantBoss(raceGameTracker->bossID);
+				if (raceGameTracker->bossID < AA_KEY_BOSS_COUNT)
 				{
-					UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, raceGameTracker->bossID + ADV_REWARD_FIRST_BOSS_KEY);
-					GAME_TRACKER->podiumRewardID = STATIC_KEY;
+					if (newlyWon)
+					{
+						GAME_TRACKER->podiumRewardID = AdventureSession_ShowPrize();
+					}
 				}
-			}
-			else
-			{
-				if (!CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, raceGameTracker->bossID + ADV_REWARD_FIRST_BOSS_KEY))
+				else
 				{
-					UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, raceGameTracker->bossID + ADV_REWARD_FIRST_BOSS_KEY);
-					UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, raceGameTracker->bossID + ADV_REWARD_FIRST_PURPLE_TOKEN);
-				}
-
-				GAME_TRACKER->podiumRewardID = STATIC_BIG1;
-				if ((GAME_ADV_PROGRESS.rewards[ADV_PROGRESS_WORD_STORY] & ADV_REWARD_BEAT_OXIDE_FIRST_BOSS_MASK) == 0)
-				{
-					GAME_ADV_PROGRESS.rewards[ADV_PROGRESS_WORD_STORY] |= ADV_REWARD_OXIDE_FIRST_WIN_FLAGS;
+					GAME_TRACKER->podiumRewardID = STATIC_BIG1;
 				}
 			}
 
-			// Pinstripe's key podium is in Gem Stone Valley.
-			if ((GAME_TRACKER->levelID == HOT_AIR_SKYWAY) && (GAME_TRACKER->podiumRewardID == STATIC_KEY))
+			// Pinstripe's podium is in Gem Stone Valley.
+			if ((GAME_TRACKER->levelID == HOT_AIR_SKYWAY) && (GAME_TRACKER->podiumRewardID != NOFUNC) && AdventureSession_PodiumBeatBoss())
 			{
 				MainRaceTrack_RequestLoad(GEM_STONE_VALLEY);
 				return;
@@ -671,19 +658,15 @@ race_won:
 
 	// A normal Adventure win awards the first-time trophy and, when all three
 	// letters were collected between them, the track's CTR token.
-	rewardBit = GAME_TRACKER->levelID;
-	rewardBit += ADV_REWARD_FIRST_TROPHY;
-	if (!CHECK_ADV_BIT(GAME_ADV_PROGRESS.rewards, rewardBit))
+	if (AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, AdventureSession_PadOfLevel(GAME_TRACKER->levelID), 0))
 	{
-		UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, rewardBit);
-		GAME_TRACKER->podiumRewardID = STATIC_TROPHY;
+		GAME_TRACKER->podiumRewardID = AdventureSession_ShowPrize();
 	}
 
 	if (MainGameEnd_AllCTRLettersCollected(GAME_TRACKER))
 	{
-		UNLOCK_ADV_BIT(GAME_ADV_PROGRESS.rewards, GAME_TRACKER->levelID + ADV_REWARD_FIRST_CTR_TOKEN);
+		AdventureSession_GrantPad(ADV_EVENT_CTR_CHALLENGE, AdventureSession_PadOfLevel(GAME_TRACKER->levelID), 0);
 	}
-
 	{
 		u32 *removeConfig8;
 

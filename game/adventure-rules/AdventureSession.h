@@ -1,0 +1,146 @@
+#ifndef ADVENTURE_SESSION_H
+#define ADVENTURE_SESSION_H
+
+// The adventure the current slot plays: which rules apply and how far the player
+// has got. Consumers ask it about portals and rewards without knowing which kind
+// of adventure that is.
+
+#include "AdventureProgress.h"
+
+// The boss IDs a boss race carries: the hub bosses, Oxide, and Oxide's final challenge.
+enum
+{
+	ADV_BOSS_ID_OXIDE = ADV_REWARD_BOSS_KEY_COUNT,
+	ADV_BOSS_ID_OXIDE_FINAL,
+};
+
+const struct AdventureRules *AdventureSession_Rules(void);
+
+// The original campaign, whichever adventure is active.
+const struct AdventureRules *AdventureSession_RetailRules(void);
+int AdventureSession_TokenColor(int level);
+
+// Progress read against AdventureSession_Rules, current with the slot's saved rewards.
+const struct AdventureProgress *AdventureSession_Progress(void);
+
+// The event of a kind at the pad the game numbers so, or -1. A pad is the game's name for a
+// portal; the rules know only hubs and portals.
+int AdventureSession_PadEvent(int kind, int pad);
+
+// The track a pad plays: that of its races or crystal arena. Other pads play the track of
+// their own number.
+int AdventureSession_RaceDestination(int pad);
+
+// The player goes through a pad: returns the track to load and remembers the pad.
+int AdventureSession_EnterPad(int pad);
+
+// The pad that a race on `level` was entered from, which holds its rewards. Retail numbers
+// every pad after its track; a custom pad may play another one.
+int AdventureSession_PadOfLevel(int level);
+
+// Reward shown at the end of a CTR or crystal challenge.
+int AdventureSession_ChallengeReward(int pad);
+// The event identifying the current portal activation, or -1 for an empty pad.
+int AdventureSession_PadActivation(int pad);
+
+// The model that shows a reward, NOFUNC for a position that gives nothing.
+int AdventureSession_PrizeModel(int rewardKind);
+
+// How many reward positions of an event its pad shows: the first in the retail adventure, all
+// of them in a custom one.
+int AdventureSession_ShownPositions(int event);
+
+// The boss event of a hub level; -1 for another level.
+int AdventureSession_BossEvent(int hubLevel);
+
+// Whether the portal allows entry and whether the first reward has been collected.
+bool AdventureSession_Met(int event);
+bool AdventureSession_Won(int event);
+
+// What a pad advertises as the thing to collect: the counter, how much is held and how
+// much its current activation requires. False for a pad without events or unlocks.
+struct AdventureUnlockProgress
+{
+	int counter;
+	int owned;
+	int needed;
+	// The token color asked for, when the counter is a color's tokens.
+	int color;
+};
+
+bool AdventureSession_UnlockProgress(int pad, struct AdventureUnlockProgress *result);
+
+// Doors, by index from AdventureSession_FindDoor, given the hub level a door stands in and its instance ID. `OpenDoor` records that the player has
+// seen the door open; a door's requirement is read through its unlock progress.
+int AdventureSession_FindDoor(int hubLevel, int id);
+bool AdventureSession_DoorOpen(int door);
+bool AdventureSession_DoorRequirementMet(int door);
+bool AdventureSession_DoorUnlockProgress(int door, struct AdventureUnlockProgress *result);
+void AdventureSession_OpenDoor(int door);
+
+// The best relic grade owned on a track, or -1, and the grade its next relic would be.
+int AdventureSession_RelicBest(int level);
+int AdventureSession_RelicNext(int level);
+
+// Whether the final boss was beaten, and whether every relic race has a relic of the grade.
+bool AdventureSession_FinaleWon(void);
+bool AdventureSession_AllRelicsOfGrade(int grade);
+
+// Whether the event of a kind standing on a pad was won. A gem cup's pad is its synthetic
+// level.
+bool AdventureSession_PadWon(int kind, int pad);
+
+// The active adventure's counts and completion percent: the retail sum of `rewards` for the
+// retail adventure, what was collected under its own rules for a custom one.
+void AdventureSession_Summary(const u32 *rewards, struct AdventureSummary *summary);
+
+// Whether Oxide's garage holds the final challenge: everything it asks to be collected is
+// there, whether or not the first race was won.
+bool AdventureSession_FinaleOffered(void);
+
+// Whether the relic just won is the one that brought the final challenge.
+bool AdventureSession_RelicBroughtFinale(void);
+
+// Awards one reward position of the active adventure. True only when it was not owned
+// before, so the caller shows the prize once.
+bool AdventureSession_Grant(int event, int position);
+bool AdventureSession_GrantPad(int kind, int pad, int position);
+
+// The level a load really goes to. Arriving at a hub after a custom race that opened a boss
+// leads to that boss's hub, and puts the last reward on a podium when the race had none.
+int AdventureSession_ArriveAtHub(int level, s16 *podiumRewardID);
+
+// Consumes the custom reward animation for an arrival without a podium.
+int AdventureSession_TakeHudPrize(void);
+
+// Puts the reward the last grant handed over on the podium: returns its model, or NOFUNC for
+// a position that gives nothing, and keeps the reward for the podium and the HUD to read.
+int AdventureSession_ShowPrize(void);
+int AdventureSession_PodiumReward(void);
+// Whether the podium rewards a first win against a boss.
+bool AdventureSession_PodiumBeatBoss(void);
+// Whether the boss of a hub has become available with the reward now being shown there.
+bool AdventureSession_PodiumOpensBoss(int hubLevel);
+
+// A boss race's event, from the boss ID the race carries.
+int AdventureSession_BossEventByID(int bossID);
+
+// Awards a won boss race; true when that boss had not been beaten. The final challenge
+// also counts as the first win over Oxide.
+bool AdventureSession_GrantBoss(int bossID);
+
+// The active adventure is the retail one until a custom one begins. A custom adventure
+// keeps its own rules and progress, apart from the retail reward bits.
+struct AdventureSaveRecord;
+void AdventureSession_BeginCustom(const struct AdventureRules *rules);
+void AdventureSession_ResumeCustom(const struct AdventureRules *rules, const struct AdventureSaveRecord *record);
+bool AdventureSession_IsCustom(void);
+// Fills the record of the active custom adventure.
+void AdventureSession_ExportCustom(struct AdventureSaveRecord *record);
+void AdventureSession_EndCustom(void);
+
+// The adventure state that lives outside the game's memory, for quick states.
+void *AdventureSession_State(void);
+int AdventureSession_StateSize(void);
+
+#endif
