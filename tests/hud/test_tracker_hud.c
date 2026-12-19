@@ -159,3 +159,5 @@ int main(void)
 }
 
 struct ScreenElementCapture screenElements;
+
+#include <platform/native_prim.c>

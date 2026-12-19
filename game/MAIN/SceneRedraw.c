@@ -2,6 +2,8 @@
 #include "../ParticleRender.h"
 #include <psx/gtereg.h>
 #include <platform/native_gpu.h>
+#include <platform/graphics/native_level_faces.h>
+#include <platform/native_perf.h>
 #include <platform/native_pgxp.h>
 
 // Private arenas use the same capacities and alignment as the active DB.
@@ -34,8 +36,6 @@ struct SceneBuffers
 };
 
 static struct SceneBuffers sceneBuffers;
-
-enum { SCENE_VIEW_WORDS = 0x400, SCENE_UI_WORDS = 6 };
 
 static bool SceneRedraw_Reserve(const struct GameTracker *source, size_t nodes)
 {
@@ -83,11 +83,18 @@ static bool SceneRedraw_Reserve(const struct GameTracker *source, size_t nodes)
 	game->otSwapchainDB[game->swapchainIndex] = buf->root;
 	game->pushBuffer_UI.ptrOT = draw->otMem.uiOT = buf->root + 1;
 	game->ptrRenderBucketInstance = buf->entries;
-	if (!NativeGpuLinks_RegisterRange(buf->arena, primBytes + otBytes + roots * sizeof(u32), NULL))
+	if (!sceneOrder.root && !NativeGpuLinks_RegisterRange(buf->arena, primBytes + otBytes + roots * sizeof(u32), NULL))
 	{
 		return false;
 	}
-	ClearOTagR(buf->root, roots);
+	if (sceneOrder.root)
+	{
+		SceneOrder_Clear(buf->root, roots);
+	}
+	else
+	{
+		ClearOTagR(buf->root, roots);
+	}
 	for (size_t i = 0; i < views; i++)
 	{
 		game->pushBuffer[i].ptrOT = buf->root + SCENE_UI_WORDS + (views - 1 - i) * SCENE_VIEW_WORDS;
@@ -105,6 +112,10 @@ static bool SceneRedraw_Models(struct SceneBuffers *buf, int phase)
 {
 	struct GameTracker *game = &buf->game;
 	struct DB *db = game->backBuffer;
+	if (renderCapture.renderer.nativeModels)
+	{
+		NativeModels_Begin(true);
+	}
 	struct RenderBucketEntry *entry = buf->entries;
 	struct RenderBucketQueueState queue = {.otCurr = db->otMem.start, .otEndMinusOne = db->otMem.end - 1};
 	buf->packets.offscreen = (struct SceneOffscreen){0};
@@ -163,6 +174,7 @@ static bool SceneRedraw_Models(struct SceneBuffers *buf, int phase)
 			view->pushBuffer = &game->pushBuffer[candidate->player];
 		}
 		queue.sample = &model->pose;
+		queue.sampleUI = view->pushBuffer == &game->pushBuffer_UI || view->pushBuffer == &buf->fruit;
 		struct RenderBucketEntry *next = RenderBucket_QueueDraw(&model->instance, entry, candidate->player, candidate->mask, 0, &queue);
 		if (next == entry)
 		{
@@ -178,7 +190,8 @@ static bool SceneRedraw_Models(struct SceneBuffers *buf, int phase)
 			if (CtrGpu_IsCurrentOTRange(renderCapture.game->backBuffer, live->ptrOT, live->renderBucketOTRangeEnd))
 			{
 				buf->packets.offscreen = (struct SceneOffscreen){
-					.environment = nextPrim(live->renderBucketOTRangeEnd), .liveStart = live->ptrOT,
+					.environment = sceneOrder.root ? SceneOrder_Command(live->renderBucketOTRangeEnd) : nextPrim(live->renderBucketOTRangeEnd),
+					.liveStart = live->ptrOT,
 					.sampleEnd = buf->fruit.renderBucketOTRangeEnd, .sampleStart = buf->fruit.ptrOT,
 				};
 			}
@@ -212,7 +225,7 @@ static bool SceneRedraw_Models(struct SceneBuffers *buf, int phase)
 	{
 		return false;
 	}
-	RenderBucket_Execute(buf->entries, &db->primMem);
+	RenderBucket_Execute(game, buf->entries, true, false);
 	if (renderCapture.layers.tires.first)
 	{
 		for (size_t i = 0; i < renderCapture.count; i++)
@@ -277,7 +290,9 @@ static void SceneRedraw_Level(struct SceneBuffers *buf, struct mesh_info *mesh)
 	u8 *clipStart = sDrawLevelOvr1P_ClipRecordStart;
 	struct QuadBlock **overflow = sDrawLevelOvr1P_RenderedOverflowBase;
 	int inherited = sDrawLevelOvr1P_FullDynamicInheritedOtIndex;
+	NativePerf_BeginScope(NATIVE_PERF_BUCKET_SAMPLE_LEVEL_GEOMETRY);
 	RenderLevel_DrawViews(game, game->level1, mesh, false);
+	NativePerf_EndScope(NATIVE_PERF_BUCKET_SAMPLE_LEVEL_GEOMETRY);
 	DrawLevelOvr1P_SetClipRecordStart(clipStart);
 	DrawLevelOvr1P_SetRenderedOverflowBase(overflow);
 	sDrawLevelOvr1P_FullDynamicInheritedOtIndex = inherited;
@@ -313,7 +328,8 @@ static bool SceneRedraw_Draw(struct GameTracker *source, int phase)
 		return drawn;
 	}
 	struct mesh_info *mesh = renderCapture.layers.level.first && source->level1 ? source->level1->ptr_mesh_info : NULL;
-	if (mesh && (!source->visMem1 || mesh->numBspNodes < 0))
+	if (mesh && (!source->visMem1 || mesh->numBspNodes < 0 ||
+	             !LevelRenderRoute_CanSample(&levelRenderRoute, source->level1, mesh, source->numPlyrCurrGame)))
 	{
 		return false;
 	}
@@ -322,6 +338,7 @@ static bool SceneRedraw_Draw(struct GameTracker *source, int phase)
 		MainFrame_RegisterGpuLinkRanges(source);
 		return false;
 	}
+	size_t confirmedEntries = sceneOrder.count;
 	GTERegisters saved = gteRegs;
 	u8 *scratch = gCTRNativeScratchpadBase;
 	memcpy(buf->scratch, scratch, sizeof(buf->scratch));
@@ -330,7 +347,7 @@ static bool SceneRedraw_Draw(struct GameTracker *source, int phase)
 	for (int i = 0; !renderCapture.hudOnly && i < renderHistory.views; i++)
 	{
 		struct PushBuffer *pb = &buf->game.pushBuffer[i];
-		CameraView_Rebuild(pb, &renderHistory.previous[i], &renderHistory.current[i], source, phase);
+		CameraView_Rebuild(pb, i, &renderHistory.previous[i], &renderHistory.current[i], source, phase);
 		changed |= memcmp(&pb->matrix_ViewProj, &source->pushBuffer[i].matrix_ViewProj, sizeof(MATRIX)) != 0;
 	}
 	bool ok = SceneRedraw_Models(buf, phase);
@@ -344,7 +361,9 @@ static bool SceneRedraw_Draw(struct GameTracker *source, int phase)
 		RenderAllHeatParticles(&buf->game);
 	}
 	uintptr_t modelEnd = (uintptr_t)buf->game.backBuffer->primMem.cursor;
-	if (ok && mesh)
+	const bool redrawLevel = ok && mesh;
+	NativeLevelFaces_SwapSample(redrawLevel);
+	if (redrawLevel)
 	{
 		struct mesh_info sampled = WaterMotion_Sample(&renderHistory.water, mesh, phase);
 		SceneRedraw_Level(buf, &sampled);
@@ -364,6 +383,8 @@ static bool SceneRedraw_Draw(struct GameTracker *source, int phase)
 		ok = NativeGpu_DrawSample(root, buf->packets.items, buf->packets.count);
 		NativeGpu_EndScreenMotion();
 	}
+	sceneOrder.count = confirmedEntries;
+	NativeLevelFaces_SwapSample(redrawLevel);
 	NativePgxp_EndSample();
 	MainFrame_RegisterGpuLinkRanges(source);
 	buf->draws += ok;
@@ -408,6 +429,7 @@ static void SceneRedraw_Validate(struct GameTracker *game)
 
 static void SceneRedraw_Shutdown(void)
 {
+	SceneOrder_Shutdown();
 	if (NativeBench_Redraws() || NativePresentation_Enabled())
 	{
 		printf("[Redraw] passes=%zu movedViews=%zu arenaBytes=%zu historyBytes=%zu\n", sceneBuffers.draws, sceneBuffers.changed,
@@ -415,6 +437,12 @@ static void SceneRedraw_Shutdown(void)
 	}
 	free(screenElements.items);
 	screenElements = (struct ScreenElementCapture){0};
+	if (NativeBench_Active())
+	{
+		printf("[ModelPose] decoded=%zu reused=%zu\n", renderPoseCache.decoded, renderPoseCache.reused);
+	}
+	RenderPoseCache_Release(&renderPoseCache);
+	NativeModels_Release();
 	NativeGpu_ReleaseScreenMotion();
 	NativePgxp_ReleaseSample();
 	free(sceneBuffers.arena);

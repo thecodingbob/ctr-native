@@ -1,5 +1,9 @@
 // Included by native_renderer.c. Cache decoded UV rectangles independently so
 // mip generation and edge filtering cannot reach neighbouring atlas entries.
+#include <platform/native_renderer.h>
+#include <platform/native_perf.h>
+#include <emmintrin.h>
+#include <string.h>
 enum
 {
 	// Core 4.6 and ARB/EXT share these tokens. The GL loader targets 3.x.
@@ -21,6 +25,7 @@ typedef struct
 typedef struct
 {
 	FilterRegion region;
+	enum NativeClutBlend blend;
 	RECT16 source, palette;
 	u64 used;
 } FilterEntry;
@@ -73,7 +78,7 @@ internal void NativeFilter_Shutdown(void)
 {
 	if (s_filterClock)
 	{
-		NATIVE_RENDERER_LOG("Hardware anisotropy %.1fx: %u uploads for %llu triangles\n",
+		NATIVE_RENDERER_LOG("Hardware anisotropy %.1fx: %u uploads for %llu texture lookups\n",
 		                    (double)s_filterLevel, s_filterUploads, (unsigned long long)s_filterClock);
 	}
 	for (size_t i = 0; i < SDL_arraysize(s_atlases); i++)
@@ -88,17 +93,22 @@ internal void NativeFilter_Shutdown(void)
 	s_filterUploads = 0;
 }
 
+internal FilterRegion NativeFilter_Triangle(u16 page, u16 clut, s8 format, u8 x, u8 y, u8 x1, u8 y1, u8 x2, u8 y2)
+{
+	return (FilterRegion){page, format == TF_16_BIT ? 0 : clut, format,
+	                      SDL_min(x, SDL_min(x1, x2)), SDL_min(y, SDL_min(y1, y2)),
+	                      SDL_max(x, SDL_max(x1, x2)), SDL_max(y, SDL_max(y1, y2))};
+}
+
 internal FilterRegion NativeFilter_Region(const GrVertex *v)
 {
-	FilterRegion r = {v->page, v->format == TF_16_BIT ? 0 : v->clut, v->format, v->u, v->v, v->u, v->v};
-	for (int i = 1; i < 3; i++)
-	{
-		r.left = SDL_min(r.left, v[i].u);
-		r.top = SDL_min(r.top, v[i].v);
-		r.right = SDL_max(r.right, v[i].u);
-		r.bottom = SDL_max(r.bottom, v[i].v);
-	}
-	return r;
+	return NativeFilter_Triangle(v->page, v->clut, v->format, v->u, v->v, v[1].u, v[1].v, v[2].u, v[2].v);
+}
+
+internal FilterRegion NativeFilter_CommandRegion(const struct NativeLevelTriangle *t)
+{
+	return NativeFilter_Triangle(t->page, t->clut, t->format, (u8)t->uv[0], t->uv[0] >> 8,
+	                             (u8)t->uv[1], t->uv[1] >> 8, (u8)t->uv[2], t->uv[2] >> 8);
 }
 
 internal bool NativeFilter_Same(FilterRegion a, FilterRegion b)
@@ -180,29 +190,58 @@ internal bool NativeFilter_Allocate(FilterAtlas *atlas)
 	return true;
 }
 
+// Average two adjacent 2x2 RGBA blocks. Widen before summing so each
+// channel rounds only once, exactly as (a + b + c + d + 2) / 4.
+CTR_SSE_MATH internal inline void NativeFilter_AveragePair(u8 dst[][4], __m128i top, __m128i bottom)
+{
+	const __m128i zero = _mm_setzero_si128();
+	const __m128i left = _mm_add_epi16(_mm_unpacklo_epi8(top, zero), _mm_unpacklo_epi8(bottom, zero));
+	const __m128i right = _mm_add_epi16(_mm_unpackhi_epi8(top, zero), _mm_unpackhi_epi8(bottom, zero));
+	const __m128i sum = _mm_add_epi16(_mm_unpacklo_epi64(left, right), _mm_unpackhi_epi64(left, right));
+	const __m128i average = _mm_srli_epi16(_mm_add_epi16(sum, _mm_set1_epi16(2)), 2);
+	const __m128i packed = _mm_packus_epi16(average, zero);
+	memcpy(dst, &packed, 8);
+}
+
+CTR_SSE_MATH internal void NativeFilter_ReduceLevel(u8 pixels[][4], int size)
+{
+	if (size == 2)
+	{
+		// The last pair consists of one pixel from each layer.
+		__m128i color, stp;
+		memcpy(&color, pixels, sizeof(color));
+		memcpy(&stp, pixels + 4, sizeof(stp));
+		NativeFilter_AveragePair(pixels, _mm_unpacklo_epi64(color, stp), _mm_unpackhi_epi64(color, stp));
+		return;
+	}
+
+	int dst = 0;
+	for (int y = 0; y < 2 * size; y += 2)
+	{
+		for (int x = 0; x < size; x += 4, dst += 2)
+		{
+			const int src = y * size + x;
+			__m128i top, bottom;
+			memcpy(&top, pixels + src, sizeof(top));
+			memcpy(&bottom, pixels + src + size, sizeof(bottom));
+			NativeFilter_AveragePair(pixels + dst, top, bottom);
+		}
+	}
+}
+
 // Reduce both layers in place. Only update the changed pair of mip chains.
 internal void NativeFilter_UploadLevels(u8 pixels[][4], int size, int layer)
 {
 	for (int level = 0; ; level++)
 	{
+		const u64 detailStart = NativePerf_DetailStart();
 		glTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, 0, 0, layer, size, size, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+		NativePerf_DetailEnd(NATIVE_DETAIL_GL_MIP, detailStart);
 		if (size == 1)
 		{
 			return;
 		}
-		int dst = 0;
-		for (int y = 0; y < 2 * size; y += 2)
-		{
-			for (int x = 0; x < size; x += 2, dst++)
-			{
-				const int src = y * size + x;
-				for (int c = 0; c < (y < size ? 4 : 1); c++)
-				{
-					pixels[dst][c] = (u8)((pixels[src][c] + pixels[src + 1][c] +
-					                       pixels[src + size][c] + pixels[src + size + 1][c] + 2) / 4);
-				}
-			}
-		}
+		NativeFilter_ReduceLevel(pixels, size);
 		size /= 2;
 	}
 }
@@ -211,16 +250,18 @@ internal bool NativeFilter_Upload(FilterAtlas *atlas, int slot, FilterRegion r)
 {
 	FilterEntry *entry = &atlas->entries[slot];
 	const int size = atlas->size;
+	const int width = r.right - r.left + 1;
 	const int height = r.bottom - r.top + 1;
 	if (r.format > TF_16_BIT)
 	{
 		return false;
 	}
 	const int bits = 4 << r.format;
-	const int perWord = 16 / bits;
+	const int wordShift = TF_16_BIT - r.format;
+	const int pixelMask = (1 << wordShift) - 1;
 	const int pageX = (r.page % 16) * 64;
 	const int pageY = (r.page / 16) * FILTER_PAGE_SIZE;
-	const RECT16 source = {pageX + r.left / perWord, pageY + r.top, r.right / perWord - r.left / perWord + 1, height};
+	const RECT16 source = {pageX + (r.left >> wordShift), pageY + r.top, (r.right >> wordShift) - (r.left >> wordShift) + 1, height};
 	const RECT16 palette = {(r.clut % 64) * 16, r.clut / 64, bits == 16 ? 0 : 1 << bits, 1};
 	if (!NativeFilter_Readable(source) || (palette.w && !NativeFilter_Readable(palette)))
 	{
@@ -231,28 +272,45 @@ internal bool NativeFilter_Upload(FilterAtlas *atlas, int slot, FilterRegion r)
 	// bit over exactly the same footprint, including transparent black.
 	static u8 pixels[2 * FILTER_PAGE_SIZE * FILTER_PAGE_SIZE][4];
 	const u16 *colors = s_vram.cpuPixels + palette.y * VRAM_WIDTH + palette.x;
-	int index = 0;
-	for (int v = 0; v < size; v++)
+	bool opaque = false, blended = false;
+	u8 (*stp)[4] = pixels + size * size;
+	for (int v = 0; v < height; v++)
 	{
-		const int y = SDL_min(r.top + v, r.bottom);
-		const u16 *row = s_vram.cpuPixels + (pageY + y) * VRAM_WIDTH + pageX;
-		for (int u = 0; u < size; u++, index++)
+		const u16 *row = s_vram.cpuPixels + (source.y + v) * VRAM_WIDTH + pageX;
+		int index = v * size;
+		for (int x = r.left; x <= r.right; x++, index++)
 		{
-			const int x = SDL_min(r.left + u, r.right);
-			u16 c = row[x / perWord];
+			u16 c = row[x >> wordShift];
 			if (palette.w)
 			{
-				c = colors[(c >> ((x % perWord) * bits)) & (palette.w - 1)];
+				c = colors[(c >> ((x & pixelMask) * bits)) & (palette.w - 1)];
 			}
-			SDL_memcpy(pixels[index], &rgLUT[c * 4], 3);
+			opaque |= c != 0 && c < 0x8000;
+			blended |= c >= 0x8000;
+			memcpy(pixels[index], &rgLUT[c * 4], 3);
 			pixels[index][3] = c ? 255 : 0;
-			pixels[size * size + index][0] = c & 0x8000 ? 255 : 0;
+			stp[index][0] = c & 0x8000 ? 255 : 0;
 		}
+
+		// Clamp both layers to the decoded edges before averaging the mip chain.
+		const int last = index - 1;
+		for (int u = width; u < size; u++, index++)
+		{
+			memcpy(pixels[index], pixels[last], sizeof(pixels[index]));
+			stp[index][0] = stp[last][0];
+		}
+	}
+	const int lastRow = (height - 1) * size;
+	for (int v = height; v < size; v++)
+	{
+		memcpy(pixels + v * size, pixels + lastRow, size * sizeof(*pixels));
+		memcpy(stp + v * size, stp + lastRow, size * sizeof(*stp));
 	}
 
 	NativeFilter_UploadLevels(pixels, size, slot * 2);
 	s_filterUploads++;
 	entry->region = r;
+	entry->blend = !blended ? NATIVE_CLUT_OPAQUE : opaque ? NATIVE_CLUT_MIXED : NATIVE_CLUT_BLENDED;
 	entry->source = source;
 	entry->palette = palette;
 	return true;
@@ -300,16 +358,33 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 	return victim;
 }
 
-void NativeRenderer_PrepareAnisotropy(GrVertex *vertices, int count)
+internal enum NativeClutBlend NativeFilter_Prepare(GrVertex *vertices, struct NativeLevelTriangle *commands, int count)
 {
 	if (!g_config.anisotropicFiltering || s_filterLevel <= 1 || g_dbg_texturelessMode)
 	{
-		return;
+		return NATIVE_CLUT_MIXED;
 	}
-	for (int i = 0; i + 2 < count; i += 3)
+	enum NativeClutBlend blend = NATIVE_CLUT_MIXED;
+	const int stride = commands ? 1 : 3;
+	if (count < stride)
 	{
-		GrVertex *triangle = vertices + i;
-		const FilterRegion r = NativeFilter_Region(triangle);
+		return blend;
+	}
+	// Adjacent triangles often cover the same UV rectangle. Resolve the
+	// layer once per run, before remapping any of its texture coordinates.
+	FilterRegion next = commands ? NativeFilter_CommandRegion(commands) : NativeFilter_Region(vertices);
+	int end;
+	for (int i = 0; i + stride <= count; i = end)
+	{
+		const FilterRegion r = next;
+		for (end = i + stride; end + stride <= count; end += stride)
+		{
+			next = commands ? NativeFilter_CommandRegion(commands + end) : NativeFilter_Region(vertices + end);
+			if (!NativeFilter_Same(r, next))
+			{
+				break;
+			}
+		}
 		const int extent = SDL_max(r.right - r.left, r.bottom - r.top) + 1;
 		int bank = 0;
 		while (extent > s_atlases[bank].size)
@@ -319,19 +394,54 @@ void NativeRenderer_PrepareAnisotropy(GrVertex *vertices, int count)
 		const int slot = NativeFilter_Lookup(bank, r);
 		if (slot < 0)
 		{
+			blend = NATIVE_CLUT_MIXED;
 			continue;
+		}
+		// Filtered samples cannot cross the decoded rectangle. Only omit a
+		// pass when every triangle in this split proves it empty.
+		const enum NativeClutBlend current = s_atlases[bank].entries[slot].blend;
+		if (i == 0)
+		{
+			blend = current;
+		}
+		else if (current != blend)
+		{
+			blend = NATIVE_CLUT_MIXED;
 		}
 		// Once decoded, page/CLUT carry the layer and array instead. No
 		// extra vertex attributes or draw calls for mixed texture formats.
-		for (int j = 0; j < 3; j++)
+		for (int j = i; j < end; j++)
 		{
-			triangle[j].format = FILTER_DECODED;
-			triangle[j].page = (u16)(slot * 2);
-			triangle[j].clut = (u16)bank;
-			triangle[j].u -= r.left;
-			triangle[j].v -= r.top;
+			if (commands)
+			{
+				struct NativeLevelTriangle *t = &commands[j];
+				t->format = FILTER_DECODED;
+				t->page = (u16)(slot * 2);
+				t->clut = (u16)bank;
+				for (int k = 0; k < 3; k++)
+				{
+					t->uv[k] -= r.left + (r.top << 8);
+				}
+				continue;
+			}
+			vertices[j].format = FILTER_DECODED;
+			vertices[j].page = (u16)(slot * 2);
+			vertices[j].clut = (u16)bank;
+			vertices[j].u -= r.left;
+			vertices[j].v -= r.top;
 		}
 	}
+	return blend;
+}
+
+enum NativeClutBlend NativeRenderer_PrepareAnisotropy(GrVertex *vertices, int count)
+{
+	return NativeFilter_Prepare(vertices, NULL, count);
+}
+
+enum NativeClutBlend NativeRenderer_PrepareLevelAnisotropy(struct NativeLevelTriangle *commands, int count)
+{
+	return NativeFilter_Prepare(NULL, commands, count);
 }
 
 internal void NativeFilter_EndBatch(void)

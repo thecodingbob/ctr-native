@@ -16,6 +16,7 @@ static u8 rgLUT[LUT_WIDTH * LUT_HEIGHT * 4];
 static u8 base[8][4], mip[2][4];
 static GLfloat requested;
 static int uploads;
+static bool checkEdges;
 NativeConfig g_config;
 static int g_dbg_texturelessMode;
 
@@ -47,6 +48,15 @@ static int g_dbg_texturelessMode;
 
 static void RecordLevel(int level, int w, const u8 data[][4])
 {
+	if (checkEdges)
+	{
+		// Top-left RGB, coverage and STP after clamping a 2x2 source to 16x16.
+		static const u8 expected[][4] = {
+		    {248, 0, 255, 0}, {62, 62, 191, 64}, {16, 140, 207, 144}, {4, 190, 227, 196}, {1, 218, 240, 225},
+		};
+		const u8 sample[] = {data[0][0], data[0][2], data[0][3], data[w * w][0]};
+		CTR_TEST_CHECK(!memcmp(sample, expected[level], sizeof(sample)), "clamped color, coverage and STP survive each mip level");
+	}
 	if (!level)
 	{
 		uploads++;
@@ -62,8 +72,60 @@ static void RecordLevel(int level, int w, const u8 data[][4])
 
 #include <platform/graphics/native_anisotropy.c>
 
+static void TestMipChain(void)
+{
+	static u8 actual[2 * FILTER_PAGE_SIZE * FILTER_PAGE_SIZE][4];
+	static u8 expected[2 * FILTER_PAGE_SIZE * FILTER_PAGE_SIZE][4];
+	u32 seed = 1;
+	for (size_t i = 0; i < sizeof(actual); i++)
+	{
+		seed = seed * 1664525u + 1013904223u;
+		((u8 *)actual)[i] = (u8)(seed >> 24);
+	}
+	memcpy(expected, actual, sizeof(actual));
+	for (int size = FILTER_PAGE_SIZE; size > 1; size /= 2)
+	{
+		NativeFilter_ReduceLevel(actual, size);
+		int dst = 0;
+		for (int y = 0; y < 2 * size; y += 2)
+		{
+			for (int x = 0; x < size; x += 2, dst++)
+			{
+				const int src = y * size + x;
+				for (int c = 0; c < 4; c++)
+				{
+					const int sum = expected[src][c] + expected[src + 1][c] +
+					                expected[src + size][c] + expected[src + size + 1][c];
+					expected[dst][c] = (u8)((sum + 2) / 4);
+				}
+			}
+		}
+		CTR_TEST_CHECK(!memcmp(actual, expected, dst * sizeof(*actual)), "both mip layers match the scalar average at every pixel");
+	}
+}
+
+static void TestClampedEdges(void)
+{
+	// Cross a 4-bit word boundary. The adjacent nibbles must never enter the padding.
+	const FilterRegion region = {.format = TF_4_BIT, .clut = 1, .left = 3, .right = 4, .top = 2, .bottom = 3};
+	s_vram.cpuPixels[2 * VRAM_WIDTH] = 0x1333;
+	s_vram.cpuPixels[2 * VRAM_WIDTH + 1] = 0x3330;
+	s_vram.cpuPixels[3 * VRAM_WIDTH] = 0x2111;
+	s_vram.cpuPixels[3 * VRAM_WIDTH + 1] = 0x1113;
+	s_vram.cpuPixels[16] = 0;
+	s_vram.cpuPixels[17] = 1;
+	s_vram.cpuPixels[18] = 2;
+	s_vram.cpuPixels[19] = 0x8003;
+	rgLUT[4] = 248;
+	rgLUT[0x8003 * 4 + 2] = 248;
+	checkEdges = true;
+	CTR_TEST_CHECK(NativeFilter_Lookup(0, region) >= 0, "upload a small unaligned palette region");
+	checkEdges = false;
+}
+
 int main(void)
 {
+	TestMipChain();
 	NativeFilter_Init();
 	GrVertex triangle[3] = {{.page = 0, .clut = 1}, {.u = 3}, {.u = 1}};
 	FilterRegion r = NativeFilter_Region(triangle);
@@ -96,12 +158,52 @@ int main(void)
 	CTR_TEST_CHECK(NativeFilter_Lookup(0, r) >= 0 && uploads == 5, "shutdown retires cached textures");
 	g_config.anisotropicFiltering = true;
 	s_filterLevel = 1;
-	NativeRenderer_PrepareAnisotropy(triangle, 3);
+	CTR_TEST_CHECK(NativeRenderer_PrepareAnisotropy(triangle, 3) == NATIVE_CLUT_MIXED, "packed VRAM retains both passes");
 	CTR_TEST_CHECK(triangle[0].format == TF_4_BIT && triangle[0].clut == 1, "unsupported hardware keeps packed VRAM coordinates");
 	NativeFilter_Init();
-	NativeRenderer_PrepareAnisotropy(triangle, 3);
+	CTR_TEST_CHECK(NativeRenderer_PrepareAnisotropy(triangle, 3) == NATIVE_CLUT_BLENDED, "transparent black does not require the opaque pass");
 	CTR_TEST_CHECK(triangle[0].format == FILTER_DECODED && triangle[2].page == triangle[0].page,
 	               "prepared triangles carry a single decoded layer");
+	NativeFilter_EndBatch();
+	GrVertex shared[9] = {
+	    {.clut = 1, .u = 1}, {.u = 3}, {.u = 2},
+	    {.clut = 1, .u = 3}, {.u = 2}, {.u = 1},
+	    {.clut = 1, .u = 1}, {.u = 4}, {.u = 2},
+	};
+	const u64 before = s_filterClock;
+	NativeRenderer_PrepareAnisotropy(shared, 9);
+	CTR_TEST_CHECK(s_filterClock == before + 2, "shared rectangle uses one lookup, changed bounds start another");
+	CTR_TEST_CHECK(shared[0].page == shared[5].page && shared[3].u == 2 && shared[5].u == 0 &&
+	               shared[8].format == FILTER_DECODED, "all corners retain their own UVs across runs");
+	NativeFilter_EndBatch();
+	struct NativeLevelTriangle compact[] = {
+	    {.clut = 1, .uv = {1, 3, 2}}, {.clut = 1, .uv = {3, 2, 1}}, {.clut = 1, .uv = {1, 4, 2}},
+	};
+	NativeRenderer_PrepareLevelAnisotropy(compact, 3);
+	for (int i = 0; i < 9; i++)
+	{
+		const struct NativeLevelTriangle *t = &compact[i / 3];
+		CTR_TEST_CHECK(t->format == shared[i].format && t->page == shared[i].page && t->clut == shared[i].clut &&
+		               t->uv[i % 3] == shared[i].u + (shared[i].v << 8), "compact UVs match expanded triangles");
+	}
+	NativeFilter_EndBatch();
+	const GrVertex pair[6] = {{.clut = 1}, {.u = 3}, {.u = 1}, {.clut = 1, .u = 4}, {.u = 7}, {.u = 5}};
+	GrVertex batch[6];
+	s_vram.cpuPixels[1] = 0x1111;
+	s_vram.cpuPixels[17] = 1;
+	NativeFilter_Invalidate((RECT16){17, 0, 1, 1});
+	memcpy(batch, pair, sizeof(batch));
+	CTR_TEST_CHECK(NativeRenderer_PrepareAnisotropy(batch, 6) == NATIVE_CLUT_MIXED, "different triangle classes retain both passes");
+	NativeFilter_EndBatch();
+	s_vram.cpuPixels[19] = 1;
+	NativeFilter_Invalidate((RECT16){19, 0, 1, 1});
+	memcpy(batch, pair, sizeof(batch));
+	CTR_TEST_CHECK(NativeRenderer_PrepareAnisotropy(batch, 6) == NATIVE_CLUT_OPAQUE, "palette edits refresh cached pass eligibility");
+	NativeFilter_EndBatch();
+	s_vram.cpuPixels[0] = 0x3210;
+	NativeFilter_Invalidate((RECT16){0, 0, 1, 1});
+	memcpy(batch, pair, sizeof(batch));
+	CTR_TEST_CHECK(NativeRenderer_PrepareAnisotropy(batch, 3) == NATIVE_CLUT_MIXED, "one rectangle containing both classes needs both passes");
 	NativeFilter_EndBatch();
 	NativeFilter_Shutdown();
 	// Force every region into one set and exhaust all available layers.
@@ -115,6 +217,8 @@ int main(void)
 	CTR_TEST_CHECK(NativeFilter_Lookup(0, r) < 0, "a full set cannot evict a pending triangle");
 	NativeFilter_EndBatch();
 	CTR_TEST_CHECK(NativeFilter_Lookup(0, r) >= 0, "the next batch can reuse the oldest layer");
+	NativeFilter_Shutdown();
+	TestClampedEdges();
 	NativeFilter_Shutdown();
 	return CtrTest_Summary();
 }

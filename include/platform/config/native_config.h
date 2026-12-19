@@ -63,7 +63,8 @@ typedef struct {
     bool fxaa;                  // Apply FXAA to the scene before drawing the UI.
     bool textureFiltering;      // true = bilinear PSX texture sampling
     bool anisotropicFiltering;  // true = hardware anisotropy up to 16x
-    int pgxpMode;               // PGXP_MODE_OFF (default), GEOMETRY, or PERSPECTIVE
+    int requestedRenderer;      // Menu and persisted NativeRendererMode
+    int renderer;               // Fixed for the entire frame, including redraws
     bool saveAnywhere;          // false = off (default), true = save anywhere in adventure mode by pressing select or from the pause menu
     int missileSpeedMultiplier; // percent, 20%..500%, 100 = 1.0x (default)
     int audioFxVolume;          // 0..255
@@ -152,6 +153,14 @@ enum
     PGXP_MODE_PERSPECTIVE = 2,
 };
 
+enum NativeRendererMode
+{
+    RENDERER_CLASSIC = PGXP_MODE_OFF,
+    RENDERER_PGXP_GEOMETRY = PGXP_MODE_GEOMETRY,
+    RENDERER_PGXP_PERSPECTIVE = PGXP_MODE_PERSPECTIVE,
+    RENDERER_NATIVE,
+};
+
 typedef enum { CFG_BOOL, CFG_INT, CFG_ENUM, CFG_ACTION, CFG_SUBSECTION } ConfigType;
 
 // The game's own audio defaults.
@@ -166,7 +175,7 @@ typedef enum { CFG_BOOL, CFG_INT, CFG_ENUM, CFG_ACTION, CFG_SUBSECTION } ConfigT
 #define CONFIG_SECTION_LANGUAGE      "Language"
 #define CONFIG_SECTION_CUSTOM_TRACKS "Custom Tracks"
 
-typedef struct {
+typedef struct ConfigEntry {
     const char *section;
     const char *key;
     int lngKey;                 // Expanded LNG ID for the menu label
@@ -177,6 +186,7 @@ typedef struct {
     int numEnumValues;                  // number of entries in enumValues
     bool availableDuringPause; // false = visible but read-only while a session is paused
     const char *intSuffix; // CFG_INT display suffix; NULL uses "%"
+    const struct ConfigEntry *legacy; // read-only alias with its original value table
 } ConfigEntry;
 
 // CFG_ACTION and CFG_SUBSECTION have no g_config backing or file representation.
@@ -188,6 +198,12 @@ typedef struct {
 extern NativeConfig g_config;
 extern const ConfigEntry g_configEntries[];
 extern const int g_numConfigEntries;
+
+// A frame must use the same command format from buffer reset through presentation.
+static inline void NativeConfig_BeginRenderFrame(void)
+{
+    g_config.renderer = g_config.requestedRenderer;
+}
 
 void NativeConfig_Save(void);
 // Makes saving a no-op, for a run whose settings are only borrowed.

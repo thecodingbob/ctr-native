@@ -9,6 +9,14 @@ struct sData sdata_static;
 #include "platform/native_gte_core.c"
 #include "platform/native_inline_c.c"
 #include "game/DrawTires.c"
+#include "game/Vehicle/VehGroundSkids.c"
+
+u8 *gCTRNativeScratchpadBase;
+const struct CameraProjection *CameraView_Projection(const struct PushBuffer *pb)
+{
+	(void)pb;
+	return NULL;
+}
 
 // Asset/physics and OT allocation are outside this geometry fixture.
 void TRIG_AngleSinCos_r9r8r10(u32 angle, s32 *sine, s32 *cosine)
@@ -236,7 +244,7 @@ static void TestIssue57Scene(void)
 			for (int reflected = 0; reflected <= 1; reflected++)
 			{
 				NativePgxp_EndFrame();
-				g_config.pgxpMode = mode;
+				g_config.renderer = mode;
 				NativePgxp_SetWorldPhase(1);
 				struct DrawTiresScratch scratch = {0};
 				scratch.wheelSprites = sprites;
@@ -295,7 +303,7 @@ static void TestIssue57Scene(void)
 		}
 	}
 	NativePgxp_EndFrame();
-	g_config.pgxpMode = PGXP_MODE_OFF;
+	g_config.renderer = PGXP_MODE_OFF;
 }
 
 static void TestSignedCoordinateBoundaries(void)
@@ -304,7 +312,7 @@ static void TestSignedCoordinateBoundaries(void)
 	const int distances[] = {32760, 32768, 32776, 40000};
 	for (int mode = PGXP_MODE_OFF; mode <= PGXP_MODE_PERSPECTIVE; mode++)
 	{
-		g_config.pgxpMode = mode;
+		g_config.renderer = mode;
 		for (int axis = 0; axis < 3; axis++)
 		{
 			for (int sign = -1; sign <= 1; sign += 2)
@@ -356,7 +364,7 @@ static void TestSignedCoordinateBoundaries(void)
 		}
 	}
 	NativePgxp_EndFrame();
-	g_config.pgxpMode = PGXP_MODE_OFF;
+	g_config.renderer = PGXP_MODE_OFF;
 }
 
 static void TestWideProjectionCompatibility(void)
@@ -375,7 +383,7 @@ static void TestWideProjectionCompatibility(void)
 		for (int i = 0; i < (int)(sizeof(positions) / sizeof(positions[0])); i++)
 		{
 			NativePgxp_EndFrame();
-			g_config.pgxpMode = mode;
+			g_config.renderer = mode;
 			memset(&gteRegs, 0, sizeof(gteRegs));
 			DrawTiresSolid_SetupProjectionState(&pb);
 			CTC2(99, 5);
@@ -398,7 +406,7 @@ static void TestWideProjectionCompatibility(void)
 			NativePgxp_EndFrame();
 			// A wide input is explicit: unrelated V0 precision must not replace it.
 			const float stale[] = {5000, 6000, 7000};
-			NativePgxp_GteSetInput(0, &positions[i].x, stale);
+			NativeProjection_SetInput(0, &positions[i].x, stale);
 			NativeGte_ProjectWide(positions[i].x, positions[i].y, positions[i].z);
 			for (int reg = 8; reg <= 27; reg++)
 			{
@@ -418,11 +426,79 @@ static void TestWideProjectionCompatibility(void)
 		}
 	}
 	NativePgxp_EndFrame();
-	g_config.pgxpMode = PGXP_MODE_OFF;
+	g_config.renderer = PGXP_MODE_OFF;
+}
+
+static void TestCoincidentCorners(void)
+{
+	CTR_TEST_SECTION("Wheels and shadows retain distinct depths at identical screen coordinates");
+	g_config.renderer = RENDERER_NATIVE;
+	NativePgxp_SetWorldPhase(1);
+	struct DrawTiresScratch scratch = {0};
+	union { POLY_FT4 legacy; struct NativeProjectedQuad cmd; } quad = {0};
+	struct NativeQuadPoint precise[4];
+	struct PrimMem limit = {.cursor = &quad, .guardEnd = (u8 *)&quad + sizeof(POLY_FT4)};
+	CTR_TEST_CHECK(!DrawTires_HasRoomForQuad(&limit), "native wheel requires the complete projected command");
+	const u32 xy = CTR_PackS16Pair(80, 95);
+	for (int i = 0; i < 4; i++)
+	{
+		MTC2(xy, 14);
+		NativeProjection_ProjectAt(2, 80.25f, 95.25f, 100 + i, xy);
+		ProjectedQuad_Capture(&scratch.projectedSxy[i], &precise[i], 2);
+	}
+	const u8 expected[][4] = {{3, 1, 2, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}, {0, 2, 1, 3}};
+	const int strip[] = {0, 1, 3, 2};
+	for (int jump = 7; jump >= 0; jump--)
+	{
+		int slot = 100;
+		const u8 *order = DrawTires_CornerOrder(&scratch, jump, &slot);
+		ProjectedQuad_Write(&quad.legacy, scratch.projectedSxy, precise, order);
+		CTR_TEST_CHECK_EQ(slot, jump >= 4 ? 92 : 100, "wheel depth bias");
+		for (int i = 0; i < 4; i++)
+		{
+			const struct NativeQuadPoint *vertex = &quad.cmd.points[strip[i]];
+			CTR_TEST_CHECK(vertex->x == 80.25f && vertex->y == 95.25f &&
+			               vertex->w == 100 + expected[(jump >= 4 ? 2 : 0) + jump % 2][i], "depth follows the original corner");
+		}
+	}
+	NativePgxp_EndFrame();
+	g_config.renderer = RENDERER_CLASSIC;
+}
+
+static void TestSkidSegment(void)
+{
+	CTR_TEST_SECTION("skid segments retain both edges, fade and texture orientation");
+	static struct GameTracker game;
+	static struct DB buffer;
+	struct Icon mark = {0};
+	mark.texLayout.u2 = 7;
+	mark.texLayout.u3 = 15;
+	game.ptrIcons[VEH_GROUND_SKIDS_ICON_TIREMARK] = &mark;
+	game.backBuffer = &buffer;
+	u32 ot = 0xffffff;
+	struct PushBuffer view = {.ptrOT = &ot};
+	struct VehGroundSkidsScratch scratch = {.pushBuffer = &view, .colorNear = 0x3e111111, .colorFar = 0x3e222222};
+	const struct NativeQuadPoint current[] = {{2.25f, 4, 100}, {3, 5, 101}};
+	const struct NativeQuadPoint previous[] = {{4, 6, 102}, {5, 7, 103}};
+	union { struct NativeClippedFace face; u32 words[NATIVE_CLIPPED_WORDS + 1]; } packet;
+	g_config.renderer = RENDERER_NATIVE;
+	buffer.primMem.cursor = packet.words;
+	buffer.primMem.guardEnd = packet.words + NATIVE_CLIPPED_WORDS;
+	VehGroundSkids_Subset1(&game, scratch.currXY, scratch.prevXY, 0, &scratch, current, previous);
+	CTR_TEST_CHECK(ot == 0xffffff && buffer.primMem.cursor == packet.words, "reject short arena without linking");
+	buffer.primMem.guardEnd = packet.words + len(packet.words);
+	VehGroundSkids_Subset1(&game, scratch.currXY, scratch.prevXY, 0, &scratch, current, previous);
+	CTR_TEST_CHECK(ot == 1 && buffer.primMem.cursor == buffer.primMem.guardEnd, "accept exact fit");
+	CTR_TEST_CHECK(packet.face.geometry.points[0].x == 2.25f && packet.face.geometry.points[2].w == 103 &&
+	               packet.face.geometry.uv[2][0] == 15 && packet.face.geometry.uv[3][0] == 7 &&
+	               packet.face.colors[0][0] == 17 && packet.face.colors[1][0] == 34, "strip attributes follow the correct corner");
+	g_config.renderer = RENDERER_CLASSIC;
 }
 
 int main(void)
 {
+	TestSkidSegment();
+	TestCoincidentCorners();
 	setbuf(stdout, NULL);
 	CTR_TEST_SECTION("wheel square roots retain their GTE side effects");
 	const s32 radicands[] = {0, 1, 4, 65536, 2147395600};
@@ -442,3 +518,5 @@ int main(void)
 	CTR_TEST_CHECK(AxesAndProjectionStayBounded(1), "reflected wheel axes and unfiltered projections stay bounded");
 	return CtrTest_Summary();
 }
+
+#include <platform/native_prim.c>

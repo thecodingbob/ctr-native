@@ -1,3 +1,4 @@
+#include "RenderLevel/ProjectedEffects.h"
 #include "RenderWeather/WeatherFrame.h"
 
 static const u8 sDrawConfettiColorTable8008a2a0[36] = {
@@ -134,7 +135,7 @@ static int DrawConfetti_BoundsVisible(u32 sxy0, u32 sxy1, u32 sxy2, u32 sxy3, u3
 
 static void DrawConfetti_LinkPrimitive(POLY_F4 *poly, u32 *ot)
 {
-	CtrGpu_LinkPacket24(ot, &poly->tag, poly, 0x05000000);
+	CtrGpu_SubmitPacket(ot, poly, 0x05000000);
 }
 
 void DrawConfetti(struct PushBuffer *pb, struct PrimMem *primMem, u32 particleCount, u32 timer, s32 velocityY)
@@ -171,6 +172,7 @@ void DrawConfetti(struct PushBuffer *pb, struct PrimMem *primMem, u32 particleCo
 	CTC2(DrawConfetti_ReadWord(&pb->matrix_ViewProj, 0x08), 2);
 	CTC2(DrawConfetti_ReadWord(&pb->matrix_ViewProj, 0x0c), 3);
 	CTC2(DrawConfetti_ReadWord(&pb->matrix_ViewProj, 0x10), 4);
+	ProjectedEffects_LoadRotation(pb);
 
 	cameraTrig = DrawConfetti_TrigAngleSinCos(pb->rot.y);
 	centerX = (cameraTrig.sin >> 2) + 0x400;
@@ -285,7 +287,11 @@ void DrawConfetti(struct PushBuffer *pb, struct PrimMem *primMem, u32 particleCo
 		flag0 = CFC2(31);
 		sxy1 = MFC2(13);
 		sxy2 = MFC2(14);
-		CtrGpu_WritePackedXY(&prim->x0, sxy0);
+		struct NativeEffectPoint first = {0};
+		if (g_config.renderer == RENDERER_NATIVE)
+		{
+			first = ProjectedEffects_Point(0, sxy0);
+		}
 
 		MTC2(xy3, 0);
 		MTC2((u32)z3, 1);
@@ -304,12 +310,29 @@ void DrawConfetti(struct PushBuffer *pb, struct PrimMem *primMem, u32 particleCo
 					u32 depth;
 					u32 *ot;
 
+					depth = MFC2(24);
+					ot = (u32 *)(void *)((char *)otBase + ((depth >> 18) << 2));
+					const bool native = g_config.renderer == RENDERER_NATIVE;
+					if (!ProjectedEffects_HasRoom((u32 *)prim, primMem->guardEnd, native ? sizeof(struct NativeEffectQuad) : sizeof(*prim)))
+					{
+						break;
+					}
+					if (native)
+					{
+						struct NativeEffectQuad *face = (void *)prim;
+						*face = (struct NativeEffectQuad){.code = NATIVE_EFFECT_QUAD,
+						    .points = {first, ProjectedEffects_Point(0, sxy1), ProjectedEffects_Point(2, sxy3), ProjectedEffects_Point(1, sxy2)}};
+						memcpy(face->rgb, &scratch->color, 3);
+						CtrGpu_SubmitPacket(ot, face, NATIVE_EFFECT_QUAD_WORDS << 24);
+						prim = (POLY_F4 *)(face + 1);
+						particleCount = scratch->remainingParticles;
+						continue;
+					}
+					CtrGpu_WritePackedXY(&prim->x0, sxy0);
 					CtrGpu_WritePackedXY(&prim->x1, MFC2(12));
 					CtrGpu_WritePackedXY(&prim->x2, MFC2(13));
 					CtrGpu_WritePackedXY(&prim->x3, MFC2(14));
-					depth = MFC2(24);
 					CtrGpu_WriteColorCode(&prim->r0, scratch->color);
-					ot = (u32 *)(void *)((char *)otBase + ((depth >> 18) << 2));
 					DrawConfetti_LinkPrimitive(prim, ot);
 					particleCount = scratch->remainingParticles;
 					prim++;

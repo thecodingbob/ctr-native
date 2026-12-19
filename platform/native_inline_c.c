@@ -38,7 +38,7 @@ static void NativeGte_PgxpOnWrite(u32 value, s32 reg)
 	// after the overwrite it was meant to guard against.
 	if (reg <= 5)
 	{
-		NativePgxp_GteInvalidateInput(reg);
+		NativeProjection_InvalidateInput(reg);
 	}
 	else if ((reg >= 12) && (reg <= 15))
 	{
@@ -122,17 +122,6 @@ s32 MFC2_S(s32 reg)
 	return gteRegs.CP2D.p[reg].sd;
 }
 
-void NativeGte_LoadProjectedTriangle(const s16 *a, const s16 *b, const s16 *c)
-{
-	C2_SXY0 = CTR_PackS16Pair(a[0], a[1]);
-	C2_SXY1 = CTR_PackS16Pair(b[0], b[1]);
-	C2_SXY2 = CTR_PackS16Pair(c[0], c[1]);
-	if (NATIVE_PGXP_ACTIVE())
-	{
-		NativePgxp_LoadTriangle(a, b, c, C2_SXY0, C2_SXY1, C2_SXY2);
-	}
-}
-
 void MTC2(u32 value, s32 reg)
 {
 	NativeGte_PgxpOnWrite(value, reg);
@@ -195,7 +184,7 @@ void CTC2(u32 value, s32 reg)
 {
 	// A control-register write can land in any matrix bank, so the transform
 	// shadows it might have overwritten are retired here.
-	NativePgxp_InvalidateTransform(reg);
+	NativeProjection_InvalidateTransform(reg);
 
 	switch (reg)
 	{
@@ -223,7 +212,7 @@ void CTC2(u32 value, s32 reg)
 
 void CTC2_S(s32 value, s32 reg)
 {
-	NativePgxp_InvalidateTransform(reg);
+	NativeProjection_InvalidateTransform(reg);
 
 	switch (reg)
 	{

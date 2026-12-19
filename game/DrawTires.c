@@ -1,4 +1,5 @@
 #include <common.h>
+#include "RenderLevel/ProjectedQuad.h"
 
 // Threads whose object is a Driver holding only tire appearance, for instances that
 // show a kart without being a driver. Owners clear the list before the instances die.
@@ -395,7 +396,7 @@ static struct DrawTiresSolidProjectedWheel DrawTiresSolid_SelectProjectedWheel(s
 	return selected;
 }
 
-static void DrawTiresSolid_CopyIconUV(POLY_FT4 *p, struct Icon *icon)
+static void DrawTires_CopyIconUV(POLY_FT4 *p, struct Icon *icon)
 {
 	u32 uv23 = CTR_ReadU32LE(&icon->texLayout.u2);
 
@@ -405,84 +406,39 @@ static void DrawTiresSolid_CopyIconUV(POLY_FT4 *p, struct Icon *icon)
 	CtrGpu_WritePackedUVWord(&p->u3, uv23 >> 16);
 }
 
-static int DrawTiresSolid_ApplyCornerOrder(struct DrawTiresScratch *scratch, int jumpIndex, int *selectedOTSlot, int sxy[4])
+static const u8 *DrawTires_CornerOrder(struct DrawTiresScratch *scratch, int jumpIndex, int *selectedOTSlot)
 {
-	switch (jumpIndex)
+	static const u8 order[][4] = {
+	    {3, 1, 2, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}, {0, 2, 1, 3},
+	};
+	enum { WHEELS = 4, REVERSE_BIAS = 8 };
+	if ((unsigned)jumpIndex >= 2 * WHEELS)
 	{
-	case 0:
-		sxy[0] = scratch->projectedSxy[3];
-		sxy[1] = scratch->projectedSxy[1];
-		sxy[2] = scratch->projectedSxy[2];
-		sxy[3] = scratch->projectedSxy[0];
-		*selectedOTSlot -= scratch->cornerDepthBias[0];
-		break;
-	case 1:
-		sxy[0] = scratch->projectedSxy[2];
-		sxy[1] = scratch->projectedSxy[0];
-		sxy[2] = scratch->projectedSxy[3];
-		sxy[3] = scratch->projectedSxy[1];
-		*selectedOTSlot -= scratch->cornerDepthBias[1];
-		break;
-	case 2:
-		sxy[0] = scratch->projectedSxy[3];
-		sxy[1] = scratch->projectedSxy[1];
-		sxy[2] = scratch->projectedSxy[2];
-		sxy[3] = scratch->projectedSxy[0];
-		scratch->cornerDepthBias[0] = 0;
-		break;
-	case 3:
-		sxy[0] = scratch->projectedSxy[2];
-		sxy[1] = scratch->projectedSxy[0];
-		sxy[2] = scratch->projectedSxy[3];
-		sxy[3] = scratch->projectedSxy[1];
-		scratch->cornerDepthBias[1] = 0;
-		break;
-	case 4:
-		sxy[0] = scratch->projectedSxy[1];
-		sxy[1] = scratch->projectedSxy[3];
-		sxy[2] = scratch->projectedSxy[0];
-		sxy[3] = scratch->projectedSxy[2];
-		*selectedOTSlot -= scratch->cornerDepthBias[0];
-		break;
-	case 5:
-		sxy[0] = scratch->projectedSxy[0];
-		sxy[1] = scratch->projectedSxy[2];
-		sxy[2] = scratch->projectedSxy[1];
-		sxy[3] = scratch->projectedSxy[3];
-		*selectedOTSlot -= scratch->cornerDepthBias[1];
-		break;
-	case 6:
-		sxy[0] = scratch->projectedSxy[1];
-		sxy[1] = scratch->projectedSxy[3];
-		sxy[2] = scratch->projectedSxy[0];
-		sxy[3] = scratch->projectedSxy[2];
-		*selectedOTSlot -= 8;
-		scratch->cornerDepthBias[0] = 8;
-		break;
-	case 7:
-		sxy[0] = scratch->projectedSxy[0];
-		sxy[1] = scratch->projectedSxy[2];
-		sxy[2] = scratch->projectedSxy[1];
-		sxy[3] = scratch->projectedSxy[3];
-		*selectedOTSlot -= 8;
-		scratch->cornerDepthBias[1] = 8;
-		break;
-	default:
-		return 0;
+		return NULL;
 	}
-
-	return 1;
+	const int side = jumpIndex % 2;
+	const bool reversed = jumpIndex >= WHEELS;
+	if (jumpIndex % WHEELS >= 2)
+	{
+		scratch->cornerDepthBias[side] = reversed ? REVERSE_BIAS : 0;
+	}
+	*selectedOTSlot -= scratch->cornerDepthBias[side];
+	return order[2 * reversed + side];
 }
 
-static void DrawTiresSolid_WritePrimitiveCorners(POLY_FT4 *p, int sxy[4])
+static void DrawTires_ProjectCorners(struct DrawTiresScratch *scratch, int wheelIndex, bool reflected, struct NativeQuadPoint precise[4])
 {
-	CtrGpu_WritePackedXY(&p->x0, (u32)sxy[0]);
-	CtrGpu_WritePackedXY(&p->x1, (u32)sxy[1]);
-	CtrGpu_WritePackedXY(&p->x2, (u32)sxy[2]);
-	CtrGpu_WritePackedXY(&p->x3, (u32)sxy[3]);
+	for (int i = 0; i < 4; i++)
+	{
+		const int axis = i % 2 ? 1 : -1;
+		const int rim = i >= 2 ? 1 : -1;
+		DrawTires_ProjectCorner(scratch, wheelIndex, axis, rim);
+		const int corner = i ^ reflected;
+		ProjectedQuad_Capture(&scratch->projectedSxy[corner], &precise[corner], 2);
+	}
 }
 
-static void DrawTiresSolid_LinkPrimitive(struct DrawTiresScratch *scratch, POLY_FT4 *p, int selectedOTSlot)
+static void DrawTires_LinkPrimitive(struct DrawTiresScratch *scratch, POLY_FT4 *p, int selectedOTSlot)
 {
 	int otRangeStart = scratch->otRangeStart;
 	int otRangeEnd = scratch->otRangeEnd;
@@ -498,16 +454,14 @@ static void DrawTiresSolid_LinkPrimitive(struct DrawTiresScratch *scratch, POLY_
 	}
 
 	u32 *otSlot = (u32 *)(u32)selectedOTSlot;
-	p->tag = CtrGpu_PackOTTag(*otSlot, 0x09000000);
-	*otSlot = (u32)CtrGpu_PrimToOTLink24(p);
+	CtrGpu_SubmitPacket(otSlot, p, ProjectedQuad_Tag());
 }
 
 static int DrawTiresSolid_EmitProjectedWheel(struct DrawTiresScratch *scratch, struct DrawTiresSolidProjectedWheel *selected, struct PrimMem *primMem,
-                                             int *primCount)
+                                             int *primCount, const struct NativeQuadPoint precise[4])
 {
 	POLY_FT4 *p = (POLY_FT4 *)primMem->cursor;
 	int selectedOTSlot = selected->selectedOTSlot;
-	int sxy[4];
 
 	CtrGpu_WriteColorCode(&p->r0, scratch->tireColor);
 
@@ -516,9 +470,10 @@ static int DrawTiresSolid_EmitProjectedWheel(struct DrawTiresScratch *scratch, s
 		return 1;
 	}
 
-	DrawTiresSolid_CopyIconUV(p, selected->wheelSprite);
+	DrawTires_CopyIconUV(p, selected->wheelSprite);
 
-	if (DrawTiresSolid_ApplyCornerOrder(scratch, selected->jumpIndex, &selectedOTSlot, sxy) == 0)
+	const u8 *order = DrawTires_CornerOrder(scratch, selected->jumpIndex, &selectedOTSlot);
+	if (!order)
 	{
 		return 1;
 	}
@@ -528,22 +483,22 @@ static int DrawTiresSolid_EmitProjectedWheel(struct DrawTiresScratch *scratch, s
 		return 0;
 	}
 
-	DrawTiresSolid_WritePrimitiveCorners(p, sxy);
+	ProjectedQuad_Write(p, scratch->projectedSxy, precise, order);
 
-	DrawTiresSolid_LinkPrimitive(scratch, p, selectedOTSlot);
-	primMem->cursor = (char *)primMem->cursor + sizeof(POLY_FT4);
+	DrawTires_LinkPrimitive(scratch, p, selectedOTSlot);
+	primMem->cursor = (char *)primMem->cursor + ProjectedQuad_Size();
 	(*primCount)++;
 
 	return 1;
 }
 
-// These passes write POLY_FT4 straight at the primitive cursor, so they need the
+// These passes write quads straight at the primitive cursor, so they need the
 // same guardEnd headroom check the RenderBucket, ground shadow and ground skid
 // emitters already perform. Without it, LOD 0 wheels for far racers can be
 // pushed past the end of the buffer, and the overflow quads still reach the OT.
 static int DrawTires_HasRoomForQuad(struct PrimMem *primMem)
 {
-	return ((char *)primMem->cursor + sizeof(POLY_FT4) < (char *)primMem->guardEnd) ? 1 : 0;
+	return ((char *)primMem->cursor + ProjectedQuad_Size() < (char *)primMem->guardEnd) ? 1 : 0;
 }
 
 static int DrawTiresSolid_ProjectWheelQuads(struct DrawTiresScratch *scratch, struct PrimMem *primMem, int *primCount)
@@ -559,14 +514,12 @@ static int DrawTiresSolid_ProjectWheelQuads(struct DrawTiresScratch *scratch, st
 			break;
 		}
 
-		scratch->projectedSxy[0] = DrawTires_ProjectCorner(scratch, wheelIndex, -1, -1);
-		scratch->projectedSxy[1] = DrawTires_ProjectCorner(scratch, wheelIndex, 1, -1);
-		scratch->projectedSxy[2] = DrawTires_ProjectCorner(scratch, wheelIndex, -1, 1);
-		scratch->projectedSxy[3] = DrawTires_ProjectCorner(scratch, wheelIndex, 1, 1);
+		struct NativeQuadPoint precise[4];
+		DrawTires_ProjectCorners(scratch, wheelIndex, false, precise);
 
 		struct DrawTiresSolidProjectedWheel projectedWheel = DrawTiresSolid_SelectProjectedWheel(scratch, wheelIndex);
 
-		if (DrawTiresSolid_EmitProjectedWheel(scratch, &projectedWheel, primMem, primCount) == 0)
+		if (DrawTiresSolid_EmitProjectedWheel(scratch, &projectedWheel, primMem, primCount, precise) == 0)
 		{
 			return 0;
 		}
@@ -892,119 +845,11 @@ static struct DrawTiresReflectionProjectedWheel DrawTiresReflection_SelectProjec
 	return selected;
 }
 
-static void DrawTiresReflection_CopyIconUV(POLY_FT4 *p, struct Icon *icon)
-{
-	u32 uv23 = CTR_ReadU32LE(&icon->texLayout.u2);
-
-	CtrGpu_WritePackedUVWord(&p->u0, CTR_ReadU32LE(&icon->texLayout.u0));
-	CtrGpu_WritePackedUVWord(&p->u1, CTR_ReadU32LE(&icon->texLayout.u1));
-	CtrGpu_WritePackedUVWord(&p->u2, uv23);
-	CtrGpu_WritePackedUVWord(&p->u3, uv23 >> 16);
-}
-
-static int DrawTiresReflection_ApplyCornerOrder(struct DrawTiresScratch *scratch, int jumpIndex, int *selectedOTSlot, int sxy[4])
-{
-	switch (jumpIndex)
-	{
-	case 0:
-		sxy[0] = scratch->projectedSxy[3];
-		sxy[1] = scratch->projectedSxy[1];
-		sxy[2] = scratch->projectedSxy[2];
-		sxy[3] = scratch->projectedSxy[0];
-		*selectedOTSlot -= scratch->cornerDepthBias[0];
-		break;
-	case 1:
-		sxy[0] = scratch->projectedSxy[2];
-		sxy[1] = scratch->projectedSxy[0];
-		sxy[2] = scratch->projectedSxy[3];
-		sxy[3] = scratch->projectedSxy[1];
-		*selectedOTSlot -= scratch->cornerDepthBias[1];
-		break;
-	case 2:
-		sxy[0] = scratch->projectedSxy[3];
-		sxy[1] = scratch->projectedSxy[1];
-		sxy[2] = scratch->projectedSxy[2];
-		sxy[3] = scratch->projectedSxy[0];
-		scratch->cornerDepthBias[0] = 0;
-		break;
-	case 3:
-		sxy[0] = scratch->projectedSxy[2];
-		sxy[1] = scratch->projectedSxy[0];
-		sxy[2] = scratch->projectedSxy[3];
-		sxy[3] = scratch->projectedSxy[1];
-		scratch->cornerDepthBias[1] = 0;
-		break;
-	case 4:
-		sxy[0] = scratch->projectedSxy[1];
-		sxy[1] = scratch->projectedSxy[3];
-		sxy[2] = scratch->projectedSxy[0];
-		sxy[3] = scratch->projectedSxy[2];
-		*selectedOTSlot -= scratch->cornerDepthBias[0];
-		break;
-	case 5:
-		sxy[0] = scratch->projectedSxy[0];
-		sxy[1] = scratch->projectedSxy[2];
-		sxy[2] = scratch->projectedSxy[1];
-		sxy[3] = scratch->projectedSxy[3];
-		*selectedOTSlot -= scratch->cornerDepthBias[1];
-		break;
-	case 6:
-		sxy[0] = scratch->projectedSxy[1];
-		sxy[1] = scratch->projectedSxy[3];
-		sxy[2] = scratch->projectedSxy[0];
-		sxy[3] = scratch->projectedSxy[2];
-		*selectedOTSlot -= 8;
-		scratch->cornerDepthBias[0] = 8;
-		break;
-	case 7:
-		sxy[0] = scratch->projectedSxy[0];
-		sxy[1] = scratch->projectedSxy[2];
-		sxy[2] = scratch->projectedSxy[1];
-		sxy[3] = scratch->projectedSxy[3];
-		*selectedOTSlot -= 8;
-		scratch->cornerDepthBias[1] = 8;
-		break;
-	default:
-		return 0;
-	}
-
-	return 1;
-}
-
-static void DrawTiresReflection_WritePrimitiveCorners(POLY_FT4 *p, int sxy[4])
-{
-	CtrGpu_WritePackedXY(&p->x0, (u32)sxy[0]);
-	CtrGpu_WritePackedXY(&p->x1, (u32)sxy[1]);
-	CtrGpu_WritePackedXY(&p->x2, (u32)sxy[2]);
-	CtrGpu_WritePackedXY(&p->x3, (u32)sxy[3]);
-}
-
-static void DrawTiresReflection_LinkPrimitive(struct DrawTiresScratch *scratch, POLY_FT4 *p, int selectedOTSlot)
-{
-	int otRangeStart = scratch->otRangeStart;
-	int otRangeEnd = scratch->otRangeEnd;
-
-	if ((otRangeStart - selectedOTSlot) > 0)
-	{
-		selectedOTSlot = otRangeStart;
-	}
-
-	if ((otRangeEnd - selectedOTSlot) < 0)
-	{
-		selectedOTSlot = otRangeEnd;
-	}
-
-	u32 *otSlot = (u32 *)(u32)selectedOTSlot;
-	p->tag = CtrGpu_PackOTTag(*otSlot, 0x09000000);
-	*otSlot = (u32)CtrGpu_PrimToOTLink24(p);
-}
-
 static void DrawTiresReflection_EmitProjectedWheel(struct DrawTiresScratch *scratch, struct DrawTiresReflectionProjectedWheel *selected,
-                                                   struct PrimMem *primMem, int *primCount, int wheelIndex)
+                                                   struct PrimMem *primMem, int *primCount, int wheelIndex, const struct NativeQuadPoint precise[4])
 {
 	POLY_FT4 *p = (POLY_FT4 *)primMem->cursor;
 	int selectedOTSlot = selected->selectedOTSlot;
-	int sxy[4];
 
 	CtrGpu_WriteColorCode(&p->r0, scratch->tireColor);
 
@@ -1013,9 +858,10 @@ static void DrawTiresReflection_EmitProjectedWheel(struct DrawTiresScratch *scra
 		return;
 	}
 
-	DrawTiresReflection_CopyIconUV(p, selected->wheelSprite);
+	DrawTires_CopyIconUV(p, selected->wheelSprite);
 
-	if (DrawTiresReflection_ApplyCornerOrder(scratch, selected->jumpIndex, &selectedOTSlot, sxy) == 0)
+	const u8 *order = DrawTires_CornerOrder(scratch, selected->jumpIndex, &selectedOTSlot);
+	if (!order)
 	{
 		return;
 	}
@@ -1026,9 +872,9 @@ static void DrawTiresReflection_EmitProjectedWheel(struct DrawTiresScratch *scra
 		return;
 	}
 
-	DrawTiresReflection_WritePrimitiveCorners(p, sxy);
-	DrawTiresReflection_LinkPrimitive(scratch, p, selectedOTSlot);
-	primMem->cursor = (char *)primMem->cursor + sizeof(POLY_FT4);
+	ProjectedQuad_Write(p, scratch->projectedSxy, precise, order);
+	DrawTires_LinkPrimitive(scratch, p, selectedOTSlot);
+	primMem->cursor = (char *)primMem->cursor + ProjectedQuad_Size();
 	(*primCount)++;
 }
 
@@ -1045,13 +891,11 @@ static int DrawTiresReflection_ProjectWheelQuads(struct DrawTiresScratch *scratc
 			break;
 		}
 
-		scratch->projectedSxy[1] = DrawTires_ProjectCorner(scratch, wheelIndex, -1, -1);
-		scratch->projectedSxy[0] = DrawTires_ProjectCorner(scratch, wheelIndex, 1, -1);
-		scratch->projectedSxy[3] = DrawTires_ProjectCorner(scratch, wheelIndex, -1, 1);
-		scratch->projectedSxy[2] = DrawTires_ProjectCorner(scratch, wheelIndex, 1, 1);
+		struct NativeQuadPoint precise[4];
+		DrawTires_ProjectCorners(scratch, wheelIndex, true, precise);
 
 		struct DrawTiresReflectionProjectedWheel projectedWheel = DrawTiresReflection_SelectProjectedWheel(scratch, wheelIndex);
-		DrawTiresReflection_EmitProjectedWheel(scratch, &projectedWheel, primMem, primCount, wheelIndex);
+		DrawTiresReflection_EmitProjectedWheel(scratch, &projectedWheel, primMem, primCount, wheelIndex, precise);
 	}
 
 	return 1;

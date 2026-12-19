@@ -1,5 +1,6 @@
 #include <common.h>
 #include <water_visibility.h>
+#include "ScenePackets.h"
 
 static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
 {
@@ -8,6 +9,10 @@ static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
 	static const char *const swapchainLabels[2] = {"swapchain OT0", "swapchain OT1"};
 
 	NativeGpuLinks_Reset();
+	if (sceneOrder.root)
+	{
+		return;
+	}
 
 	// NOTE(aalhendi): Retail links PS1 RAM addresses directly in 24-bit GPU
 	// tags. Native keeps the same packet shape, but maps the double-buffered
@@ -65,6 +70,7 @@ void MainFrame_ResetDB(struct GameTracker *gGT)
 	int iVar4;
 	struct DB *db;
 	int otSwapchainDB;
+	NativeConfig_BeginRenderFrame();
 	MusicPreview_Update();
 
 	// check if new adv hub should be loaded,
@@ -86,12 +92,16 @@ void MainFrame_ResetDB(struct GameTracker *gGT)
 	db->primMem.primitiveCount = 0;
 	db->otMem.cursor = db->otMem.start;
 
-	MainFrame_RegisterGpuLinkRanges(gGT);
-
 	CTR_EmptyFunc_MainFrame_ResetDB();
 	DecalGlobal_EmptyFunc_MainFrame_ResetDB(gGT);
 
-	ClearOTagR((u32 *)otSwapchainDB, sdata->gGT->numPlyrCurrGame << 10 | 6);
+	size_t words = SCENE_VIEW_WORDS * gGT->numPlyrCurrGame + SCENE_UI_WORDS;
+	SceneOrder_Begin(g_config.renderer == RENDERER_NATIVE ? (u32 *)otSwapchainDB : NULL, words);
+	MainFrame_RegisterGpuLinkRanges(gGT);
+	if (!sceneOrder.root)
+	{
+		ClearOTagR((u32 *)otSwapchainDB, words);
+	}
 
 	for (iVar4 = 0; iVar4 < sdata->gGT->numPlyrCurrGame; iVar4++)
 	{
@@ -640,19 +650,6 @@ static void MainFrame_ReplacePackedVisList(int *dst, void *src, int byteCount)
 	CTR_unknownMaybeThunk1(dst, (void *)(srcWord & ~(u32)3));
 }
 
-static void MainFrame_OrPackedVisList(int *dst, void *src, int byteCount)
-{
-	u32 srcWord = (u32)src;
-
-	if ((srcWord & 1) == 0)
-	{
-		CTR_unknownMaybeThunk3(dst, src, byteCount);
-		return;
-	}
-
-	CTR_unknownMaybeThunk2(dst, (void *)(srcWord & ~(u32)3));
-}
-
 static int MainFrame_VisMemHasQuad(const int *visFaceList, const struct QuadBlock *quad, const struct mesh_info *mesh)
 {
 	int quadIndex = (int)(quad - mesh->ptrQuadBlockArray);
@@ -680,12 +677,12 @@ static void MainFrame_VisMemAddDriverPVS(struct GameTracker *gGT, int playerInde
 
 	if (pvs->visLeafSrc != NULL)
 	{
-		MainFrame_OrPackedVisList(gGT->visMem1->visLeafList[playerIndex], pvs->visLeafSrc, ((mesh->numBspNodes + 0x1f) >> 5) << 2);
+		CTR_OrPackedVisList(gGT->visMem1->visLeafList[playerIndex], pvs->visLeafSrc, ((mesh->numBspNodes + 0x1f) >> 5) << 2);
 	}
 
 	if (pvs->visFaceSrc != NULL)
 	{
-		MainFrame_OrPackedVisList(gGT->visMem1->visFaceList[playerIndex], pvs->visFaceSrc, ((mesh->numQuadBlock + 0x1f) >> 5) << 2);
+		CTR_OrPackedVisList(gGT->visMem1->visFaceList[playerIndex], pvs->visFaceSrc, ((mesh->numQuadBlock + 0x1f) >> 5) << 2);
 	}
 }
 
