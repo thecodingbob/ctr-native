@@ -9,7 +9,8 @@ static char s_path[1024];
 static unsigned s_libraryGeneration;
 unsigned NativeCharacterLibrary_Generation(void) { return s_libraryGeneration; }
 
-u32 NativeDiscImage_Generation(void) { return 1; }
+static u32 s_discGeneration = 1;
+u32 NativeDiscImage_Generation(void) { return s_discGeneration; }
 
 int NativeDiscImage_ReadDataSectorsOn(enum NativeDiscImageId id, const struct NativeDiscImageFile *file, u32 start, u32 count, void *dst)
 {
@@ -119,6 +120,8 @@ int main(void)
 	               s_audio.xa.sampleRate == XA_SAMPLE_RATE_37800, "an unmapped clip uses its English channel");
 	CTR_TEST_CHECK_EQ(NativeAudio_GetXATrackLength(NATIVE_XA_EXTRA, XA_WRONG_WAY_GOOD), 1, "wrong-way warnings are resident");
 	CTR_TEST_CHECK_EQ(s_reads, before, "playback, duration and language changes avoid all asset reads");
+	s_discGeneration++;
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 0, 100, 100) && s_reads > before, "new disc bypasses stale PAL audio");
 
 	CTR_TEST_SECTION("custom driver lifetime");
 	char directory[900];

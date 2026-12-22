@@ -21,6 +21,7 @@ enum NativeRomImportResult
 	ROM_IMPORT_COLLISION,
 	ROM_IMPORT_CANCELLED,
 	ROM_IMPORT_IO_ERROR,
+	ROM_IMPORT_MOUNT_FAILED,
 };
 
 // One import at a time. Poll on the main thread until a terminal result.

@@ -1,10 +1,45 @@
 #include <platform/native_folder_dialog.h>
-#include <platform/native_rom_import.h>
+#include <platform/native_rom_library.h>
 #include <platform/native_log.h>
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
 static struct NativeRomCatalog s_romCatalog;
+static u32 s_mountedBaseCrc;
+
+const struct NativeRomFile *NativeRomLibrary_Get(enum NativeDiscImageId id)
+{
+	return &s_romCatalog.files[id];
+}
+
+bool NativeRomLibrary_RestartRequired(void)
+{
+	const struct NativeRomFile *base = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_BASE);
+	const char *active = NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE);
+	return active && (base->crc32 != s_mountedBaseCrc || strcmp(active, base->path) != 0);
+}
+
+static bool RomLibrary_MountPal(void)
+{
+	const struct NativeRomFile *pal = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_EUROPE);
+	return pal->status == NATIVE_ROM_MISSING || NativeDiscImage_Mount(NATIVE_DISC_IMAGE_EUROPE, pal->path);
+}
+
+enum NativeRomImportResult NativeRomLibrary_Poll(void)
+{
+	const struct NativeRomFile *pal = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_EUROPE);
+	u32 previousCrc = pal->crc32;
+	enum NativeRomImportResult result = NativeRomImport_Poll(&s_romCatalog);
+	if (result == ROM_IMPORT_ADDED || result == ROM_IMPORT_ALREADY_PRESENT)
+	{
+		const char *active = NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE);
+		if ((!active || previousCrc != pal->crc32 || strcmp(active, pal->path) != 0) && !RomLibrary_MountPal())
+		{
+			return ROM_IMPORT_MOUNT_FAILED;
+		}
+	}
+	return result;
+}
 
 static bool RomStartup_Enter(FILE *input, FILE *output, const char *prompt)
 {
@@ -97,7 +132,8 @@ static bool NativeRom_Startup(const char *assets, FILE *input, FILE *output)
 		return false;
 	}
 	const struct NativeRomFile *pal = &s_romCatalog.files[NATIVE_DISC_IMAGE_EUROPE];
-	if (pal->status != NATIVE_ROM_MISSING && !NativeDiscImage_Mount(NATIVE_DISC_IMAGE_EUROPE, pal->path))
+	s_mountedBaseCrc = base->crc32;
+	if (!RomLibrary_MountPal())
 	{
 		fprintf(output, NATIVE_LOG_PREFIX "Warning: cannot mount PAL-EU image: %s\n", pal->path);
 	}

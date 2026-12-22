@@ -67,6 +67,18 @@ static void TestStartup_Paths(void)
 	CTR_TEST_CHECK(!TestStartup_Run("\n") && s_dialogs == 1, "dialog cancellation exits without another prompt");
 }
 
+static enum NativeRomImportResult TestStartup_Add(const char *source)
+{
+	if (!NativeRomImport_Begin(NativeAssets_GetAssetDir(), source, ROM_IMPORT_ANY)) { CtrTest_Bail("cannot start import"); }
+	for (;;)
+	{
+		enum NativeRomImportResult result = NativeRomLibrary_Poll();
+		if (result == ROM_IMPORT_CONFIRM_MISMATCH) { NativeRomImport_Confirm(); }
+		else if (result != ROM_IMPORT_WORKING) { return result; }
+		SDL_Delay(1);
+	}
+}
+
 static void TestStartup_Console(void)
 {
 	CTR_TEST_SECTION("console and import");
@@ -88,6 +100,16 @@ static void TestStartup_Console(void)
 	const char *base = NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE);
 	CTR_TEST_CHECK(base && strstr(base, "/ROMS/renamed.BIN") && !NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE), "mount imported BIN by path");
 	CTR_TEST_CHECK(NativeAssets_Validate(), "extracted overrides still satisfy resource checks after mounting");
+	CTR_TEST_CHECK(TestStartup_Add(pal) == ROM_IMPORT_ADDED && NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE),
+	               "confirmed PAL mounts immediately");
+	u32 generation = NativeDiscImage_Generation();
+	CTR_TEST_CHECK(TestStartup_Add(pal) == ROM_IMPORT_ALREADY_PRESENT && NativeDiscImage_Generation() == generation,
+	               "duplicate leaves mounted discs alone");
+	TestDisc_Create(s_root, "earlier.bin", 18, 'A', "BOOT=cdrom:/SCUS_944.26;1");
+	snprintf(path, sizeof(path), "%searlier.bin", s_root);
+	CTR_TEST_CHECK(TestStartup_Add(path) == ROM_IMPORT_ADDED && NativeRomLibrary_RestartRequired() &&
+	               NativeDiscImage_Generation() == generation && strstr(base, "renamed.BIN"), "new preferred base deferred");
+	CtrTestScratch_Remove("test-rom-startup", "earlier.bin");
 	NativeAssets_BuildIndex();
 	CTR_TEST_CHECK(!NativeAssets_FindIndexedPath(NATIVE_STR8_LIT("ROMS/renamed.BIN")), "ROM library excluded from override index");
 	NativeRom_UnmountAll();
@@ -97,6 +119,8 @@ static void TestStartup_Console(void)
 	if (!SDL_CopyFile(pal, path)) { CtrTest_Bail("cannot copy PAL fixture"); }
 	CTR_TEST_CHECK(TestStartup_Run("\r\n") && !s_dialogs && NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE),
 	               "one ENTER mounts the modified base and optional PAL without a dialog");
+	CTR_TEST_CHECK(strstr(NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE), "earlier.bin") && !NativeRomLibrary_RestartRequired(),
+	               "restart mounts preferred base");
 	NativeRom_UnmountAll();
 }
 

@@ -1,6 +1,7 @@
 #include <common.h>
 #include <custom-characters/character_resources.h>
 #include <platform/native_cd.h>
+#include <platform/native_disc_image.h>
 #include <platform/native_audio.h>
 #include <platform/native_spu_memory.h>
 #include <platform/text/native_language_disc.h>
@@ -109,6 +110,12 @@ bool Bank_LocalizedVoice(u16 soundID, struct OtherFX *meta, u16 *spuAddr)
 	    meta == NULL || spuAddr == NULL || !sdata->boolAudioEnabled)
 	{
 		return false;
+	}
+	static u32 generation;
+	if (generation != NativeDiscImage_Generation())
+	{
+		memset(s_bankLocalizedVoices, 0, sizeof(s_bankLocalizedVoices));
+		generation = NativeDiscImage_Generation();
 	}
 	struct BankCachedVoice *cached = &s_bankLocalizedVoices[language][index];
 	if (cached->addr == 0)

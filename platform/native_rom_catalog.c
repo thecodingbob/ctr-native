@@ -14,8 +14,8 @@ static const struct
 	const u32 *checksums;
 	size_t count;
 } s_romDefinitions[NATIVE_DISC_IMAGE_COUNT] = {
-	[NATIVE_DISC_IMAGE_BASE] = {"Crash Team Racing (NTSC-U)", "SCUS_944.26", s_romUsChecksums, SDL_arraysize(s_romUsChecksums)},
-	[NATIVE_DISC_IMAGE_EUROPE] = {"Crash Team Racing (PAL-EU)", "SCES_021.05", s_romEuChecksums, SDL_arraysize(s_romEuChecksums)},
+	[NATIVE_DISC_IMAGE_BASE] = {"Crash Team Racing - NTSC-U", "SCUS_944.26", s_romUsChecksums, SDL_arraysize(s_romUsChecksums)},
+	[NATIVE_DISC_IMAGE_EUROPE] = {"Crash Team Racing - PAL-EU", "SCES_021.05", s_romEuChecksums, SDL_arraysize(s_romEuChecksums)},
 };
 
 const char *NativeRom_Title(enum NativeDiscImageId id)

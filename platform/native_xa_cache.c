@@ -12,6 +12,7 @@ struct XaCachedClip
 struct XaVoiceBank
 {
 	struct XaCachedClip *clips;
+	u32 generation;
 	u32 count;
 };
 
@@ -38,6 +39,7 @@ internal int NativeAudio_FindCachedVoice(int language, int category, int track, 
 {
 	if ((unsigned)language > NATIVE_LANGUAGE_DUTCH || (unsigned)category >= NATIVE_XA_CATEGORIES) { return 0; }
 	const struct XaVoiceBank *bank = &s_voiceBanks[language][category];
+	if (language != NATIVE_LANGUAGE_ENGLISH && bank->generation != NativeDiscImage_Generation()) { return 0; }
 	return (u32)track < bank->count && NativeAudio_UseClip(&bank->clips[track], info, source);
 }
 
@@ -177,6 +179,7 @@ internal void NativeAudio_PreloadBank(const struct NativeXATable *table, int lan
 	u32 first, count;
 	if (NativeXA_Category(table, category, &first, &count) != NATIVE_XA_OK || count == 0) { return; }
 	struct XaVoiceBank *bank = &s_voiceBanks[language][category];
+	bank->generation = NativeDiscImage_Generation();
 	bank->clips = calloc(count, sizeof(*bank->clips));
 	if (bank->clips == NULL) { return; }
 	bank->count = count;

@@ -164,7 +164,30 @@ enum NativeTrackPreviewCapture NativeTrackPreview_PollCapture(void) { return NAT
 void NativeTrackPreview_CancelCapture(void) {}
 bool NativeTrackPreview_StartAcquire(const struct NativeTrackMetadata *track) { (void)track; return false; }
 int NativeTrackPreview_Exists(const struct NativeTrackMetadata *track) { (void)track; return 1; }
-enum NativeFolderDialogResult NativeFolderDialog_Result(void) { return NATIVE_FOLDER_DIALOG_CANCELLED; }
+#include <platform/native_rom_library.h>
+
+static enum NativeFolderDialogResult s_dialogResult = NATIVE_FOLDER_DIALOG_CANCELLED;
+static enum NativeRomImportResult s_importResult;
+static struct NativeRomFile s_romFiles[NATIVE_DISC_IMAGE_COUNT];
+enum NativeFolderDialogResult NativeFolderDialog_Result(void) { return s_dialogResult; }
+int NativeFileDialog_OpenRom(void) { return 1; }
+const char *NativeRom_Title(enum NativeDiscImageId id) { return id ? "PAL" : "BASE"; }
+const char *NativeRom_Filename(const struct NativeRomFile *file) { return file->path; }
+const struct NativeRomFile *NativeRomLibrary_Get(enum NativeDiscImageId id) { return &s_romFiles[id]; }
+bool NativeRomLibrary_RestartRequired(void) { return false; }
+enum NativeRomImportResult NativeRomLibrary_Poll(void)
+{
+	if (s_importResult == ROM_IMPORT_ADDED) { s_europeTextAvailable = true; }
+	return s_importResult;
+}
+bool NativeRomImport_Begin(const char *assets, const char *path, enum NativeRomImportScope scope)
+{
+	(void)assets;
+	(void)path;
+	return scope == ROM_IMPORT_ANY;
+}
+void NativeRomImport_Confirm(void) { s_importResult = ROM_IMPORT_ADDED; }
+void NativeRomImport_Cancel(void) { s_importResult = ROM_IMPORT_CANCELLED; }
 const char *NativeFolderDialog_Path(void) { return ""; }
 int NativeTrackPreview_Import(const struct NativeTrackMetadata *track, const char *source)
 {
@@ -263,7 +286,7 @@ int NativeTrackLibrary_Refresh(const char *directory, struct NativeTrackScanResu
 }
 int NativeTrackLibrary_Reload(struct NativeTrackRegistry *registry, const struct NativeTrackMetadata *track) { (void)registry; (void)track; return 1; }
 void NativeControls_Save(void) { s_controlsSaves++; }
-int NativeLanguageDisc_HasText(int slot) { return slot == 5; }
+int NativeLanguageDisc_HasText(int slot) { return s_europeTextAvailable && slot == 5; }
 int NativeLanguageDisc_HasAnyText(void) { return s_europeTextAvailable; }
 enum NativeTextExportResult NativeTextExport_Active(int slot, NativeTextExport_GetString getString)
 { (void)slot; (void)getString; s_textExportCalls++; return NATIVE_TEXT_EXPORT_OK; }
@@ -303,7 +326,7 @@ const char *NativeTextRuntime_LanguageSelfName(int slot)
 	if (slot == NATIVE_LANGUAGE_FRENCH) { return "FRANCAIS"; }
 	return slot == NATIVE_TEXT_CUSTOM_FIRST ? "PORTUGUES" : NULL;
 }
-int NativeLanguageDisc_HasVoice(int slot) { return slot == 4; }
+int NativeLanguageDisc_HasVoice(int slot) { return s_europeTextAvailable && slot == 4; }
 const char *LOAD_LanguageSelfName(int slot)
 {
 	switch (slot)
@@ -781,7 +804,7 @@ static void TestNavigation(void)
 	MM_ConfigMenu_Open(&s_caller, CONFIG_MENU_MAIN);
 	sdata->ptrActiveMenu = sdata->ptrDesiredMenu;
 	const ConfigEntry *entries[CONFIG_MAX_SECTIONS];
-	const char *roots[] = {"System", "Game", "Modifiers", CONFIG_SECTION_CUSTOM_TRACKS, "Profile"};
+	const char *roots[] = {"System", "Game", "Modifiers", CONFIG_SECTION_CUSTOM_TRACKS, CONFIG_SECTION_ROMS, "Profile"};
 	int count = Config_NavigationEntries(entries);
 	CTR_TEST_CHECK(count == (int)len(roots), "the main-menu root includes profile selection");
 	for (int i = 0; i < count; i++)
@@ -817,14 +840,14 @@ static void TestNavigation(void)
 	SetInput(0, 0);
 	UpdateMenu();
 	count = Config_NavigationEntries(entries);
-	CTR_TEST_CHECK(count == 6 && strcmp(entries[5]->key, CONFIG_SECTION_DEVELOPER_HACKS) == 0,
+	CTR_TEST_CHECK(count == 7 && strcmp(entries[6]->key, CONFIG_SECTION_DEVELOPER_HACKS) == 0,
 	               "developer hacks appear at the end only when enabled");
 
 	int section = 0;
 	for (size_t i = 0; i < len(s_configNavigation); i++)
 	{
 		const ConfigEntry *entry = &s_configNavigation[i];
-		if (entry->type == CFG_SUBSECTION || strcmp(entry->key, CONFIG_SECTION_PROFILE) == 0)
+		if (entry->type == CFG_SUBSECTION || strcmp(entry->key, CONFIG_SECTION_ROMS) == 0 || strcmp(entry->key, CONFIG_SECTION_PROFILE) == 0)
 		{
 			continue;
 		}
@@ -833,6 +856,62 @@ static void TestNavigation(void)
 	}
 	CTR_TEST_CHECK(section == s_numSections, "each section occupies one contiguous range");
 	g_config = s_initialConfig;
+}
+
+static void CheckRomLanguages(int expected)
+{
+	for (int i = 0; i < g_numConfigEntries; i++)
+	{
+		const ConfigEntry *entry = &g_configEntries[i];
+		if (Config_IsLanguageEntry(entry))
+		{
+			Config_OpenLanguageMenu(entry);
+			CTR_TEST_CHECK_EQ(s_languageChoiceCount, expected, "language list reflects current PAL resources");
+			s_languageMenuOpen = false;
+		}
+	}
+}
+
+static void TestRomMenu(void)
+{
+	CTR_TEST_SECTION("ROM manager");
+	s_europeTextAvailable = false;
+	CheckRomLanguages(1);
+	int text = g_config.textLanguage;
+	int voice = g_config.voiceLanguage;
+	MM_ConfigMenu_Open(&s_caller, CONFIG_MENU_MAIN);
+	sdata->ptrActiveMenu = sdata->ptrDesiredMenu;
+	SelectNavigation(CONFIG_SECTION_ROMS);
+	CTR_TEST_CHECK(s_romMenu.page == ROM_LIST && s_romMenu.row == NATIVE_DISC_IMAGE_BASE, "base comes first");
+	SetInput(BTN_TRIANGLE, 0);
+	UpdateMenu();
+	CTR_TEST_CHECK(s_romMenu.page == ROM_CLOSED, "back closes only the ROM list");
+
+	MM_ConfigMenu_Open(&s_caller, CONFIG_MENU_PAUSE);
+	sdata->ptrActiveMenu = sdata->ptrDesiredMenu;
+	SelectNavigation(CONFIG_SECTION_ROMS);
+	SetInput(BTN_UP | BTN_CROSS, 0);
+	UpdateMenu();
+	CTR_TEST_CHECK(s_romMenu.page == ROM_PICKER, "Add at the end opens the picker from pause");
+	s_dialogResult = NATIVE_FOLDER_DIALOG_SELECTED;
+	SetInput(0, 0);
+	UpdateMenu();
+	s_importResult = ROM_IMPORT_CONFIRM_MISMATCH;
+	UpdateMenu();
+	CTR_TEST_CHECK(s_romMenu.page == ROM_CONFIRM && !s_romMenu.choice, "modified ROM requires opt-in");
+	SetInput(BTN_DOWN | BTN_CROSS, 0);
+	UpdateMenu();
+	s_romFiles[NATIVE_DISC_IMAGE_EUROPE].status = NATIVE_ROM_MISMATCH;
+	strcpy(s_romFiles[NATIVE_DISC_IMAGE_EUROPE].path, "pal~01.bin");
+	SetInput(0, 0);
+	UpdateMenu();
+	CTR_TEST_CHECK(s_romMenu.message == LNG_EXPANDED_ROM_ADDED && !strcmp(s_romMenu.names[NATIVE_DISC_IMAGE_EUROPE], "pal?01.bin"),
+	               "confirmed import refreshes the filename without interpreting font commands");
+	CTR_TEST_CHECK(g_config.textLanguage == text && g_config.voiceLanguage == voice, "adding PAL preserves language choices");
+	SetInput(BTN_TRIANGLE, 0);
+	UpdateMenu();
+	CheckRomLanguages(2);
+	s_dialogResult = NATIVE_FOLDER_DIALOG_CANCELLED;
 }
 
 static void TestTrackImportMenu(void)
@@ -1941,6 +2020,7 @@ int main(void)
 	data.font_charPixHeight[FONT_SMALL] = 0;
 	TestProfileMenu();
 	TestNavigation();
+	TestRomMenu();
 	TestTrackImportMenu();
 	TestCharacterManagementMenu();
 	TestSharedCharacterModelMenu();
