@@ -1,7 +1,34 @@
 #include "shared/ctr_test_disc.h"
 #include <platform/native_disc_image.c>
 #include <platform/native_rom_catalog.c>
+// Simulate external changes to an open file, including on hosts that lock it.
+static bool s_hideOptional;
+static bool s_replaceOptional;
+static bool s_failMount;
+
+static enum NativeRomImportResult TestStartup_Poll(struct NativeRomCatalog *catalog)
+{
+	enum NativeRomImportResult result = NativeRomImport_Poll(catalog);
+	if (result == ROM_IMPORT_ADDED || result == ROM_IMPORT_ALREADY_PRESENT)
+	{
+		struct NativeRomFile *file = &catalog->files[NATIVE_DISC_IMAGE_EUROPE];
+		if (s_hideOptional) { *file = (struct NativeRomFile){.id = NATIVE_DISC_IMAGE_EUROPE}; }
+		else if (s_replaceOptional) { file->crc32 ^= 1; }
+	}
+	return result;
+}
+
+static int TestStartup_Mount(enum NativeDiscImageId id, const char *path)
+{
+	if (s_failMount && id == NATIVE_DISC_IMAGE_EUROPE && path) { return 0; }
+	return NativeDiscImage_Mount(id, path);
+}
+
+#define NativeRomImport_Poll TestStartup_Poll
+#define NativeDiscImage_Mount TestStartup_Mount
 #include <platform/native_rom_startup.c>
+#undef NativeDiscImage_Mount
+#undef NativeRomImport_Poll
 #include <platform/native_assets.c>
 
 static const char *s_choices[3];
@@ -79,6 +106,33 @@ static enum NativeRomImportResult TestStartup_Add(const char *source)
 	}
 }
 
+static void TestStartup_SyncOptional(const char *us)
+{
+	CTR_TEST_SECTION("optional disc refresh while a base change is pending");
+	u32 generation = NativeDiscImage_Generation();
+	s_hideOptional = true;
+	CTR_TEST_CHECK(TestStartup_Add(us) == ROM_IMPORT_ALREADY_PRESENT && !NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE) &&
+	               NativeDiscImage_Generation() == generation + 1, "removed optional disc is unmounted");
+	CTR_TEST_CHECK(TestStartup_Add(us) == ROM_IMPORT_ALREADY_PRESENT && NativeDiscImage_Generation() == generation + 1,
+	               "an empty slot stays untouched");
+	s_hideOptional = false;
+	CTR_TEST_CHECK(TestStartup_Add(us) == ROM_IMPORT_ALREADY_PRESENT && NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE) &&
+	               NativeDiscImage_Generation() == generation + 2, "returning disc is mounted again");
+
+	s_replaceOptional = true;
+	s_failMount = true;
+	CTR_TEST_CHECK(TestStartup_Add(us) == ROM_IMPORT_MOUNT_FAILED && NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE) &&
+	               NativeDiscImage_Generation() == generation + 2, "failed same-path replacement preserves the active disc");
+	s_failMount = false;
+	CTR_TEST_CHECK(TestStartup_Add(us) == ROM_IMPORT_ALREADY_PRESENT && NativeDiscImage_Generation() == generation + 3,
+	               "a failed replacement is retried even when the catalog has not changed");
+	CTR_TEST_CHECK(TestStartup_Add(us) == ROM_IMPORT_ALREADY_PRESENT && NativeDiscImage_Generation() == generation + 3,
+	               "successful retry records the mounted checksum");
+	s_replaceOptional = false;
+	CTR_TEST_CHECK(NativeRomLibrary_RestartRequired() && strstr(NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE), "renamed.BIN"),
+	               "optional refreshes preserve the active base and the pending restart");
+}
+
 static void TestStartup_Console(void)
 {
 	CTR_TEST_SECTION("console and import");
@@ -107,8 +161,9 @@ static void TestStartup_Console(void)
 	               "duplicate leaves mounted discs alone");
 	TestDisc_Create(s_root, "earlier.bin", 18, 'A', "BOOT=cdrom:/SCUS_944.26;1");
 	snprintf(path, sizeof(path), "%searlier.bin", s_root);
-	CTR_TEST_CHECK(TestStartup_Add(path) == ROM_IMPORT_ADDED && NativeRomLibrary_RestartRequired() &&
+	CTR_TEST_CHECK(TestStartup_Add(path) == ROM_IMPORT_RESTART_REQUIRED && NativeRomLibrary_RestartRequired() &&
 	               NativeDiscImage_Generation() == generation && strstr(base, "renamed.BIN"), "new preferred base deferred");
+	TestStartup_SyncOptional(us);
 	CtrTestScratch_Remove("test-rom-startup", "earlier.bin");
 	NativeAssets_BuildIndex();
 	CTR_TEST_CHECK(!NativeAssets_FindIndexedPath(NATIVE_STR8_LIT("ROMS/renamed.BIN")), "ROM library excluded from override index");

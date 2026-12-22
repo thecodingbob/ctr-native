@@ -5,39 +5,62 @@
 #include <stdio.h>
 
 static struct NativeRomCatalog s_romCatalog;
-static u32 s_mountedBaseCrc;
+static u32 s_mountedCrc[NATIVE_DISC_IMAGE_COUNT];
 
 const struct NativeRomFile *NativeRomLibrary_Get(enum NativeDiscImageId id)
 {
 	return &s_romCatalog.files[id];
 }
 
+static bool RomLibrary_IsMounted(enum NativeDiscImageId id, const struct NativeRomFile *file)
+{
+	const char *active = NativeDiscImage_Path(id);
+	if (file->status == NATIVE_ROM_MISSING) { return !active; }
+	return active && s_mountedCrc[id] == file->crc32 && !strcmp(active, file->path);
+}
+
 bool NativeRomLibrary_RestartRequired(void)
 {
 	const struct NativeRomFile *base = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_BASE);
-	const char *active = NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE);
-	return active && (base->crc32 != s_mountedBaseCrc || strcmp(active, base->path) != 0);
+	return base->status != NATIVE_ROM_MISSING && !RomLibrary_IsMounted(NATIVE_DISC_IMAGE_BASE, base);
 }
 
-static bool RomLibrary_MountPal(void)
+static bool RomLibrary_Mount(enum NativeDiscImageId id, const struct NativeRomFile *file)
 {
-	const struct NativeRomFile *pal = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_EUROPE);
-	return pal->status == NATIVE_ROM_MISSING || NativeDiscImage_Mount(NATIVE_DISC_IMAGE_EUROPE, pal->path);
+	const char *path = file && file->status != NATIVE_ROM_MISSING ? file->path : NULL;
+	if (!NativeDiscImage_Mount(id, path)) { return false; }
+	s_mountedCrc[id] = path ? file->crc32 : 0;
+	return true;
+}
+
+static bool RomLibrary_SyncOptional(FILE *output)
+{
+	bool ok = true;
+	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++)
+	{
+		if (id == NATIVE_DISC_IMAGE_BASE) { continue; }
+		const struct NativeRomFile *file = NativeRomLibrary_Get(id);
+		if (!RomLibrary_IsMounted(id, file) && !RomLibrary_Mount(id, file))
+		{
+			fprintf(output, NATIVE_LOG_PREFIX "Warning: cannot mount %s: %s\n", NativeRom_Title(id), file->path);
+			ok = false;
+		}
+	}
+	return ok;
 }
 
 enum NativeRomImportResult NativeRomLibrary_Poll(void)
 {
-	const struct NativeRomFile *pal = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_EUROPE);
-	u32 previousCrc = pal->crc32;
-	enum NativeRomImportResult result = NativeRomImport_Poll(&s_romCatalog);
-	if (result == ROM_IMPORT_ADDED || result == ROM_IMPORT_ALREADY_PRESENT)
-	{
-		const char *active = NativeDiscImage_Path(NATIVE_DISC_IMAGE_EUROPE);
-		if ((!active || previousCrc != pal->crc32 || strcmp(active, pal->path) != 0) && !RomLibrary_MountPal())
-		{
-			return ROM_IMPORT_MOUNT_FAILED;
-		}
-	}
+	struct NativeRomCatalog next;
+	enum NativeRomImportResult result = NativeRomImport_Poll(&next);
+	if (result != ROM_IMPORT_ADDED && result != ROM_IMPORT_ALREADY_PRESENT) { return result; }
+
+	const struct NativeRomFile *previous = NativeRomLibrary_Get(NATIVE_DISC_IMAGE_BASE);
+	const struct NativeRomFile *base = &next.files[NATIVE_DISC_IMAGE_BASE];
+	bool changed = previous->crc32 != base->crc32 || strcmp(previous->path, base->path) != 0;
+	s_romCatalog = next;
+	if (!RomLibrary_SyncOptional(stderr)) { return ROM_IMPORT_MOUNT_FAILED; }
+	if (changed && NativeRomLibrary_RestartRequired()) { return ROM_IMPORT_RESTART_REQUIRED; }
 	return result;
 }
 
@@ -106,7 +129,7 @@ static void NativeRom_UnmountAll(void)
 {
 	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++)
 	{
-		if (NativeDiscImage_Path(id)) { NativeDiscImage_Mount(id, NULL); }
+		if (NativeDiscImage_Path(id)) { RomLibrary_Mount(id, NULL); }
 	}
 }
 
@@ -126,16 +149,11 @@ static bool NativeRom_Startup(const char *assets, FILE *input, FILE *output)
 	}
 	else if (base->status == NATIVE_ROM_MISMATCH && !RomStartup_Confirm(input, output, base->path)) { return false; }
 
-	if (!NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, base->path))
+	if (!RomLibrary_Mount(NATIVE_DISC_IMAGE_BASE, base))
 	{
 		fprintf(output, NATIVE_LOG_PREFIX "Cannot mount NTSC-U image: %s\n", base->path);
 		return false;
 	}
-	const struct NativeRomFile *pal = &s_romCatalog.files[NATIVE_DISC_IMAGE_EUROPE];
-	s_mountedBaseCrc = base->crc32;
-	if (!RomLibrary_MountPal())
-	{
-		fprintf(output, NATIVE_LOG_PREFIX "Warning: cannot mount PAL-EU image: %s\n", pal->path);
-	}
+	RomLibrary_SyncOptional(output);
 	return true;
 }

@@ -672,12 +672,23 @@ static inline void FullScreenMenu_NavScroll(struct GamepadBuffer *pad, struct Fu
 }
 
 // Submit prompts before other menu primitives so they appear in front of them.
-static inline void FullScreenMenu_DrawPrompt(const char *text, uint32_t *ot)
+static inline void FullScreenMenu_DrawPromptLines(const char *text, const char *above, uint32_t *ot)
 {
-	int y = SCREEN_HEIGHT - data.font_charPixHeight[FONT_SMALL] - 4;
+	int line = data.font_charPixHeight[FONT_SMALL];
+	int y = SCREEN_HEIGHT - line - 4;
 	int height = DecalFont_DrawMultiLine((char *)text, 0x100, y, 400, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
+	if (above)
+	{
+		y -= line;
+		height += DecalFont_DrawMultiLine((char *)above, 0x100, y, 400, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
+	}
 	RECT rect = {-10, y - 4, 0x214, height + 8};
 	RECTMENU_DrawInnerRect(&rect, 4, ot);
+}
+
+static inline void FullScreenMenu_DrawPrompt(const char *text, uint32_t *ot)
+{
+	FullScreenMenu_DrawPromptLines(text, NULL, ot);
 }
 
 static inline bool FullScreenMenu_Confirm(u32 tapped)

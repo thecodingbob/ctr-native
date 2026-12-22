@@ -61,6 +61,7 @@ static void RomMenu_Draw(struct GameTracker *gGT, uint32_t *ot)
 {
 	const char *title = LANG_GetString(LNG_EXPANDED_CONFIG_ROMS);
 	int message = s_romMenu.message;
+	const char *above = NULL;
 	if (s_romMenu.page == ROM_CONFIRM)
 	{
 		const char *labels[] = {LANG_GetString(LNG_CANCEL), LANG_GetString(LNG_EXPANDED_TRACKS_CONFIRM_IMPORT)};
@@ -73,9 +74,13 @@ static void RomMenu_Draw(struct GameTracker *gGT, uint32_t *ot)
 	else if (s_romMenu.row != ROM_ADD_ROW)
 	{
 		if (NativeRomLibrary_Get(s_romMenu.row)->status == NATIVE_ROM_MISMATCH) { message = LNG_EXPANDED_ROM_MISMATCH; }
-		else if (s_romMenu.row == NATIVE_DISC_IMAGE_BASE && NativeRomLibrary_RestartRequired()) { message = LNG_EXPANDED_ROM_RESTART; }
+		if (s_romMenu.row == NATIVE_DISC_IMAGE_BASE && NativeRomLibrary_RestartRequired())
+		{
+			if (message) { above = LANG_GetString(LNG_EXPANDED_ROM_RESTART); }
+			else { message = LNG_EXPANDED_ROM_RESTART; }
+		}
 	}
-	if (message) { FullScreenMenu_DrawPrompt(LANG_GetString(message), ot); }
+	if (message) { FullScreenMenu_DrawPromptLines(LANG_GetString(message), above, ot); }
 	FullScreenMenu_DrawGroupedScreen(title, ROM_ROWS_PER_ITEM, ROM_ADD_ROW + 1, s_romMenu.row, RomMenu_DrawRow, NULL, gGT, ot);
 }
 
@@ -94,13 +99,12 @@ static void RomMenu_Poll(void)
 		break;
 	case ROM_IMPORT_ADDED:
 	case ROM_IMPORT_ALREADY_PRESENT:
-		RomMenu_Refresh();
-		s_romMenu.message = result == ROM_IMPORT_ADDED ? LNG_EXPANDED_ROM_ADDED : LNG_EXPANDED_ROM_EXISTS;
-		if (NativeRomLibrary_RestartRequired()) { s_romMenu.message = LNG_EXPANDED_ROM_RESTART; }
-		break;
+	case ROM_IMPORT_RESTART_REQUIRED:
 	case ROM_IMPORT_MOUNT_FAILED:
 		RomMenu_Refresh();
-		s_romMenu.message = LNG_EXPANDED_ROM_MOUNT_FAILED;
+		if (result == ROM_IMPORT_MOUNT_FAILED) { s_romMenu.message = LNG_EXPANDED_ROM_MOUNT_FAILED; }
+		else if (result == ROM_IMPORT_RESTART_REQUIRED) { s_romMenu.message = LNG_EXPANDED_ROM_RESTART; }
+		else { s_romMenu.message = result == ROM_IMPORT_ADDED ? LNG_EXPANDED_ROM_ADDED : LNG_EXPANDED_ROM_EXISTS; }
 		break;
 	case ROM_IMPORT_UNKNOWN: s_romMenu.message = LNG_EXPANDED_ROM_UNKNOWN; break;
 	case ROM_IMPORT_COLLISION: s_romMenu.message = LNG_EXPANDED_ROM_COLLISION; break;

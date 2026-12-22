@@ -902,6 +902,12 @@ static void TestRomMenu(void)
 	CTR_TEST_CHECK(s_romMenu.page == ROM_LIST && s_romMenu.row == NATIVE_DISC_IMAGE_BASE, "base comes first");
 	CTR_TEST_CHECK(s_missingGray && s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_RESTART),
 	               "missing PAL is gray and the selected replacement base shows the restart notice");
+	s_romFiles[NATIVE_DISC_IMAGE_BASE].status = NATIVE_ROM_MISMATCH;
+	int prompts = s_promptDraws;
+	RomMenuTest_Tick(0);
+	CTR_TEST_CHECK(s_promptDraws == prompts + 2 && s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_RESTART),
+	               "a pending modified base shows both warnings");
+	s_romFiles[NATIVE_DISC_IMAGE_BASE].status = NATIVE_ROM_VERIFIED;
 	s_restartRequired = false;
 	RomMenuTest_Tick(BTN_UP | BTN_CROSS);
 	CTR_TEST_CHECK(s_romMenu.page == ROM_PICKER, "Add opens from main options");
@@ -929,7 +935,12 @@ static void TestRomMenu(void)
 	SelectNavigation(CONFIG_SECTION_ROMS);
 	RomMenuTest_Tick(BTN_UP | BTN_CROSS);
 	CTR_TEST_CHECK(s_romMenu.page == ROM_PICKER, "Add at the end opens the picker from pause");
-	s_dialogResult = NATIVE_FOLDER_DIALOG_SELECTED;
+	RomMenuTest_Tick(0);
+	s_restartRequired = true;
+	s_importResult = ROM_IMPORT_RESTART_REQUIRED;
+	RomMenuTest_Tick(0);
+	CTR_TEST_CHECK(s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_RESTART), "new preferred base announces restart on Add");
+	RomMenuTest_Tick(BTN_CROSS);
 	RomMenuTest_Tick(0);
 	s_importResult = ROM_IMPORT_CONFIRM_MISMATCH;
 	UpdateMenu();
@@ -941,11 +952,20 @@ static void TestRomMenu(void)
 	CTR_TEST_CHECK(s_romMenu.message == LNG_EXPANDED_ROM_ADDED && !strcmp(s_romMenu.names[NATIVE_DISC_IMAGE_EUROPE], "pal?01.bin"),
 	               "confirmed import refreshes the filename without interpreting font commands");
 	CTR_TEST_CHECK(g_config.textLanguage == text && g_config.voiceLanguage == voice, "adding PAL preserves language choices");
+	CTR_TEST_CHECK(s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_ADDED), "pending restart does not mask PAL success");
+	RomMenuTest_Tick(BTN_CROSS);
+	RomMenuTest_Tick(0);
+	s_importResult = ROM_IMPORT_ALREADY_PRESENT;
+	RomMenuTest_Tick(0);
+	CTR_TEST_CHECK(s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_EXISTS), "pending restart does not mask duplicates");
 	s_lastPrompt = NULL;
 	s_mismatchRed = false;
 	RomMenuTest_Tick(BTN_UP);
 	CTR_TEST_CHECK(s_mismatchRed && s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_MISMATCH),
 	               "selected modified image has a red filename and a checksum explanation");
+	RomMenuTest_Tick(BTN_UP);
+	CTR_TEST_CHECK(s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_RESTART), "restart notice stays on the base row");
+	s_restartRequired = false;
 	RomMenuTest_Tick(BTN_TRIANGLE);
 	CheckRomLanguages(2);
 	s_dialogResult = NATIVE_FOLDER_DIALOG_CANCELLED;
