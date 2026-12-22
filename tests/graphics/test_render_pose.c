@@ -151,6 +151,12 @@ static void TestSceneRenderer(void)
 	route = SceneRenderer_Select(&game, RENDERER_NATIVE);
 	CTR_TEST_CHECK(route.nativeModels && !route.nativeWorld, "title trophy retains its title projection");
 	CTR_TEST_CHECK(SceneRenderer_DepthModel(&route, &game, game.pushBuffer, 0), "projected menu models retain depth testing");
+	const u32 foreground = PRESERVE_OT_FACE_ORDER | DEPTH_FOREGROUND;
+	CTR_TEST_CHECK(SceneRenderer_DepthModel(&route, &game, game.pushBuffer, PRESERVE_OT_FACE_ORDER) &&
+	               SceneRenderer_DepthModel(&route, &game, game.pushBuffer, foreground),
+	               "both title layers retain native depth testing");
+	CTR_TEST_CHECK(RenderMatrix_DepthScale(1000, foreground) < RenderMatrix_DepthScale(1000, PRESERVE_OT_FACE_ORDER),
+	               "foreground models project at a closer depth");
 	game.gameMode1 = ADVENTURE_ARENA;
 	game.numPlyrCurrGame = 1;
 	route = SceneRenderer_Select(&game, RENDERER_NATIVE);
