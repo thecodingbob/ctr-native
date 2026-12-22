@@ -21,6 +21,8 @@ struct RomCache
 {
 	struct RomCacheRecord *records;
 	size_t count;
+	char path[NATIVE_DISC_IMAGE_PATH_MAX];
+	bool dirty;
 };
 
 static bool RomCache_Write(FILE *stream, const void *context)
@@ -74,6 +76,21 @@ static int RomCache_CompareNames(const void *a, const void *b)
 	return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
+static void RomCache_Set(struct RomCacheRecord *entry, const SDL_PathInfo *info, const char *name,
+                         const char *boot, const struct NativeRomFile *file)
+{
+	memset(entry, 0, sizeof(*entry));
+	if (!info->modify_time) { return; }
+	entry->size = info->size;
+	entry->modified = info->modify_time;
+	entry->created = info->create_time;
+	entry->hasChecksum = file->status != NATIVE_ROM_UNKNOWN;
+	entry->crc32 = file->crc32;
+	SDL_strlcpy(entry->name, name, sizeof(entry->name));
+	SDL_strlcpy(entry->boot, boot, sizeof(entry->boot));
+	entry->digest = RomCache_Digest(entry);
+}
+
 static bool RomCache_ScanFile(struct NativeRomCatalog *catalog, const char *dir, const char *name,
                               struct RomCacheRecord *entry, bool *dirty)
 {
@@ -101,79 +118,96 @@ static bool RomCache_ScanFile(struct NativeRomCatalog *catalog, const char *dir,
 	}
 
 	char boot[ROM_BOOT_BYTES] = {0};
-	file.status = NativeRom_Inspect(file.path, &file, boot);
+	file.status = NativeRom_Inspect(file.path, &file, boot, NULL);
 	if (file.status == NATIVE_ROM_IO_ERROR) { return false; }
 	NativeRom_Consider(catalog, &file);
 	*dirty = true;
-	if (entry)
-	{
-		memset(entry, 0, sizeof(*entry));
-		if (info.modify_time)
-		{
-			entry->size = info.size;
-			entry->modified = info.modify_time;
-			entry->created = info.create_time;
-			entry->hasChecksum = file.status != NATIVE_ROM_UNKNOWN;
-			entry->crc32 = file.crc32;
-			SDL_strlcpy(entry->name, name, sizeof(entry->name));
-			SDL_strlcpy(entry->boot, boot, sizeof(entry->boot));
-			entry->digest = RomCache_Digest(entry);
-		}
-	}
+	if (entry) { RomCache_Set(entry, &info, name, boot, &file); }
 	return true;
 }
 
-static bool RomCache_ScanDirectory(struct NativeRomCatalog *catalog, const char *dir)
+static void NativeRom_Clear(struct NativeRomCatalog *catalog)
 {
+	*catalog = (struct NativeRomCatalog){0};
+	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++) { catalog->files[id].id = id; }
+}
+
+static bool RomCache_Prepare(struct RomCache *cache, struct NativeRomCatalog *catalog, const char *dir)
+{
+	NativeRom_Clear(catalog);
 	int count;
 	char **names = SDL_GlobDirectory(dir, "*.bin", SDL_GLOB_CASEINSENSITIVE, &count);
 	if (!names) { return false; }
 	SDL_qsort(names, count, sizeof(*names), RomCache_CompareNames);
 
-	char path[NATIVE_DISC_IMAGE_PATH_MAX];
 	SDL_PathInfo info;
-	bool hasPath = NativePath_Join(path, sizeof(path), NativeStr8_FromCString(dir), NATIVE_STR8_LIT(ROM_CACHE_NAME)) &&
-	               (!SDL_GetPathInfo(path, &info) || info.type == SDL_PATHTYPE_FILE);
-	struct RomCache cache = {0};
-	bool dirty = true;
-	if (count && hasPath)
+	if (NativePath_Join(cache->path, sizeof(cache->path), NativeStr8_FromCString(dir), NATIVE_STR8_LIT(ROM_CACHE_NAME)) &&
+	    (!SDL_GetPathInfo(cache->path, &info) || info.type == SDL_PATHTYPE_FILE))
 	{
-		cache.records = SDL_calloc(count, sizeof(*cache.records));
-		if (cache.records) { dirty = !RomCache_Load(path, names, count, cache.records); }
+		// Reserve one additional record so an import can reuse this scan.
+		cache->records = SDL_calloc((size_t)count + 1, sizeof(*cache->records));
+		if (cache->records) { cache->dirty = !RomCache_Load(cache->path, names, count, cache->records); }
 	}
 
 	bool ok = true;
 	for (int i = 0; i < count; i++)
 	{
-		struct RomCacheRecord *entry = cache.records ? &cache.records[i] : NULL;
-		if (!RomCache_ScanFile(catalog, dir, names[i], entry, &dirty))
+		struct RomCacheRecord *entry = cache->records ? &cache->records[i] : NULL;
+		if (!RomCache_ScanFile(catalog, dir, names[i], entry, &cache->dirty))
 		{
 			ok = false;
 			break;
 		}
-		if (entry && entry->name[0]) { cache.records[cache.count++] = *entry; }
+		if (entry && entry->name[0]) { cache->records[cache->count++] = *entry; }
 	}
-	if (ok && dirty && hasPath && (!count || cache.records))
-	{
-		if (cache.count) { NativeExternalFile_SaveAtomic(path, RomCache_Write, &cache); }
-		else { SDL_RemovePath(path); }
-	}
-	SDL_free(cache.records);
 	SDL_free(names);
 	return ok;
 }
 
+static void RomCache_Commit(const struct RomCache *cache)
+{
+	if (!cache->dirty || !cache->records) { return; }
+	if (cache->count) { NativeExternalFile_SaveAtomic(cache->path, RomCache_Write, cache); }
+	else { SDL_RemovePath(cache->path); }
+}
+
+static void RomCache_Add(struct RomCache *cache, const struct NativeRomFile *file)
+{
+	SDL_PathInfo info;
+	if (!cache->records || !SDL_GetPathInfo(file->path, &info) || !info.modify_time) { return; }
+	const char *name = NativeRom_Filename(file);
+	size_t index = 0;
+	while (index < cache->count && strcmp(cache->records[index].name, name) < 0) { index++; }
+	struct RomCacheRecord *entry = &cache->records[index];
+	memmove(entry + 1, entry, (cache->count - index) * sizeof(*entry));
+	RomCache_Set(entry, &info, name, s_romDefinitions[file->id].boot, file);
+	cache->count++;
+	cache->dirty = true;
+}
+
+static bool NativeRom_Directory(char *dir, const char *assetsDir)
+{
+	return assetsDir && *assetsDir && NativePath_Join(dir, NATIVE_DISC_IMAGE_PATH_MAX, NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT("ROMS"));
+}
+
 bool NativeRom_Scan(struct NativeRomCatalog *catalog, const char *assetsDir)
 {
-	if (!assetsDir || !*assetsDir) { return false; }
 	char dir[NATIVE_DISC_IMAGE_PATH_MAX];
-	if (!NativePath_Join(dir, sizeof(dir), NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT("ROMS"))) { return false; }
-
-	struct NativeRomCatalog next = {0};
-	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++) { next.files[id].id = id; }
+	if (!NativeRom_Directory(dir, assetsDir)) { return false; }
+	struct NativeRomCatalog next;
 	SDL_PathInfo info;
-	if (SDL_GetPathInfo(dir, &info) &&
-	    (info.type != SDL_PATHTYPE_DIRECTORY || !RomCache_ScanDirectory(&next, dir))) { return false; }
+	if (!SDL_GetPathInfo(dir, &info))
+	{
+		NativeRom_Clear(&next);
+	}
+	else
+	{
+		struct RomCache cache = {0};
+		bool ok = info.type == SDL_PATHTYPE_DIRECTORY && RomCache_Prepare(&cache, &next, dir);
+		if (ok) { RomCache_Commit(&cache); }
+		SDL_free(cache.records);
+		if (!ok) { return false; }
+	}
 	*catalog = next;
 	return true;
 }

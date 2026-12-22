@@ -28,7 +28,7 @@ static void TestRom_Checksums(void)
 		size_t count = sizeof(bytes) - tail;
 		SDL_IOStream *stream = SDL_IOFromConstMem(bytes, count);
 		u32 crc;
-		CTR_TEST_CHECK(stream && NativeRom_Checksum(stream, &crc) && crc == SDL_crc32(0, bytes, count),
+		CTR_TEST_CHECK(stream && NativeRom_Checksum(stream, &crc, NULL, NULL) && crc == SDL_crc32(0, bytes, count),
 		               "block and tail processing match SDL CRC32");
 		SDL_CloseIO(stream);
 	}
