@@ -35,6 +35,7 @@ char *CS_OVR233_TranslateRetailOpcodePointer(char *ptr)
 void CDSYS_XAPauseForce(void)
 {
 	s_stops++;
+	CS_XA_STATE = XA_IDLE;
 }
 
 static struct AdventureAward s_award;
@@ -250,6 +251,26 @@ static void TestPodiumExitRequestsLoadOnce(void)
 	}
 }
 
+static void TestMultiAwardPodiumExit(void)
+{
+	struct CsPodiumCameraThreadObj podium = {0};
+	struct Thread camera = {.object = &podium};
+	struct Driver driver = {0};
+	Reset(BOSS_CUTSCENES_UNSKIPPABLE, -1, CS_WAIT_INPUT);
+	s_tracker.gameMode1 = ADVENTURE_MODE | ADVENTURE_ARENA;
+	s_tracker.drivers[0] = &driver;
+	s_rules.bosses[ADV_HUB_N_SANITY_BEACH].character = PURA;
+	s_award.count = 2;
+	s_voice = -1;
+	CS_XA_STATE = XA_PLAYING;
+	s_pads.gamepad[0].buttonsTapped = BTN_CROSS_one;
+
+	CS_Camera_ThTick_Podium(&camera);
+	CTR_TEST_CHECK(s_resumes == 1 && s_voice == -1, "multiple prizes return to driving without an announcement");
+	CTR_TEST_CHECK_EQ(s_stops, 1, "leaving the podium stops music even without an announcement");
+	s_award.count = 0;
+}
+
 static void TestModesAndPrompt(void)
 {
 	CTR_TEST_SECTION("default playback and Start-to-skip");
@@ -448,6 +469,7 @@ int main(void)
 	TestModesAndPrompt();
 	TestAllAutomaticSkips();
 	TestPodiumExitRequestsLoadOnce();
+	TestMultiAwardPodiumExit();
 	TestBossDefeatFollowsTheBoss();
 	TestBossesInOtherGarages();
 	TestBossesWithoutScenes();
