@@ -1,4 +1,5 @@
 #include <platform/native_memcard.h>
+#include <platform/native_external_file.h>
 #include <platform/native_ini.h>
 
 #include <macros.h>
@@ -827,4 +828,26 @@ enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *save_name, cons
 	}
 	const struct NativeMemcardWrite save = {icon, src, (size_t)icon_byte_count, (size_t)byte_count};
 	return NativeIni_Save(path, NativeMemcard_WriteContents, &save) ? NATIVE_MEMCARD_OK : NATIVE_MEMCARD_IO_ERROR;
+}
+
+enum NativeMemcardResult NativeMemcard_CreateSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count)
+{
+	const char *path = NativeMemcard_PathFromDeviceName(save_name, 1);
+	if (!path[0])
+	{
+		return NATIVE_MEMCARD_OPEN_FAILED;
+	}
+	FILE *file = NativeExternalFile_CreateExclusive(path);
+	if (file == NULL)
+	{
+		return NATIVE_MEMCARD_IO_ERROR;
+	}
+	const struct NativeMemcardWrite save = {icon, src, (size_t)icon_byte_count, (size_t)byte_count};
+	const bool written = NativeMemcard_WriteContents(file, &save);
+	if (fclose(file) != 0 || !written)
+	{
+		remove(path);
+		return NATIVE_MEMCARD_IO_ERROR;
+	}
+	return NATIVE_MEMCARD_OK;
 }

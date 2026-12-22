@@ -186,6 +186,21 @@ static void NewCard(void)
 	}
 }
 
+// Puts such a card back without the game's buffer or state noticing.
+static void RestoreCard(void)
+{
+	static struct MemcardData file;
+	GAMEPROG_InitFullMemcard(&file);
+	file.profile.advProgress[PLAYED_SLOT].characterID = 3;
+	file.profile.advProgress[OTHER_SLOT].characterID = 5;
+	char name[] = "bu00:BASCUS-94426-SLOTS";
+	static const u8 icon[0x100];
+	if (NativeMemcard_WriteSaveData(name, icon, sizeof(icon), (const u8 *)&file, sizeof(file)) != NATIVE_MEMCARD_OK)
+	{
+		CtrTest_Bail("cannot put the card file back");
+	}
+}
+
 static bool BothAdventuresOnDisk(void)
 {
 	const struct MemcardData file = OnDisk();
@@ -371,6 +386,19 @@ int main(void)
 	Boot();
 	NewCard();
 	CTR_TEST_CHECK(!WinCup() && BothAdventuresOnDisk(), "is not replaced");
+
+	NativeMemcard_RemoveFile(slots);
+	Boot();
+	s_autosave.noticeTicks = 0;
+	sdata->gameSave.progress.unlocks[MEMCARD_BIT_WORD(CUP)] |= MEMCARD_BIT_MASK(CUP);
+	CTR_TEST_CHECK(Autosave_CupProgress(false), "a won cup starts a new file");
+	RestoreCard();
+	Run();
+	CTR_TEST_CHECK(Failed() && BothAdventuresOnDisk(), "one that is back before the write is not replaced either");
+	CTR_TEST_CHECK(!Bit(sdata->gameSave.progress.unlocks, CUP_SAVED) && !WinCup(), "and the next win asks the player");
+	SelectProfile_StartCardSave();
+	Run();
+	CTR_TEST_CHECK(sdata->unk8008d964 != 0 && !BothAdventuresOnDisk(), "who can still choose to replace it");
 
 	NativeMemcard_RemoveRoot(root);
 	return CtrTest_Summary();

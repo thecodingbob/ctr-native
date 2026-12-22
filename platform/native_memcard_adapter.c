@@ -358,7 +358,9 @@ s32 MEMCARD_Save(int slotIdx, char *name, char *icon, u8 *ptrMemcard, int memcar
 		bytes = extended;
 		byteCount = memcardFileSize + (int)sizeof(trailer) + (int)sizeof(adventures);
 	}
-	enum NativeMemcardResult nativeResult = NativeMemcard_WriteSaveData(nativeName, cardIcon, sdata->memcardIconSize, bytes, byteCount);
+	// Profiles the game never read, in a file that came back since, are not replaced.
+	const bool create = mainProfile && RefreshCard_ProfilesFile() == CARD_PROFILES_MISSING;
+	enum NativeMemcardResult nativeResult = (create ? NativeMemcard_CreateSaveData : NativeMemcard_WriteSaveData)(nativeName, cardIcon, sdata->memcardIconSize, bytes, byteCount);
 	if (mainProfile)
 	{
 		AdventureSlots_FinishWrite(nativeResult == NATIVE_MEMCARD_OK);

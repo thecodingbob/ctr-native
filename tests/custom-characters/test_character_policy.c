@@ -116,6 +116,9 @@ enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *name, const voi
 	s_cardSize = iconSize + size;
 	return NATIVE_MEMCARD_OK;
 }
+enum NativeMemcardResult NativeMemcard_CreateSaveData(const char *name, const void *icon, int iconSize, const u8 *src, int size)
+{ return s_cardSize > 0 ? NATIVE_MEMCARD_IO_ERROR : NativeMemcard_WriteSaveData(name, icon, iconSize, src, size); }
+enum CardProfilesFile RefreshCard_ProfilesFile(void) { return CARD_PROFILES_LOADED; }
 void MEMCARD_StringSet(char *dst, int slot, char *src) { snprintf(dst, 64, "bu%d:%s", slot, src); }
 #include <game/MEMCARD/MEMCARD_Checksum.c>
 #include <game/adventure-rules/AdventureRules.c>

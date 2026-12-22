@@ -320,6 +320,10 @@ static void RefreshCard_FinishWrite(bool saved)
 		{
 			s_profilesFile = CARD_PROFILES_LOADED;
 		}
+		else if (s_profilesFile == CARD_PROFILES_MISSING && MEMCARD_IsFile(0, data.s_BASCUS_94426_SLOTS) != MC_RETURN_NODATA)
+		{
+			s_profilesFile = CARD_PROFILES_UNKNOWN;
+		}
 	}
 }
 
