@@ -576,6 +576,15 @@ enum CardWriteStatus
 };
 // How the write started last is going.
 enum CardWriteStatus RefreshCard_WriteStatus(void);
+// The file the profiles live in, whatever happens to the ghosts' files.
+enum CardProfilesFile
+{
+	// Not read yet, or there but not usable. The card buffer does not hold what is in it.
+	CARD_PROFILES_UNKNOWN,
+	CARD_PROFILES_LOADED,
+	CARD_PROFILES_MISSING,
+};
+enum CardProfilesFile RefreshCard_ProfilesFile(void);
 void RefreshCard_StopMemcardAction(void);
 void RefreshCard_SetScreenText(int screenText);
 void RefreshCard_Unknown2(void);

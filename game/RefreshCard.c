@@ -299,12 +299,27 @@ void RefreshCard_StopMemcardAction(void)
 }
 
 
+static enum CardProfilesFile s_profilesFile;
+
+enum CardProfilesFile RefreshCard_ProfilesFile(void)
+{
+	return s_profilesFile;
+}
+
+
+// Whether the result at hand is a ghost's. Ghosts have their own files, which say nothing
+// about the profiles, and a result can arrive after the player left the ghost menu.
+static bool s_ghostAction;
+
 static void RefreshCard_FinishWrite(bool saved)
 {
-	// Ghosts have their own files.
-	if (sdata->mcScreenText == MC_SCREEN_SAVING && sdata->mcStart != 6)
+	if (sdata->mcScreenText == MC_SCREEN_SAVING && !s_ghostAction)
 	{
 		GAMEPROG_FinishCupProgress(saved);
+		if (saved)
+		{
+			s_profilesFile = CARD_PROFILES_LOADED;
+		}
 	}
 }
 
@@ -340,6 +355,7 @@ void RefreshCard_Unknown2(void)
 {
 	if (sdata->boolAdvProfilesChecked == 0)
 	{
+		s_profilesFile = CARD_PROFILES_UNKNOWN;
 		GAMEPROG_InitFullMemcard(sdata->ptrToMemcardBuffer1);
 		sdata->boolAdvProfilesChecked = 1;
 	}
@@ -435,10 +451,17 @@ void RefreshCard_Unknown3(void)
 		break;
 
 	case MC_SCREEN_CHECKING:
-	case MC_SCREEN_ERROR_FULL:
 		keepPolling = true;
 		break;
 
+	case MC_SCREEN_ERROR_FULL:
+		if (sdata->mcStart != 3)
+		{
+			keepPolling = true;
+			break;
+		}
+		// The profiles can be saved again: the folder may be writable by now.
+		// fallthrough
 	case MC_SCREEN_ERROR_TIMEOUT:
 	case MC_SCREEN_NULL:
 	case MC_SCREEN_ERROR_NODATA:
@@ -515,9 +538,9 @@ void RefreshCard_Unknown3(void)
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_TIMEOUT))
 	{
 		RefreshCard_FinishWrite(false);
-		// A failed write leaves the file as it was, and the buffer still holds its profiles.
+		// After a failed write, or a ghost's failure, the buffer still holds the profiles.
 		// Clearing them would make the next save erase the other slots.
-		if (sdata->mcScreenText != MC_SCREEN_SAVING)
+		if (sdata->mcScreenText != MC_SCREEN_SAVING && !s_ghostAction)
 		{
 			RefreshCard_Unknown2();
 		}
@@ -528,8 +551,12 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_NODATA))
 	{
-		sdata->boolMemcardDataOutdated = 0;
-		RefreshCard_Unknown2();
+		if (!s_ghostAction)
+		{
+			sdata->boolMemcardDataOutdated = 0;
+			RefreshCard_Unknown2();
+			s_profilesFile = CARD_PROFILES_MISSING;
+		}
 		sdata->boolError = 1;
 
 		if ((sdata->memcardAction >= 0) && (sdata->memcardAction < 3))
@@ -654,9 +681,14 @@ void RefreshCard_Unknown3(void)
 		sdata->unk8008d964 = 1;
 		RefreshCard_SetScreenText(MC_SCREEN_NULL);
 	}
+	else if (s_ghostAction)
+	{
+		RefreshCard_SetScreenText(MC_SCREEN_NULL);
+	}
 	else if (CTR_ReadU32LE(sdata->ptrToMemcardBuffer2) == 0x1600ffee)
 	{
 		sdata->boolMemcardDataOutdated = 0;
+		s_profilesFile = CARD_PROFILES_LOADED;
 		RefreshCard_GameProgressAndOptions();
 		LOAD_PrepareCharacterIcons();
 		RefreshCard_SetScreenText(MC_SCREEN_NULL);
@@ -704,6 +736,7 @@ void RefreshCard_Unknown4(void)
 			sdata->memcard.memcardUnk1 &= ~4;
 		}
 
+		s_ghostAction = strcmp(sdata->memcard.ghostProfile_fileName, data.s_BASCUS_94426_SLOTS) != 0;
 		switch (sdata->memcard.frame1_memcardAction)
 		{
 		case MC_ACTION_GetInfo:

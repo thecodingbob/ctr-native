@@ -1095,14 +1095,22 @@ static b32 SelectProfile_SaveAdvProfile(int slot)
 	return true;
 }
 
-// Whether the card buffer can be written without asking. After a failed or refused load
-// it does not hold what is in the file; after a failed write it still does.
+// Whether the card buffer can be written without asking: it holds what is in the file, or
+// there is no file to lose.
 static b32 SelectProfile_CardReady(void)
 {
-	const b32 loaded = sdata->unk_memcardRelated_8008d928 != 0;
-	const b32 newCard = sdata->unk8008d95c != 0 && (sdata->mcScreenText == MC_SCREEN_NULL || sdata->mcScreenText == MC_SCREEN_ERROR_NODATA);
-	const b32 busy = sdata->mcScreenText == MC_SCREEN_SAVING || sdata->mcScreenText == MC_SCREEN_LOADING;
-	return !busy && sdata->boolMemcardDataOutdated == 0 && (loaded || newCard);
+	if (sdata->mcScreenText == MC_SCREEN_SAVING || sdata->mcScreenText == MC_SCREEN_LOADING)
+	{
+		return false;
+	}
+	switch (RefreshCard_ProfilesFile())
+	{
+	case CARD_PROFILES_LOADED: return true;
+	// The file may have come back since the game looked for it.
+	case CARD_PROFILES_MISSING: return MEMCARD_IsFile(0, data.s_BASCUS_94426_SLOTS) == MC_RETURN_NODATA;
+	case CARD_PROFILES_UNKNOWN: break;
+	}
+	return false;
 }
 
 enum AutosaveStart SelectProfile_AutosaveAdventure(void)
@@ -1110,8 +1118,7 @@ enum AutosaveStart SelectProfile_AutosaveAdventure(void)
 	const int slot = sdata->advProfileIndex;
 
 	// There is no slot once the player deleted the adventure while playing it.
-	if (slot < 0 || slot >= MEMCARD_ADV_PROFILE_COUNT || !SelectProfile_CardReady() || sdata->unk_memcardRelated_8008d928 == 0 ||
-	    !SelectProfile_AdvProfileOccupied(slot))
+	if (slot < 0 || slot >= MEMCARD_ADV_PROFILE_COUNT || !SelectProfile_CardReady() || !SelectProfile_AdvProfileOccupied(slot))
 	{
 		return AUTOSAVE_SKIPPED;
 	}
