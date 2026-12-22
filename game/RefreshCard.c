@@ -484,7 +484,12 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_TIMEOUT))
 	{
-		RefreshCard_Unknown2();
+		// A failed write leaves the file as it was, and the buffer still holds its profiles.
+		// Clearing them would make the next save erase the other slots.
+		if (sdata->mcScreenText != MC_SCREEN_SAVING)
+		{
+			RefreshCard_Unknown2();
+		}
 		RefreshCard_SetScreenAndPoll(MC_SCREEN_ERROR_TIMEOUT);
 		keepPolling = false;
 		goto done;
