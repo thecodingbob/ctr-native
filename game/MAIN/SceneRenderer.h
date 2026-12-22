@@ -25,7 +25,7 @@ static inline struct SceneRenderer SceneRenderer_Select(const struct GameTracker
 static inline bool SceneRenderer_DepthModel(const struct SceneRenderer *renderer, const struct GameTracker *game,
                                                 const struct PushBuffer *view, u32 flags)
 {
-	if (!renderer->nativeModels || (flags & SCREENSPACE_INSTANCE))
+	if (!renderer->nativeModels || (flags & (SCREENSPACE_INSTANCE | USE_OT_DEPTH_ONLY)))
 	{
 		return false;
 	}

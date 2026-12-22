@@ -142,6 +142,8 @@ static void TestSceneRenderer(void)
 	struct SceneRenderer route = SceneRenderer_Select(&game, RENDERER_NATIVE);
 	CTR_TEST_CHECK(route.nativeWorld && route.nativeModels && SceneRenderer_DepthModel(&route, &game, game.pushBuffer, 0),
 	               "single-player world models share the native route");
+	CTR_TEST_CHECK(!SceneRenderer_DepthModel(&route, &game, game.pushBuffer, USE_OT_DEPTH_ONLY),
+	               "camera-facing layers can use ordering table depth alone");
 	CTR_TEST_CHECK(!SceneRenderer_DepthModel(&route, &game, &game.pushBuffer_UI, 0) &&
 	               !SceneRenderer_DepthModel(&route, &game, game.pushBuffer, SCREENSPACE_INSTANCE),
 	               "HUD and screen instances keep their own projection");
