@@ -26,9 +26,10 @@ keep them and use the profile for missing values only, or apply its preset.
 Applying a preset changes only the options it lists. The dash marks the active
 profile, even if individual settings have since changed.
 
-On startup, built-in defaults are overlaid by the preset and then explicit `config.ini` values, before applying
-dependencies. The tables below list built-in defaults, which may differ from a
-profile's values. Saving Options writes all settings to `config.ini`.
+At startup, the game loads the built-in settings, applies the selected preset,
+then reads `config.ini`. Explicit values in `config.ini` take precedence.
+The game then applies any dependencies between options. Saving Options writes
+all settings to `config.ini`.
 
 Cancelling the initial choice selects Expanded.
 
@@ -40,26 +41,26 @@ The section names below match the headers in `config.ini`. The menu groups them 
 
 ## Video
 
-| Key              | Values                                 | Default  | Description                                                                                           |
-| ---------------- | -------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------- |
-| `fullscreen`     | `true` / `false`                       | `true`   | Borderless fullscreen on startup                                                                      |
-| `aspect_ratio`   | `4:3`, `16:9`, `16:10`, `21:9`         | `4:3`    | Display aspect ratio                                                                                  |
-| `frame_rate`     | `30`, `60`, `Auto`, `Unlocked`         | `30`     | Select the presentation rate independently of the simulation                                          |
-| `vsync`          | `true` / `false`                       | `false`  | Synchronize presentation to the display refresh; applies immediately, gameplay timing stays unchanged |
-| `render_scale`   | `Original`, `2X`, `3X`, `4X`, `Native` | `Native` | Internal render resolution; Native follows the presentation viewport                                  |
-| `smooth_scaling` | `true` / `false`                       | `true`   | Use linear filtering when presenting scaled output                                                    |
+| Key              | Values                                 | Description                                                                                           |
+|------------------|----------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `fullscreen`     | `true` / `false`                       | Borderless fullscreen on startup                                                                      |
+| `aspect_ratio`   | `4:3`, `16:9`, `16:10`, `21:9`         | Display aspect ratio                                                                                  |
+| `frame_rate`     | `30`, `60`, `Auto`, `Unlocked`         | Select the presentation rate independently of the simulation                                          |
+| `vsync`          | `true` / `false`                       | Synchronize presentation to the display refresh; applies immediately, gameplay timing stays unchanged |
+| `render_scale`   | `Original`, `2X`, `3X`, `4X`, `Native` | Internal render resolution; Native follows the presentation viewport                                  |
+| `smooth_scaling` | `true` / `false`                       | Use linear filtering when presenting scaled output                                                    |
 
 ## Graphics
 
-| Key                        | Values                      | Default   | Description                                                                           |
-| -------------------------- | --------------------------- | --------- | ------------------------------------------------------------------------------------- |
-| `renderer`                 | `Classic`, `PGXP`, `Native` | `Classic` | Track renderer and subpixel precision                                                 |
-| `increase_draw_distance`   | `true` / `false`            | `false`   | Extends viewing, model LOD, and texture detail distances to 4x the original distances |
-| `disable_split_screen_lod` | `true` / `false`            | `false`   | Use full-detail tracks, models, and effects in split-screen                           |
-| `dithering`                | `true` / `false`            | `true`    | Enable color dithering                                                                |
-| `texture_filtering`        | `true` / `false`            | `false`   | Enable bilinear filtering for PSX textures                                            |
-| `anisotropic_filtering`    | `true` / `false`            | `false`   | Hardware anisotropy up to 16x for minification. Close-ups follow `texture_filtering`. |
-| `fxaa`                     | `true` / `false`            | `false`   | Apply FXAA to the 3D scene before drawing the HUD, menus and text.                    |
+| Key                        | Values                      | Description                                                                           |
+|----------------------------|-----------------------------|---------------------------------------------------------------------------------------|
+| `renderer`                 | `Classic`, `PGXP`, `Native` | Track renderer and subpixel precision                                                 |
+| `increase_draw_distance`   | `true` / `false`            | Extends viewing, model LOD, and texture detail distances to 4x the original distances |
+| `disable_split_screen_lod` | `true` / `false`            | Use full-detail tracks, models, and effects in split-screen                           |
+| `dithering`                | `true` / `false`            | Enable color dithering                                                                |
+| `texture_filtering`        | `true` / `false`            | Enable bilinear filtering for PSX textures                                            |
+| `anisotropic_filtering`    | `true` / `false`            | Hardware anisotropy up to 16x for minification. Close-ups follow `texture_filtering`. |
+| `fxaa`                     | `true` / `false`            | Apply FXAA to the 3D scene before drawing the HUD, menus and text.                    |
 
 PGXP combines subpixel motion with perspective-correct textures.
 The `Native` renderer offers smooth subpixel motion and perspective-correct textures
@@ -85,93 +86,93 @@ See the [language player guide](LANGUAGE.md) for setup and custom translations.
 
 ## General
 
-| Key                       | Values           | Default | Description                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------- | ---------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `skip_intro`              | `true` / `false` | `false` | Skip boot intros and go straight into main menu                                                                                                                                                                                                                                                                                                                               |
-| `skip_podium_ceremonies`  | `true` / `false` | `false` | Skip post-event podium ceremonies                                                                                                                                                                                                                                                                                                                                             |
-| `expanded_modes`          | `true` / `false` | `false` | Offer standalone Relic Race, CTR Challenge and Crystal Challenge events in Arcade, **Custom** cups in Cup selection (create, edit, play or delete them; saved in the `custom-cups/` folder next to `config.ini`), and the **Regular / Chaos** choice with its [rules setup](CHAOS.md) when starting Arcade, VS and Battle. Adventure offers Chaos through `expanded_options`. |
-| `engine_selection`        | `true` / `false` | `false` | Choose an engine class independently of the character with L1/R1 during character selection. Available classes are Balanced, Acceleration, Speed, Turn and Maxed Out; Adventure profiles save each player's selection.                                                                                                                                                        |
-| `extra_difficulty_levels` | `true` / `false` | `false` | Offer Super Hard and Ultra Hard in Arcade and Adventure setup                                                                                                                                                                                                                                                                                                                 |
+| Key                       | Values           | Description                                                                                                                                                                                                                                                                                                                                                                   |
+|---------------------------|------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `skip_intro`              | `true` / `false` | Skip boot intros and go straight into main menu                                                                                                                                                                                                                                                                                                                               |
+| `skip_podium_ceremonies`  | `true` / `false` | Skip post-event podium ceremonies                                                                                                                                                                                                                                                                                                                                             |
+| `expanded_modes`          | `true` / `false` | Offer standalone Relic Race, CTR Challenge and Crystal Challenge events in Arcade, **Custom** cups in Cup selection (create, edit, play or delete them; saved in the `custom-cups/` folder next to `config.ini`), and the **Regular / Chaos** choice with its [rules setup](CHAOS.md) when starting Arcade, VS and Battle. Adventure offers Chaos through `expanded_options`. |
+| `engine_selection`        | `true` / `false` | Choose an engine class independently of the character with L1/R1 during character selection. Available classes are Balanced, Acceleration, Speed, Turn and Maxed Out; Adventure profiles save each player's selection.                                                                                                                                                        |
+| `extra_difficulty_levels` | `true` / `false` | Offer Super Hard and Ultra Hard in Arcade and Adventure setup                                                                                                                                                                                                                                                                                                                 |
 
 ## Interface
 
-| Key                     | Values                                        | Default   | Description                                                                                                                          |
-| ----------------------- | --------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `remember_camera`       | `true` / `false`                              | `false`   | Remember each player's L2 camera choice between races and game sessions, in `camera.ini`.                                            |
-| `loading_screen`        | `Vanilla` / `No text` / `Fade`                | `Vanilla` | Choose the checkered flag with or without loading text, or a fade to black for loading transitions.                                  |
-| `menu_animation_speed`  | `Vanilla` / `Fast` / `Extra Fast` / `Instant` | `Vanilla` | Speed of menu slide and fly-in transitions: `Fast` is 200% and `Extra Fast` is 400% of vanilla; `Instant` turns menu animations off. |
-| `show_reserves_meter`   | `true` / `false`                              | `false`   | Show the in-game reserves meter                                                                                                      |
-| `live_pause_background` | `true` / `false`                              | `false`   | Renders the paused 3D scene instead of the original static pause image                                                               |
+| Key                     | Values                                        | Description                                                                                                                          |
+|-------------------------|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `remember_camera`       | `true` / `false`                              | Remember each player's L2 camera choice between races and game sessions, in `camera.ini`.                                            |
+| `loading_screen`        | `Vanilla` / `No text` / `Fade`                | Choose the checkered flag with or without loading text, or a fade to black for loading transitions.                                  |
+| `menu_animation_speed`  | `Vanilla` / `Fast` / `Extra Fast` / `Instant` | Speed of menu slide and fly-in transitions: `Fast` is 200% and `Extra Fast` is 400% of vanilla; `Instant` turns menu animations off. |
+| `show_reserves_meter`   | `true` / `false`                              | Show the in-game reserves meter                                                                                                      |
+| `live_pause_background` | `true` / `false`                              | Renders the paused 3D scene instead of the original static pause image                                                               |
 
 ## Race
 
-| Key                           | Values                               | Default   | Description                                                                                                                                                                                       |
-| ----------------------------- | ------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kart_count`                  | `2`–`16`                             | `8`       | Request a total field size including humans in ordinary Arcade and Adventure races and cups. The eligible bot roster and the starting grid can reduce the field; human players are never removed. |
-| `bot_selection_mode`          | `Vanilla` / `R. unlocked` / `R. all` | `Vanilla` | Choose the normal Arcade and Adventure bot roster; boss races and the Purple Gem Cup remain fixed                                                                                                 |
-| `auto_end_when_others_finish` | `true` / `false`                     | `false`   | End the race once every other racer has arrived                                                                                                                                                   |
+| Key                           | Values                               | Description                                                                                                                                                                                       |
+|-------------------------------|--------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `kart_count`                  | `2`–`16`                             | Request a total field size including humans in ordinary Arcade and Adventure races and cups. The eligible bot roster and the starting grid can reduce the field; human players are never removed. |
+| `bot_selection_mode`          | `Vanilla` / `R. unlocked` / `R. all` | Choose the normal Arcade and Adventure bot roster; boss races and the Purple Gem Cup remain fixed                                                                                                 |
+| `auto_end_when_others_finish` | `true` / `false`                     | End the race once every other racer has arrived                                                                                                                                                   |
 
 ## Multiplayer
 
-| Key                           | Values           | Default | Description                                                                                              |
-| ----------------------------- | ---------------- | ------- | -------------------------------------------------------------------------------------------------------- |
-| `extended`                    | `true` / `false` | `false` | Allow 3P/4P Arcade races and use the configured field in multiplayer. Otherwise 2P is capped at 6 karts. |
-| `allow_oxide_station`         | `true` / `false` | `false` | Allow selecting Oxide Station in multiplayer                                                             |
-| `allow_race_tracks_in_battle` | `true` / `false` | `false` | Add race tracks to the Battle mode track selector                                                        |
+| Key                           | Values           | Description                                                                                              |
+|-------------------------------|------------------|----------------------------------------------------------------------------------------------------------|
+| `extended`                    | `true` / `false` | Allow 3P/4P Arcade races and use the configured field in multiplayer. Otherwise 2P is capped at 6 karts. |
+| `allow_oxide_station`         | `true` / `false` | Allow selecting Oxide Station in multiplayer                                                             |
+| `allow_race_tracks_in_battle` | `true` / `false` | Add race tracks to the Battle mode track selector                                                        |
 
 ## Adventure
 
-| Key                  | Values                               | Default       | Description                                                                                                                                                                                                                                                                                                                 |
-| -------------------- | ------------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `skip_hints`         | `true` / `false`                     | `false`       | Skip mask hints in adventure mode                                                                                                                                                                                                                                                                                           |
-| `boss_cutscenes`     | `Unskippable` / `Skippable` / `Skip` | `Unskippable` | Control boss introduction and key-award cutscenes                                                                                                                                                                                                                                                                           |
-| `expanded_options`   | `true` / `false`                     | `false`       | Offer [difficulty selection](ADVENTURE_DIFFICULTY.md), extended character selection, [2P co-op](2P_ADVENTURE.md), [Chaos](CHAOS.md) and [custom Adventures](CUSTOM_ADVENTURES.md) (randomize or customize destinations, rewards, requirements and bosses, and keep or share them as TOML files) when creating an Adventure. |
-| `save_anywhere`      | `true` / `false`                     | `false`       | Allows to save/load anywhere in the adventure mode hubs by pressing select or the equivalent key                                                                                                                                                                                                                            |
-| `unlock_all_gates`   | `true` / `false`                     | `false`       | Opens all adventure wood gates bypassing the key requirements                                                                                                                                                                                                                                                               |
-| `unlock_all_portals` | `true` / `false`                     | `false`       | Unlock all warp pads and boss garages                                                                                                                                                                                                                                                                                       |
+| Key                  | Values                               | Description                                                                                                                                                                                                                                                                                                                 |
+|----------------------|--------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `skip_hints`         | `true` / `false`                     | Skip mask hints in adventure mode                                                                                                                                                                                                                                                                                           |
+| `boss_cutscenes`     | `Unskippable` / `Skippable` / `Skip` | Control boss introduction and key-award cutscenes                                                                                                                                                                                                                                                                           |
+| `expanded_options`   | `true` / `false`                     | Offer [difficulty selection](ADVENTURE_DIFFICULTY.md), extended character selection, [2P co-op](2P_ADVENTURE.md), [Chaos](CHAOS.md) and [custom Adventures](CUSTOM_ADVENTURES.md) (randomize or customize destinations, rewards, requirements and bosses, and keep or share them as TOML files) when creating an Adventure. |
+| `save_anywhere`      | `true` / `false`                     | Allows to save/load anywhere in the adventure mode hubs by pressing select or the equivalent key                                                                                                                                                                                                                            |
+| `unlock_all_gates`   | `true` / `false`                     | Opens all adventure wood gates bypassing the key requirements                                                                                                                                                                                                                                                               |
+| `unlock_all_portals` | `true` / `false`                     | Unlock all warp pads and boss garages                                                                                                                                                                                                                                                                                       |
 
 ## Unlocks
 
-| Key                 | Values           | Default | Description                                                          |
-| ------------------- | ---------------- | ------- | -------------------------------------------------------------------- |
-| `all_characters`    | `true` / `false` | `false` | Unlock all standard characters                                       |
-| `nitros_oxide`      | `true` / `false` | `false` | Add Nitros Oxide to the character select menu                        |
-| `cup_difficulties`  | `true` / `false` | `false` | Unlock all available cup difficulties without changing save progress |
-| `turbo_track`       | `true` / `false` | `false` | Unlock Turbo Track without changing save progress                    |
-| `all_battle_arenas` | `true` / `false` | `false` | Unlock all battle arenas without changing save progress              |
+| Key                 | Values           | Description                                                          |
+|---------------------|------------------|----------------------------------------------------------------------|
+| `all_characters`    | `true` / `false` | Unlock all standard characters                                       |
+| `nitros_oxide`      | `true` / `false` | Add Nitros Oxide to the character select menu                        |
+| `cup_difficulties`  | `true` / `false` | Unlock all available cup difficulties without changing save progress |
+| `turbo_track`       | `true` / `false` | Unlock Turbo Track without changing save progress                    |
+| `all_battle_arenas` | `true` / `false` | Unlock all battle arenas without changing save progress              |
 
 ## Vehicle
 
-| Key                         | Values               | Default | Description                                                                                                              |
-| --------------------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `speed_stat_multiplier`     | `10`–`200` (percent) | `100`   | Kart top-speed multiplier                                                                                                |
-| `gravity_stat_multiplier`   | `10`–`300` (percent) | `100`   | Kart gravity multiplier. The lower the value, the more you'll spend in the air when jumping or dropping.                 |
-| `turn_stat_multiplier`      | `10`–`400` (percent) | `100`   | Kart turn-rate multiplier. Higher values makes turning easier.                                                           |
-| `jump_stat_multiplier`      | `10`–`300` (percent) | `100`   | Kart jump-height multiplier                                                                                              |
-| `turbo_reserves_multiplier` | `0`–`400`  (percent) | `100`   | Reserve accumulation multiplier. The higher the value, the more reserve your kart will get when executing a turbo drift. |
+| Key                         | Values               | Description                                                                                                              |
+|-----------------------------|----------------------|--------------------------------------------------------------------------------------------------------------------------|
+| `speed_stat_multiplier`     | `10`–`200` (percent) | Kart top-speed multiplier                                                                                                |
+| `gravity_stat_multiplier`   | `10`–`300` (percent) | Kart gravity multiplier. The lower the value, the more you'll spend in the air when jumping or dropping.                 |
+| `turn_stat_multiplier`      | `10`–`400` (percent) | Kart turn-rate multiplier. Higher values makes turning easier.                                                           |
+| `jump_stat_multiplier`      | `10`–`300` (percent) | Kart jump-height multiplier                                                                                              |
+| `turbo_reserves_multiplier` | `0`–`400`  (percent) | Reserve accumulation multiplier. The higher the value, the more reserve your kart will get when executing a turbo drift. |
 
 ## Weapons
 
-| Key                                | Values               | Default | Description                           |
-| ---------------------------------- | -------------------- | ------- | ------------------------------------- |
-| `missile_speed_multiplier`         | `20`–`500` (percent) | `100`   | Missile speed multiplier              |
-| `bomb_speed_multiplier`            | `20`–`300` (percent) | `100`   | Bomb speed multiplier                 |
-| `warpball_speed_multiplier`        | `20`–`300` (percent) | `100`   | Warpball speed multiplier             |
-| `tnt_explosion_radius_multiplier`  | `50`–`600` (percent) | `100`   | TNT/Nitro explosion radius multiplier |
-| `bomb_explosion_radius_multiplier` | `50`–`600` (percent) | `100`   | Bomb explosion radius multiplier      |
-| `clock_duration_multiplier`        | `20`–`250` (percent) | `100`   | Clock slowdown duration multiplier    |
-| `allow_weapons_during_clock`       | `true` / `false`     | `false` | Allow weapon usage while clocked      |
+| Key                                | Values               | Description                           |
+|------------------------------------|----------------------|---------------------------------------|
+| `missile_speed_multiplier`         | `20`–`500` (percent) | Missile speed multiplier              |
+| `bomb_speed_multiplier`            | `20`–`300` (percent) | Bomb speed multiplier                 |
+| `warpball_speed_multiplier`        | `20`–`300` (percent) | Warpball speed multiplier             |
+| `tnt_explosion_radius_multiplier`  | `50`–`600` (percent) | TNT/Nitro explosion radius multiplier |
+| `bomb_explosion_radius_multiplier` | `50`–`600` (percent) | Bomb explosion radius multiplier      |
+| `clock_duration_multiplier`        | `20`–`250` (percent) | Clock slowdown duration multiplier    |
+| `allow_weapons_during_clock`       | `true` / `false`     | Allow weapon usage while clocked      |
 
 ## Masks
 
-| Key                      | Values                                                   | Default  | Description                           |
-| ------------------------ | -------------------------------------------------------- | -------- | ------------------------------------- |
-| `mode`                   | `Normal` / `Random` / `Inverted` / `All Uka` / `All Aku` | `Normal` | Mask assignment mode                  |
-| `protects_from_damage`   | `true` / `false`                                         | `true`   | Mask makes driver immune to damage    |
-| `damages_others`         | `true` / `false`                                         | `true`   | Mask damages other drivers on contact |
-| `persists_after_oob`     | `true` / `false`                                         | `false`  | Mask stays active after falling OOB   |
-| `duration_multiplier`    | `20`–`250` (percent)                                     | `100`    | Mask weapon duration multiplier       |
-| `extra_speed_multiplier` | `0`–`300` (percent)                                      | `100`    | Mask extra speed multiplier           |
+| Key                      | Values                                                   | Description                           |
+|--------------------------|----------------------------------------------------------|---------------------------------------|
+| `mode`                   | `Normal` / `Random` / `Inverted` / `All Uka` / `All Aku` | Mask assignment mode                  |
+| `protects_from_damage`   | `true` / `false`                                         | Mask makes driver immune to damage    |
+| `damages_others`         | `true` / `false`                                         | Mask damages other drivers on contact |
+| `persists_after_oob`     | `true` / `false`                                         | Mask stays active after falling OOB   |
+| `duration_multiplier`    | `20`–`250` (percent)                                     | Mask weapon duration multiplier       |
+| `extra_speed_multiplier` | `0`–`300` (percent)                                      | Mask extra speed multiplier           |
 
 ## Developer Hacks
 
@@ -183,17 +184,16 @@ These are meant to speed up testing during development.
 other option in it is restored to its default value, so a hidden option cannot silently alter gameplay.
 Setting the other options to `true` in `config.ini` therefore has no effect until this key is also `true`.
 
-| Key                       | Values             | Default | Description                                                                                                                                                                      |
-|---------------------------|--------------------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `developer_hacks_enabled` | `true` / `false`   | `false` | Controls the visibility of the section and gates every other option in it. Once enabled, set it back to false to hide the menu and reset the rest of the section to its defaults |
-| `omni_controller`         | `true` / `false`   | `false` | Mirrors player 1's device input to every controller slot, for testing 4 controllers as a single player                                                                           |
-| `one_lap_races`           | `true` / `false`   | `false` | Forces every race to a single lap. Extends the 1-lap cheat code, which only covers Arcade and Versus, to all races with no exception                                             |
-| `tow_player_2`            | `true` / `false`   | `false` | Holds the Adventure co-op partner kart right behind the lead racer. `select` toggles the tow in-race                                                                             |
-| `quick_race`              | `true` / `false`   | `false` | `R3` in the main menu skips the menus and starts a 1P arcade race in Crash Cove as Crash, on the easiest difficulty and the default lap count.                                   |
-| `chaos_quick_race`        | `true` / `false`   | `false` | `Start` on a Chaos effect during save creation launches a 1P Adventure race as Crash in Crash Cove with only that effect, 5s duration and a 10s interval trigger. |
-| `skip_start_countdown`    | `true` / `false`   | `false` | Skips the traffic light countdown and the start-line fly-in, so every race goes the instant the level appears. Applies to restarts too.                                          |
-| `end_race_with_l3`        | `true` / `false`   | `false` | `L3` in-race ends any event, including battle and Crystal Challenge, as it currently stands, so the podium and results can be checked without playing it out. |
-| `win_race_with_r3`        | `true` / `false`   | `false` | `R3` in-race wins: first place and all CTR letters in races, every crystal in Crystal Challenge. Racers who already finished keep their places. Battle is not covered. Times set this way can be saved as records. |
-
+| Key                       | Values           | Description                                                                                                                                                                                                        |
+|---------------------------|------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `developer_hacks_enabled` | `true` / `false` | Controls the visibility of the section and gates every other option in it. Once enabled, set it back to false to hide the menu and reset the rest of the section to its defaults                                   |
+| `omni_controller`         | `true` / `false` | Mirrors player 1's device input to every controller slot, for testing 4 controllers as a single player                                                                                                             |
+| `one_lap_races`           | `true` / `false` | Forces every race to a single lap. Extends the 1-lap cheat code, which only covers Arcade and Versus, to all races with no exception                                                                               |
+| `tow_player_2`            | `true` / `false` | Holds the Adventure co-op partner kart right behind the lead racer. `select` toggles the tow in-race                                                                                                               |
+| `quick_race`              | `true` / `false` | `R3` in the main menu skips the menus and starts a 1P arcade race in Crash Cove as Crash, on the easiest difficulty and the default lap count.                                                                     |
+| `chaos_quick_race`        | `true` / `false` | `Start` on a Chaos effect during save creation launches a 1P Adventure race as Crash in Crash Cove with only that effect, 5s duration and a 10s interval trigger.                                                  |
+| `skip_start_countdown`    | `true` / `false` | Skips the traffic light countdown and the start-line fly-in, so every race goes the instant the level appears. Applies to restarts too.                                                                            |
+| `end_race_with_l3`        | `true` / `false` | `L3` in-race ends any event, including battle and Crystal Challenge, as it currently stands, so the podium and results can be checked without playing it out.                                                      |
+| `win_race_with_r3`        | `true` / `false` | `R3` in-race wins: first place and all CTR letters in races, every crystal in Crystal Challenge. Racers who already finished keep their places. Battle is not covered. Times set this way can be saved as records. |
 
 [Back to the README](../../README.md)
