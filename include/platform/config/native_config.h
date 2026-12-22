@@ -156,11 +156,9 @@ typedef enum { CFG_BOOL, CFG_INT, CFG_ENUM, CFG_ACTION, CFG_SUBSECTION } ConfigT
 #define CONFIG_AUDIO_DEFAULT_VOICE_VOLUME 255
 #define CONFIG_AUDIO_VOLUME_MAX 255
 
-#define CONFIG_SECTION_DEVELOPER_HACKS "Developer Hacks"
-#define CONFIG_SECTION_CONTROLS      "Controls"
-#define CONFIG_SECTION_AUDIO         "Audio"
-#define CONFIG_SECTION_LANGUAGE      "Language"
-#define CONFIG_SECTION_CUSTOM_TRACKS "Custom Tracks"
+#define CONFIG_SECTION(id, name, parent, label, type) extern const char CONFIG_SECTION_##id[];
+#include <platform/config/native_config_sections.inc>
+#undef CONFIG_SECTION
 
 typedef struct ConfigEntry {
     const char *section;

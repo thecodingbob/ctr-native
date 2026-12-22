@@ -49,30 +49,34 @@ u32 MM_Controls_MenuTapped(void);
 
 #include "../menu-helpers/MM_FullScreenMenu.c"
 
+static const ConfigEntry s_configNavigation[] = {
+#define CONFIG_SECTION(id, name, parent, label, kind) \
+	{.section = parent, .key = CONFIG_SECTION_##id, .lngKey = label, .type = kind},
+#include <platform/config/native_config_sections.inc>
+#undef CONFIG_SECTION
+};
+
 // Section lookup built from g_configEntries at first use.
 enum
 {
-	CONFIG_MAX_SECTIONS = 16,
+	CONFIG_MAX_SECTIONS = len(s_configNavigation),
 };
 
 static int s_sectionToEntry[CONFIG_MAX_SECTIONS];
 static int s_sectionCount[CONFIG_MAX_SECTIONS];
 static int s_numSections = 0;
+static bool s_hasDeveloperSection;
 
 static void BuildSectionMap(void)
 {
 	s_numSections = 0;
 	const char *curSection = NULL;
-	extern NativeConfig g_config;
+	s_hasDeveloperSection = g_config.developerHacksEnabled;
 	for (int i = 0; i < g_numConfigEntries; i++)
 	{
-		// Only include Developer Hacks section if enabled
-		if (strcmp(g_configEntries[i].section, CONFIG_SECTION_DEVELOPER_HACKS) == 0)
+		if (!s_hasDeveloperSection && strcmp(g_configEntries[i].section, CONFIG_SECTION_DEVELOPER_HACKS) == 0)
 		{
-			if (!g_config.developerHacksEnabled)
-			{
-				continue;
-			}
+			continue;
 		}
 		if (curSection == NULL || strcmp(g_configEntries[i].section, curSection) != 0)
 		{
@@ -92,24 +96,6 @@ static void BuildSectionMap(void)
 
 static int s_currentSection = -1; // -1 = section selector, 0+ = submenu
 
-// Menu-only entries: key names the destination, section names the parent.
-static const ConfigEntry s_configNavigation[] = {
-	{.section = "", .key = "System", .lngKey = LNG_EXPANDED_CONFIG_SYSTEM, .type = CFG_SUBSECTION},
-	{.section = "", .key = "Game", .lngKey = LNG_EXPANDED_CONFIG_GAME, .type = CFG_SUBSECTION},
-	{.section = "", .key = "Modifiers", .lngKey = LNG_EXPANDED_CONFIG_MODIFIERS, .type = CFG_SUBSECTION},
-	{.section = "", .key = CONFIG_SECTION_CUSTOM_TRACKS, .lngKey = LNG_EXPANDED_CONFIG_CUSTOM_TRACKS, .type = CFG_ACTION},
-	{.section = "", .key = "Profile", .lngKey = LNG_EXPANDED_PROFILE_TITLE, .type = CFG_ACTION},
-	{.section = "", .key = CONFIG_SECTION_DEVELOPER_HACKS, .lngKey = LNG_EXPANDED_CONFIG_DEVELOPER_HACKS, .type = CFG_ACTION},
-	{.section = "System", .key = CONFIG_SECTION_AUDIO, .lngKey = LNG_EXPANDED_CONFIG_AUDIO, .type = CFG_ACTION},
-	{.section = "System", .key = CONFIG_SECTION_LANGUAGE, .lngKey = LNG_EXPANDED_CONFIG_LANGUAGE, .type = CFG_ACTION},
-	{.section = "System", .key = CONFIG_SECTION_CONTROLS, .lngKey = LNG_EXPANDED_CONFIG_CONTROLS, .type = CFG_ACTION},
-	{.section = "System", .key = "Graphics", .lngKey = LNG_EXPANDED_CONFIG_GRAPHICS, .type = CFG_ACTION},
-	{.section = "Game", .key = "Adventure", .lngKey = LNG_EXPANDED_CONFIG_ADVENTURE, .type = CFG_ACTION},
-	{.section = "Game", .key = "General", .lngKey = LNG_EXPANDED_CONFIG_GENERAL, .type = CFG_ACTION},
-	{.section = "Game", .key = "Unlocks", .lngKey = LNG_EXPANDED_CONFIG_UNLOCKS, .type = CFG_ACTION},
-	{.section = "Modifiers", .key = "Vehicle", .lngKey = LNG_EXPANDED_CONFIG_VEHICLE, .type = CFG_ACTION},
-	{.section = "Modifiers", .key = "Weapons", .lngKey = LNG_EXPANDED_CONFIG_WEAPONS, .type = CFG_ACTION},
-};
 static const ConfigEntry *s_configGroup;
 static s16 s_configRootRow;
 static s16 s_configGroupRow;
@@ -134,7 +120,7 @@ static int Config_NavigationEntries(const ConfigEntry **entries)
 	{
 		const ConfigEntry *entry = &s_configNavigation[i];
 		if (strcmp(entry->section, parent) == 0 &&
-		    (strcmp(entry->key, "Profile") != 0 || s_configSession.context == CONFIG_MENU_MAIN) &&
+		    (strcmp(entry->key, CONFIG_SECTION_PROFILE) != 0 || s_configSession.context == CONFIG_MENU_MAIN) &&
 		    (strcmp(entry->key, CONFIG_SECTION_DEVELOPER_HACKS) != 0 || g_config.developerHacksEnabled))
 		{
 			entries[count++] = entry;
@@ -397,7 +383,7 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 		return;
 	}
 
-	if (s_numSections == 0)
+	if (s_numSections == 0 || s_hasDeveloperSection != g_config.developerHacksEnabled)
 	{
 		BuildSectionMap();
 	}
@@ -492,8 +478,10 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 				{
 					*(bool *)e->valuePtr ^= 1;
 					NativeConfig_ApplyDependencies(e);
-					// Rebuild section map if visibility changed (e.g. Developer Hacks toggle)
-					BuildSectionMap();
+					if (s_hasDeveloperSection != g_config.developerHacksEnabled)
+					{
+						BuildSectionMap();
+					}
 					// Turning the gate off hides the section we are standing in, so the
 					// cached index no longer names a section. Fall back to the section
 					// list instead of reading past the entry table.
@@ -539,12 +527,6 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 	}
 	else
 	{
-		// Refresh visibility before navigating or drawing the section list.
-		if (s_numSections == 0 || (sdata->frameCounter % 30) == 0)
-		{
-			BuildSectionMap();
-		}
-
 		const ConfigEntry *entries[CONFIG_MAX_SECTIONS];
 		const char *sections[CONFIG_MAX_SECTIONS];
 		int count = Config_NavigationEntries(entries);
@@ -553,7 +535,7 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 		if (FullScreenMenu_Confirm((u32)pad->buttonsTapped))
 		{
 			const ConfigEntry *selected = entries[menu->rowSelected];
-			if (strcmp(selected->key, "Profile") == 0)
+			if (strcmp(selected->key, CONFIG_SECTION_PROFILE) == 0)
 			{
 				MM_ProfileMenu_Open(menu, BuildSectionMap);
 				RECTMENU_ClearInputAndTaps();

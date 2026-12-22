@@ -82,7 +82,7 @@ static void TestFrameRateOption(void)
 		CTR_TEST_CHECK(NativeConfig_Load() == CONFIG_LOAD_OK && g_config.frameRate == mode, "frame rate round trip");
 	}
 	FILE *file = fopen(path, "w");
-	CTR_TEST_CHECK(file && fputs("[Graphics]\nframe_rate = 99\n", file) >= 0 && fclose(file) == 0, "write invalid rate");
+	CTR_TEST_CHECK(file && fputs("[Video]\nframe_rate = 99\n", file) >= 0 && fclose(file) == 0, "write invalid rate");
 	CTR_TEST_CHECK(NativeConfig_Load() == CONFIG_LOAD_OK && g_config.frameRate == NATIVE_PRESENT_ORIGINAL,
 	               "unsupported rate falls back to original");
 	remove(path);
@@ -148,12 +148,12 @@ static void TestProfileStartup(void)
 	FILE *file = fopen(vanillaPath, "w");
 	CTR_TEST_CHECK(file != NULL, "Vanilla preset fixture can be written");
 	if (file == NULL) { return; }
-	fputs("[General]\nskip_intro = false\nshow_reserves_meter = true\n", file);
+	fputs("[General]\nskip_intro = false\n[Interface]\nshow_reserves_meter = true\n", file);
 	fclose(file);
 	file = fopen(expandedPath, "w");
 	CTR_TEST_CHECK(file != NULL, "Expanded preset fixture can be written");
 	if (file == NULL) { remove(vanillaPath); return; }
-	fputs("[General]\nskip_intro = true\nshow_reserves_meter = true\n", file);
+	fputs("[General]\nskip_intro = true\n[Interface]\nshow_reserves_meter = true\n", file);
 	fclose(file);
 	remove(configPath);
 	CTR_TEST_CHECK(NativeConfig_SaveProfile(CONFIG_PROFILE_EXPANDED), "fresh install profile can be saved");
@@ -164,7 +164,7 @@ static void TestProfileStartup(void)
 	file = fopen(configPath, "w");
 	CTR_TEST_CHECK(file != NULL, "config fixture can be written");
 	if (file == NULL) { remove(vanillaPath); remove(expandedPath); return; }
-	fputs("[General]\nshow_reserves_meter = false\n", file);
+	fputs("[Interface]\nshow_reserves_meter = false\n", file);
 	fclose(file);
 	remove(profilePath);
 	CTR_TEST_CHECK(NativeProfile_LoadStartup() == PROFILE_STARTUP_NO_PROFILE && NativeProfile_GetStartupConfigResult() == CONFIG_LOAD_OK,
@@ -175,7 +175,7 @@ static void TestProfileStartup(void)
 	file = fopen(configPath, "w");
 	CTR_TEST_CHECK(file != NULL, "config fixture can be restored");
 	if (file == NULL) { remove(vanillaPath); remove(expandedPath); return; }
-	fputs("[General]\nshow_reserves_meter = false\n", file);
+	fputs("[Interface]\nshow_reserves_meter = false\n", file);
 	fclose(file);
 	g_config.skipIntro = false;
 	g_config.showReservesMeter = false;
@@ -280,12 +280,12 @@ static void TestConfigPresetPrecedence(void)
 	FILE *file = fopen(presetPath, "w");
 	CTR_TEST_CHECK(file != NULL, "scratch preset can be created");
 	if (file == NULL) { return; }
-	fputs("[General]\nshow_reserves_meter = true\nskip_intro = true\n", file);
+	fputs("[Interface]\nshow_reserves_meter = true\n[General]\nskip_intro = true\n", file);
 	fclose(file);
 	file = fopen(configPath, "w");
 	CTR_TEST_CHECK(file != NULL, "scratch configuration can be created");
 	if (file == NULL) { remove(presetPath); return; }
-	fputs("[General]\nshow_reserves_meter = false\n", file);
+	fputs("[Interface]\nshow_reserves_meter = false\n", file);
 	fclose(file);
 	g_config.showReservesMeter = false;
 	g_config.skipIntro = false;
@@ -416,7 +416,7 @@ static void TestPresetFile(void)
 	{
 		return;
 	}
-	fputs("[General]\nshow_reserves_meter = true\n[Vehicle]\nspeed_stat_multiplier = 120\n[Graphics]\nrender_scale = Original\n", file);
+	fputs("[Interface]\nshow_reserves_meter = true\n[Vehicle]\nspeed_stat_multiplier = 120\n[Video]\nrender_scale = Original\n", file);
 	fclose(file);
 	g_config.showReservesMeter = false;
 	g_config.skipIntro = true;
@@ -430,7 +430,7 @@ static void TestPresetFile(void)
 	CTR_TEST_CHECK(file != NULL, "scratch config can be written for parser comparison");
 	if (file != NULL)
 	{
-		fputs("[General]\nshow_reserves_meter = true\n[Vehicle]\nspeed_stat_multiplier = 120\n[Graphics]\nrender_scale = Original\n", file);
+		fputs("[Interface]\nshow_reserves_meter = true\n[Vehicle]\nspeed_stat_multiplier = 120\n[Video]\nrender_scale = Original\n", file);
 		fclose(file);
 		g_config.showReservesMeter = false;
 		g_config.speedMultiplier = 100;
@@ -442,10 +442,10 @@ static void TestPresetFile(void)
 	}
 
 	const char *invalid[] = {
-	    "[General]\nshow_reserves_meter = false\nunknown = true\n",
-	    "[General]\nshow_reserves_meter = perhaps\n",
+	    "[Interface]\nshow_reserves_meter = false\nunknown = true\n",
+	    "[Interface]\nshow_reserves_meter = perhaps\n",
 	    "[Vehicle]\nspeed_stat_multiplier = 999\n",
-	    "[Graphics]\nrender_scale = 99\n",
+	    "[Video]\nrender_scale = 99\n",
 	    "[General\nshow_reserves_meter = false\n",
 	};
 	for (int i = 0; i < (int)(sizeof(invalid) / sizeof(invalid[0])); i++)
