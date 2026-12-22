@@ -808,6 +808,8 @@ int NativeAssets_Validate(void)
 		fprintf(stderr, NATIVE_LOG_PREFIX "An NTSC-U disc must be mounted before validating assets.\n");
 		return 0;
 	}
+	// Complete the read-only override index before any background audio lookup.
+	NativeAssets_BuildIndex();
 	int ok = 1;
 	u32 missingXA = 0;
 

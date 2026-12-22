@@ -39,6 +39,8 @@ static inline const char *NativeLanguageDisc_TextString(const u8 *bytes, u32 siz
 	return (const char *)bytes + offset;
 }
 
+#define NATIVE_LANGUAGE_XNF_FORMAT "XA/%s.XNF"
+
 static inline const char *NativeLanguageDisc_VoiceCode(int slot)
 {
 	switch (slot)

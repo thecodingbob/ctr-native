@@ -383,7 +383,24 @@ u32 NativeDiscImage_Generation(void)
 	return s_nativeDiscImageGeneration;
 }
 
-internal struct NativeDiscImage *NativeDiscImage_Get(enum NativeDiscImageId id)
+struct NativeDiscImage *NativeDiscImage_OpenReader(const char *path)
+{
+	struct NativeDiscImage *image = calloc(1, sizeof(*image));
+	if (image && !NativeDiscImage_Open(image, path))
+	{
+		free(image);
+		return NULL;
+	}
+	return image;
+}
+
+void NativeDiscImage_CloseReader(struct NativeDiscImage *image)
+{
+	SDL_CloseIO(image->file);
+	free(image);
+}
+
+struct NativeDiscImage *NativeDiscImage_Get(enum NativeDiscImageId id)
 {
 	if ((unsigned int)id >= NATIVE_DISC_IMAGE_COUNT || !s_nativeDiscImages[id].file)
 	{
@@ -392,9 +409,8 @@ internal struct NativeDiscImage *NativeDiscImage_Get(enum NativeDiscImageId id)
 	return &s_nativeDiscImages[id];
 }
 
-int NativeDiscImage_FindFileOn(enum NativeDiscImageId id, const char *path, struct NativeDiscImageFile *fileOut)
+int NativeDiscImage_FindFileFrom(struct NativeDiscImage *image, const char *path, struct NativeDiscImageFile *fileOut)
 {
-	struct NativeDiscImage *image = NativeDiscImage_Get(id);
 	struct NativeDiscImageFile current;
 	u8 flags = NATIVE_DISC_IMAGE_DIRECTORY_FLAG;
 
@@ -432,6 +448,11 @@ int NativeDiscImage_FindFileOn(enum NativeDiscImageId id, const char *path, stru
 
 	*fileOut = current;
 	return 1;
+}
+
+int NativeDiscImage_FindFileOn(enum NativeDiscImageId id, const char *path, struct NativeDiscImageFile *fileOut)
+{
+	return NativeDiscImage_FindFileFrom(NativeDiscImage_Get(id), path, fileOut);
 }
 
 internal int NativeDiscImage_ReadDataBytes(struct NativeDiscImage *image, const struct NativeDiscImageFile *file, u32 offset, void *dst, size_t size)
@@ -496,9 +517,8 @@ int NativeDiscImage_ReadDataSectorsOn(enum NativeDiscImageId id, const struct Na
 	return 1;
 }
 
-int NativeDiscImage_ReadRawSectorsOn(enum NativeDiscImageId id, const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst)
+int NativeDiscImage_ReadRawSectorsFrom(struct NativeDiscImage *image, const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst)
 {
-	struct NativeDiscImage *image = NativeDiscImage_Get(id);
 	u8 *out = (u8 *)dst;
 
 	if ((image == NULL) || (image->file == NULL) || (file == NULL) || (dst == NULL))
@@ -564,9 +584,13 @@ int NativeDiscImage_ReadRawSectorsOn(enum NativeDiscImageId id, const struct Nat
 	return 1;
 }
 
-int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path, int rawSectors, u8 **dataOut, int *sizeOut)
+int NativeDiscImage_ReadRawSectorsOn(enum NativeDiscImageId id, const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst)
 {
-	struct NativeDiscImage *image = NativeDiscImage_Get(id);
+	return NativeDiscImage_ReadRawSectorsFrom(NativeDiscImage_Get(id), file, sector, sectorCount, dst);
+}
+
+int NativeDiscImage_ReadFileBytesFrom(struct NativeDiscImage *image, const char *path, int rawSectors, u8 **dataOut, int *sizeOut)
+{
 	struct NativeDiscImageFile file;
 	u32 sectorCount;
 	u32 size;
@@ -574,7 +598,7 @@ int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path,
 	*dataOut = NULL;
 	*sizeOut = 0;
 
-	if ((image == NULL) || !NativeDiscImage_FindFileOn(id, path, &file))
+	if ((image == NULL) || !NativeDiscImage_FindFileFrom(image, path, &file))
 	{
 		return 0;
 	}
@@ -603,7 +627,7 @@ int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path,
 
 	if (rawSectors)
 	{
-		if (!NativeDiscImage_ReadRawSectorsOn(id, &file, 0, sectorCount, data))
+		if (!NativeDiscImage_ReadRawSectorsFrom(image, &file, 0, sectorCount, data))
 		{
 			free(data);
 			return 0;
@@ -618,6 +642,11 @@ int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path,
 	*dataOut = data;
 	*sizeOut = (int)size;
 	return 1;
+}
+
+int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path, int rawSectors, u8 **dataOut, int *sizeOut)
+{
+	return NativeDiscImage_ReadFileBytesFrom(NativeDiscImage_Get(id), path, rawSectors, dataOut, sizeOut);
 }
 
 int NativeDiscImage_FindFile(const char *path, struct NativeDiscImageFile *fileOut)

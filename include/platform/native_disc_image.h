@@ -38,4 +38,13 @@ int NativeDiscImage_ReadDataSectorsOn(enum NativeDiscImageId image, const struct
 int NativeDiscImage_ReadRawSectorsOn(enum NativeDiscImageId image, const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst);
 int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId image, const char *path, int rawSectors, u8 **dataOut, int *sizeOut);
 
+// Get borrows a mounted cursor on the main thread. A worker must open and
+// close its own reader, which remains valid across mount changes.
+struct NativeDiscImage *NativeDiscImage_Get(enum NativeDiscImageId id);
+struct NativeDiscImage *NativeDiscImage_OpenReader(const char *path);
+void NativeDiscImage_CloseReader(struct NativeDiscImage *image);
+int NativeDiscImage_FindFileFrom(struct NativeDiscImage *image, const char *path, struct NativeDiscImageFile *fileOut);
+int NativeDiscImage_ReadRawSectorsFrom(struct NativeDiscImage *image, const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst);
+int NativeDiscImage_ReadFileBytesFrom(struct NativeDiscImage *image, const char *path, int rawSectors, u8 **dataOut, int *sizeOut);
+
 #endif

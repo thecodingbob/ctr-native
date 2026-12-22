@@ -78,9 +78,19 @@ int main(void)
 	CTR_TEST_CHECK(NativeDiscImage_ReadDataSectorsOn(NATIVE_DISC_IMAGE_EUROPE, &europe, 0, 1, data) && data[0] == 'E', "European reads use European sectors");
 	CTR_TEST_CHECK(NativeDiscImage_ReadDataSectors(&base, 0, 1, data) && data[0] == 'U', "base reads remain independent after European reads");
 	CTR_TEST_CHECK(!NativeDiscImage_FindFileOn(NATIVE_DISC_IMAGE_COUNT, "FILE.BIN", &base), "invalid image IDs are rejected");
+	struct NativeDiscImage *reader = NativeDiscImage_OpenReader(path);
 	NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, NULL);
 	NativeDiscImage_Mount(NATIVE_DISC_IMAGE_EUROPE, NULL);
 	snprintf(path, sizeof(path), "%seu.BIN", dir);
+	u8 *bytes = NULL;
+	int size = 0;
+	CTR_TEST_CHECK(reader && NativeDiscImage_ReadFileBytesFrom(reader, "FILE.BIN", 0, &bytes, &size) &&
+	               size == sizeof(data) && bytes[0] == 'E', "private reader survives unmounting both slots");
+	free(bytes);
+	u8 raw[2336];
+	CTR_TEST_CHECK(reader && NativeDiscImage_ReadRawSectorsFrom(reader, &europe, 0, 1, raw) && raw[8] == 'E',
+	               "private reader supplies mode 2 sectors after unmount");
+	if (reader) { NativeDiscImage_CloseReader(reader); }
 	TestDisc_Create(dir, "eu.BIN", 19, 'E', NULL);
 	CTR_TEST_CHECK(!TestDisc_ReadBoot(path, boot, sizeof(boot)), "missing SYSTEM.CNF is rejected");
 	TestDisc_Create(dir, "eu.BIN", 19, 'E', "BOOT = cdrom:;1");

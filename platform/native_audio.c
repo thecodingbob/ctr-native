@@ -243,7 +243,7 @@ struct NativeAudioXaSource
 	const u8 *resident;
 	FILE *file;
 	struct NativeDiscImageFile discFile;
-	enum NativeDiscImageId discImage;
+	struct NativeDiscImage *discImage;
 	int kind;
 	int sectorSize;
 	int sectorBase;
@@ -1635,6 +1635,11 @@ internal int NativeAudio_BuildXAPath(char *path, size_t pathSize, int categoryID
 	return (written > 0) && ((size_t)written < pathSize);
 }
 
+internal struct NativeDiscImage *NativeAudio_VoiceDisc(int language)
+{
+	return NativeDiscImage_Get(language == NATIVE_LANGUAGE_ENGLISH ? NATIVE_DISC_IMAGE_BASE : NATIVE_DISC_IMAGE_EUROPE);
+}
+
 internal int NativeAudio_ReadXNF(int language, struct NativeAssetsByteBuffer *xnf)
 {
 	if (language == NATIVE_LANGUAGE_ENGLISH)
@@ -1853,7 +1858,7 @@ internal void NativeAudio_XaSourceClose(struct NativeAudioXaSource *src)
 }
 
 // Open the temporary preparation source: a host handle or disc-image extent.
-internal int NativeAudio_XaSourceOpenOn(const char *path, enum NativeDiscImageId discImage, struct NativeAudioXaSource *src)
+internal int NativeAudio_XaSourceOpenOn(const char *path, struct NativeDiscImage *discImage, struct NativeAudioXaSource *src)
 {
 	char resolved[512];
 
@@ -1879,7 +1884,7 @@ internal int NativeAudio_XaSourceOpenOn(const char *path, enum NativeDiscImageId
 	}
 
 	src->discImage = discImage;
-	if (NativeDiscImage_FindFileOn(src->discImage, path, &src->discFile))
+	if (NativeDiscImage_FindFileFrom(src->discImage, path, &src->discFile))
 	{
 		// raw disc reads deliver the 2336-byte mode2 payload per sector
 		src->kind = NATIVE_AUDIO_XA_SOURCE_DISC;
@@ -1913,7 +1918,7 @@ internal int NativeAudio_XaSourceOpen(const char *path, struct NativeAudioXaSour
 			break;
 		}
 	}
-	return NativeAudio_XaSourceOpenOn(path, discImage, src);
+	return NativeAudio_XaSourceOpenOn(path, NativeDiscImage_Get(discImage), src);
 }
 
 // Consecutive sectors into dst, each the exact unit the CD drive delivers.
@@ -1935,7 +1940,7 @@ internal int NativeAudio_XaSourceReadSectors(struct NativeAudioXaSource *src, in
 
 	if (src->kind == NATIVE_AUDIO_XA_SOURCE_DISC)
 	{
-		return NativeDiscImage_ReadRawSectorsOn(src->discImage, &src->discFile, (u32)sector, (u32)count, dst);
+		return NativeDiscImage_ReadRawSectorsFrom(src->discImage, &src->discFile, (u32)sector, (u32)count, dst);
 	}
 
 	return 0;
@@ -2001,7 +2006,7 @@ internal int NativeAudio_ResolveRetailXATrack(int category, int track, struct Na
 		if (NativeAudio_FindCachedVoice(language, category, sourceTrack, info, source)) { return 1; }
 		if (NativeAudio_LookupXATrackInfo(category, sourceTrack, language, info) &&
 		    NativeAudio_BuildXAPath(path, sizeof(path), category, info->fileNumber, language) &&
-		    NativeAudio_XaSourceOpenOn(path, language == 1 ? NATIVE_DISC_IMAGE_BASE : NATIVE_DISC_IMAGE_EUROPE, source))
+		    NativeAudio_XaSourceOpenOn(path, NativeAudio_VoiceDisc(language), source))
 		{
 			return 1;
 		}
@@ -2957,6 +2962,7 @@ void NativeAudio_StepVBlank(void)
 	}
 
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_AUDIO_VBLANK);
+	NativeAudio_UpdateVoiceCache();
 	NativeAudio_LockOutput();
 
 	if (s_audio.output.deterministicRenderMode)

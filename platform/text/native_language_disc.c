@@ -245,7 +245,7 @@ int NativeLanguageDisc_ReadVoiceIndex(int slot, u8 **bytes, int *size)
 	int *available = NativeLanguageDisc_VoiceAvailability(slot);
 	if (available == NULL) { return 0; }
 	char path[32];
-	snprintf(path, sizeof(path), "XA/%s.XNF", NativeLanguageDisc_VoiceCode(slot));
+	snprintf(path, sizeof(path), NATIVE_LANGUAGE_XNF_FORMAT, NativeLanguageDisc_VoiceCode(slot));
 	if (!NativeDiscImage_ReadFileBytesOn(NATIVE_DISC_IMAGE_EUROPE, path, 0, bytes, size))
 	{
 		*available = -1;
