@@ -92,21 +92,32 @@ static enum NativeRomStatus NativeRom_Verify(enum NativeDiscImageId id, u32 crc)
 	return NATIVE_ROM_MISMATCH;
 }
 
-static enum NativeRomStatus NativeRom_Inspect(SDL_IOStream *stream, struct NativeRomFile *file)
+static enum NativeDiscImageId NativeRom_FindBoot(const char *boot)
 {
-	char boot[64];
-	if (!NativeDiscImage_ReadBoot(stream, boot, sizeof(boot)))
-	{
-		return SDL_GetIOStatus(stream) == SDL_IO_STATUS_ERROR ? NATIVE_ROM_IO_ERROR : NATIVE_ROM_UNKNOWN;
-	}
 	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++)
 	{
-		if (SDL_strcasecmp(boot, s_romDefinitions[id].boot) != 0) { continue; }
-		if (!NativeRom_Checksum(stream, &file->crc32)) { return NATIVE_ROM_IO_ERROR; }
-		file->id = id;
-		return NativeRom_Verify(id, file->crc32);
+		if (SDL_strcasecmp(boot, s_romDefinitions[id].boot) == 0) { return id; }
 	}
-	return NATIVE_ROM_UNKNOWN;
+	return NATIVE_DISC_IMAGE_COUNT;
+}
+
+enum { ROM_BOOT_BYTES = 64 };
+
+static enum NativeRomStatus NativeRom_Inspect(const char *path, struct NativeRomFile *file, char boot[ROM_BOOT_BYTES])
+{
+	SDL_IOStream *stream = SDL_IOFromFile(path, "rb");
+	if (!stream) { return NATIVE_ROM_IO_ERROR; }
+	enum NativeRomStatus status = NATIVE_ROM_UNKNOWN;
+	if (NativeDiscImage_ReadBoot(stream, boot, ROM_BOOT_BYTES))
+	{
+		file->id = NativeRom_FindBoot(boot);
+		if (file->id != NATIVE_DISC_IMAGE_COUNT)
+		{
+			status = NativeRom_Checksum(stream, &file->crc32) ? NativeRom_Verify(file->id, file->crc32) : NATIVE_ROM_IO_ERROR;
+		}
+	}
+	else if (SDL_GetIOStatus(stream) == SDL_IO_STATUS_ERROR) { status = NATIVE_ROM_IO_ERROR; }
+	return SDL_CloseIO(stream) ? status : NATIVE_ROM_IO_ERROR;
 }
 
 enum NativeRomStatus NativeRom_Identify(const char *path, struct NativeRomFile *file)
@@ -120,9 +131,8 @@ enum NativeRomStatus NativeRom_Identify(const char *path, struct NativeRomFile *
 		return file->status;
 	}
 	if (info.type != SDL_PATHTYPE_FILE) { return file->status; }
-	SDL_IOStream *stream = SDL_IOFromFile(path, "rb");
-	file->status = stream ? NativeRom_Inspect(stream, file) : NATIVE_ROM_IO_ERROR;
-	if (stream && !SDL_CloseIO(stream)) { file->status = NATIVE_ROM_IO_ERROR; }
+	char boot[ROM_BOOT_BYTES];
+	file->status = NativeRom_Inspect(path, file, boot);
 	if (file->status == NATIVE_ROM_VERIFIED || file->status == NATIVE_ROM_MISMATCH)
 	{
 		SDL_strlcpy(file->path, path, sizeof(file->path));
@@ -146,28 +156,4 @@ bool NativeRom_Consider(struct NativeRomCatalog *catalog, const struct NativeRom
 	return true;
 }
 
-static SDL_EnumerationResult SDLCALL NativeRom_ScanEntry(void *context, const char *dir, const char *name)
-{
-	if (!NativeRom_IsBin(name)) { return SDL_ENUM_CONTINUE; }
-	char path[NATIVE_DISC_IMAGE_PATH_MAX];
-	if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(dir), NativeStr8_FromCString(name))) { return SDL_ENUM_FAILURE; }
-	struct NativeRomFile candidate;
-	if (NativeRom_Identify(path, &candidate) == NATIVE_ROM_IO_ERROR) { return SDL_ENUM_FAILURE; }
-	NativeRom_Consider(context, &candidate);
-	return SDL_ENUM_CONTINUE;
-}
-
-bool NativeRom_Scan(struct NativeRomCatalog *catalog, const char *assetsDir)
-{
-	if (!assetsDir || !*assetsDir) { return false; }
-	char dir[NATIVE_DISC_IMAGE_PATH_MAX];
-	if (!NativePath_Join(dir, sizeof(dir), NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT("ROMS"))) { return false; }
-
-	struct NativeRomCatalog next = {0};
-	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++) { next.files[id].id = id; }
-	SDL_PathInfo info;
-	if (SDL_GetPathInfo(dir, &info) &&
-	    (info.type != SDL_PATHTYPE_DIRECTORY || !SDL_EnumerateDirectory(dir, NativeRom_ScanEntry, &next))) { return false; }
-	*catalog = next;
-	return true;
-}
+#include "native_rom_cache.c"

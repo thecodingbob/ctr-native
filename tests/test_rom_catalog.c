@@ -1,6 +1,22 @@
 #include "shared/ctr_test_disc.h"
 #include <platform/native_disc_image.c>
+static int s_binOpens;
+static char s_lastBin[NATIVE_DISC_IMAGE_PATH_MAX];
+
+static SDL_IOStream *TestRom_Open(const char *path, const char *mode)
+{
+	const char *extension = strrchr(path, '.');
+	if (extension && !SDL_strcasecmp(extension, ".bin"))
+	{
+		s_binOpens++;
+		SDL_strlcpy(s_lastBin, path, sizeof(s_lastBin));
+	}
+	return SDL_IOFromFile(path, mode);
+}
+
+#define SDL_IOFromFile TestRom_Open
 #include <platform/native_rom_catalog.c>
+#undef SDL_IOFromFile
 
 static void TestRom_Checksums(void)
 {
@@ -35,6 +51,64 @@ static void TestRom_Priority(void)
 	CTR_TEST_CHECK(!strcmp(catalog.files[NATIVE_DISC_IMAGE_BASE].path, "b.bin"), "the selected path is owned by the catalog");
 }
 
+static void TestRom_Cache(const char *assets, const char *dir, struct NativeRomCatalog *catalog)
+{
+	CTR_TEST_SECTION("incremental ROM cache");
+	char cache[1024], path[1024], renamed[1024];
+	snprintf(cache, sizeof(cache), "%s%s", dir, ROM_CACHE_NAME);
+	snprintf(path, sizeof(path), "%snew.bin", dir);
+	snprintf(renamed, sizeof(renamed), "%srenamed.BIN", dir);
+	SDL_PathInfo info = {0};
+	CTR_TEST_CHECK(SDL_GetPathInfo(cache, &info), "cold scan creates a cache");
+	Uint64 initialSize = info.size;
+	s_binOpens = 0;
+	CTR_TEST_CHECK(NativeRom_Scan(catalog, assets) && s_binOpens == 0, "warm scan opens no BIN, including duplicates and unknown IDs");
+	TestDisc_Create(dir, "new.bin", 19, 'N', "BOOT=cdrom:/SCES_021.05;1");
+	CTR_TEST_CHECK(NativeRom_Scan(catalog, assets) && s_binOpens == 1 && strstr(s_lastBin, "/new.bin"),
+	               "adding a file opens only the new BIN");
+	CTR_TEST_CHECK(SDL_GetPathInfo(cache, &info) && info.size > initialSize, "new BIN has a persistent record");
+	s_binOpens = 0;
+	TestDisc_Create(dir, "new.bin", 25, 'C', "BOOT=cdrom:/SCUS_944.26;1");
+	CTR_TEST_CHECK(NativeRom_Scan(catalog, assets) && s_binOpens == 1 && strstr(s_lastBin, "/new.bin"),
+	               "changing one BIN opens only that file");
+	s_binOpens = 0;
+	CTR_TEST_CHECK(SDL_RenamePath(path, renamed) && NativeRom_Scan(catalog, assets) && s_binOpens == 1 &&
+	               strstr(s_lastBin, "/renamed.BIN"), "renaming invalidates just the new path");
+	s_binOpens = 0;
+	CTR_TEST_CHECK(SDL_RemovePath(renamed) && NativeRom_Scan(catalog, assets) && s_binOpens == 0 &&
+	               SDL_GetPathInfo(cache, &info) && info.size == initialSize, "removal prunes only the obsolete record");
+	size_t size = 0;
+	u8 *bytes = SDL_LoadFile(cache, &size);
+	if (!bytes || size <= sizeof(ROM_CACHE_VERSION)) { CtrTest_Bail("cannot read cache fixture"); }
+	struct RomCacheRecord record;
+	if (size < sizeof(ROM_CACHE_VERSION) + sizeof(record)) { CtrTest_Bail("incomplete cache fixture"); }
+	u8 *first = bytes + sizeof(ROM_CACHE_VERSION);
+	memcpy(&record, first, sizeof(record));
+	record.modified--;
+	record.digest = RomCache_Digest(&record);
+	memcpy(first, &record, sizeof(record));
+	CTR_TEST_CHECK(SDL_SaveFile(cache, bytes, size) && NativeRom_Scan(catalog, assets) && s_binOpens == 1 &&
+	               strstr(s_lastBin, "/A.bin"), "a timestamp change alone invalidates just one BIN");
+	s_binOpens = 0;
+	first[0] ^= 1;
+	CTR_TEST_CHECK(SDL_SaveFile(cache, bytes, size) && NativeRom_Scan(catalog, assets) && s_binOpens == 1 &&
+	               strstr(s_lastBin, "/A.bin"), "one damaged record leaves all other BINs cached");
+	SDL_free(bytes);
+	s_binOpens = 0;
+	CTR_TEST_CHECK(SDL_SaveFile(cache, "old", 3) && NativeRom_Scan(catalog, assets) && s_binOpens == 4,
+	               "unusable cache is rebuilt from the four BINs");
+	s_binOpens = 0;
+	CTR_TEST_CHECK(NativeRom_Scan(catalog, assets) && s_binOpens == 0, "rebuilt cache is reusable");
+	CTR_TEST_CHECK(catalog->files[NATIVE_DISC_IMAGE_EUROPE].status == NATIVE_ROM_MISMATCH &&
+	               !strcmp(NativeRom_Filename(&catalog->files[NATIVE_DISC_IMAGE_BASE]), "my disc.BiN"),
+	               "warm scan restores both regional choices and the mismatch status");
+	CTR_TEST_CHECK(SDL_RemovePath(cache) && SDL_CreateDirectory(cache), "block the cache destination");
+	CTR_TEST_CHECK(NativeRom_Scan(catalog, assets) && s_binOpens == 4 &&
+	               catalog->files[NATIVE_DISC_IMAGE_EUROPE].status == NATIVE_ROM_MISMATCH,
+	               "an unwritable cache never prevents discovery");
+	CTR_TEST_CHECK(SDL_RemovePath(cache) && NativeRom_Scan(catalog, assets), "restore the cache after a write failure");
+}
+
 static void TestRom_Scan(void)
 {
 	CTR_TEST_SECTION("catalog discovery");
@@ -55,7 +129,8 @@ static void TestRom_Scan(void)
 	TestDisc_Create(dir, "A.bin", 18, 'X', "BOOT=cdrom:/SLUS_999.99;1");
 	TestDisc_Create(dir, "A.cue", 18, 'U', us);
 	u32 generation = NativeDiscImage_Generation();
-	CTR_TEST_CHECK(NativeRom_Scan(&catalog, assets), "scan synthetic discs");
+	s_binOpens = 0;
+	CTR_TEST_CHECK(NativeRom_Scan(&catalog, assets) && s_binOpens == 4, "cold scan opens each BIN just once");
 	CTR_TEST_CHECK(base->status == NATIVE_ROM_MISMATCH && !strcmp(NativeRom_Filename(base), "my disc.BiN"),
 	               "select the first known BIN by name even without a verified copy");
 	CTR_TEST_CHECK(pal->status == NATIVE_ROM_MISMATCH && !strcmp(NativeRom_Filename(pal), "eu.BIN"),
@@ -69,6 +144,7 @@ static void TestRom_Scan(void)
 	CTR_TEST_CHECK(NativeRom_Identify(path, &file) == NATIVE_ROM_IO_ERROR, "missing source is not a checksum mismatch");
 	CTR_TEST_CHECK(!NativeRom_Scan(&catalog, "") && pal->status == NATIVE_ROM_MISMATCH, "failed refresh preserves the snapshot");
 
+	TestRom_Cache(assets, dir, &catalog);
 	const char *names[] = {"Z.bin", "my disc.BiN", "eu.BIN", "A.bin", "A.cue"};
 	for (size_t i = 0; i < SDL_arraysize(names); i++)
 	{
@@ -77,6 +153,9 @@ static void TestRom_Scan(void)
 	}
 	CTR_TEST_CHECK(NativeRom_Scan(&catalog, assets) && base->status == NATIVE_ROM_MISSING && pal->status == NATIVE_ROM_MISSING,
 	               "refresh clears removed discs");
+	snprintf(path, sizeof(path), "%s%s", dir, ROM_CACHE_NAME);
+	SDL_PathInfo info;
+	CTR_TEST_CHECK(!SDL_GetPathInfo(path, &info), "removing the final BIN clears the cache");
 	SDL_RemovePath(dir);
 	CtrTestScratch_Remove("test-rom-catalog", "ctr-u.bin");
 }

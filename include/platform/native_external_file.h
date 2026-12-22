@@ -1,6 +1,7 @@
 #ifndef CTR_NATIVE_EXTERNAL_FILE_H
 #define CTR_NATIVE_EXTERNAL_FILE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -13,6 +14,10 @@ void NativeExternalFile_Close(struct NativeExternalFile *file);
 
 // Creates a binary stream only if the path is absent; the caller closes it.
 FILE *NativeExternalFile_CreateExclusive(const char *path);
+
+// The writer borrows the temporary stream. Only a complete, closed file replaces the destination.
+typedef bool (*NativeExternalFileWriter)(FILE *file, const void *context);
+bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context);
 
 // Normalizes separators and trailing slashes before comparing; rejects "." and "..".
 int NativeExternalFile_IsImmediateChild(const char *root, const char *path);

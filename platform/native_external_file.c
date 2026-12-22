@@ -117,6 +117,65 @@ FILE *NativeExternalFile_CreateExclusive(const char *path)
 	return file;
 }
 
+bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context)
+{
+	enum { TEMPORARY_SUFFIX_BYTES = 64, TEMPORARY_ATTEMPTS = 16 };
+	if (path == NULL || path[0] == '\0' || write == NULL || strlen(path) > SIZE_MAX - TEMPORARY_SUFFIX_BYTES)
+	{
+		return false;
+	}
+	size_t capacity = strlen(path) + TEMPORARY_SUFFIX_BYTES;
+	char *temporary = malloc(capacity);
+	if (temporary == NULL)
+	{
+		return false;
+	}
+	FILE *file = NULL;
+	unsigned long long stamp = (unsigned long long)SDL_GetTicksNS();
+	for (int attempt = 0; attempt < TEMPORARY_ATTEMPTS; attempt++)
+	{
+		int length = snprintf(temporary, capacity, "%s.%llu.%d.tmp", path, stamp, attempt);
+		if (length < 0 || (size_t)length >= capacity)
+		{
+			break;
+		}
+		file = NativeExternalFile_CreateExclusive(temporary);
+		if (file != NULL || errno != EEXIST)
+		{
+			break;
+		}
+	}
+	if (file == NULL)
+	{
+		free(temporary);
+		return false;
+	}
+
+	bool ok = write(file, context);
+	if (ferror(file))
+	{
+		ok = false;
+	}
+	if (fflush(file) != 0)
+	{
+		ok = false;
+	}
+	if (fclose(file) != 0)
+	{
+		ok = false;
+	}
+	if (ok)
+	{
+		ok = SDL_RenamePath(temporary, path);
+	}
+	if (!ok)
+	{
+		remove(temporary);
+	}
+	free(temporary);
+	return ok;
+}
+
 enum { NATIVE_EXTERNAL_FILE_PATH_BYTES = 1024 };
 
 static int NativeExternalFile_Normalize(const char *path, char *out, size_t capacity)
