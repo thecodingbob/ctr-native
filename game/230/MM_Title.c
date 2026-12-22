@@ -663,6 +663,15 @@ void MM_Title_Init(void)
 
 			// The fixed camera animation layers overlapping faces in model command order.
 			inst->flags |= HIDE_MODEL | PRESERVE_OT_FACE_ORDER;
+			// Keep the lower ring ahead of the shoes without crossing the lettering or banner.
+			switch (MM_TITLE_INSTANCES[instanceIndex].modelID)
+			{
+			case STATIC_RINGBOTTOM:
+			case STATIC_CTR:
+			case STATIC_BANNER:
+				inst->flags |= DEPTH_FOREGROUND;
+				break;
+			}
 
 			for (playerIndex = 1; playerIndex < GAME_TRACKER->numPlyrCurrGame; playerIndex++)
 			{
