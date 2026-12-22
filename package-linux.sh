@@ -52,7 +52,8 @@ an optional PAL-EU BIN for additional voices and retail text.
 
 Optional application menu shortcut:
 Run ./install-launcher.sh from the extracted folder without sudo.
-Run it again if you move the folder or extract a new release elsewhere.
+The shortcut opens a terminal for ROM prompts. Keep it open while playing.
+Run the installer again after updating the game or moving the folder.
 To uninstall the shortcut, remove the .desktop file printed by the script.
 
 The disc image must be the common single-track raw PSX BIN layout:

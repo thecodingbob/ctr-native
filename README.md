@@ -85,7 +85,8 @@ data track starting at byte 0. A 2048-byte ISO lacks the XA/STR data needed for 
 and video. Renaming it to `.bin` won't restore that data.
 
 **Linux application menu.** Run `./install-launcher.sh` from the extracted folder to add the game
-and its icon to your application menu. Run it again if you move the folder or switch to a new release.
+and its icon to your application menu. The shortcut opens a terminal for ROM prompts. Keep it open
+while playing. Run the installer again after updating the game or moving the folder.
 
 **Linux requirements.** The 32-bit game requires glibc 2.34 or newer, 32-bit OpenGL,
 32-bit X11 or Wayland libraries and a 32-bit audio library. Both packages include xdelta3
