@@ -127,6 +127,11 @@ ctr_add_test_suite(test_disc_images
     LIBRARIES SDL3::SDL3
 )
 
+ctr_add_test_suite(test_rom_catalog
+    SOURCES test_rom_catalog.c
+    LIBRARIES SDL3::SDL3
+)
+
 ctr_add_test_suite(test_xa_cache
     SOURCES test_xa_cache.c
     LIBRARIES SDL3::SDL3

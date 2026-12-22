@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define NATIVE_DISC_IMAGE_PATH_MAX          1024
 #define NATIVE_DISC_IMAGE_BIN_PATH          "ctr-u.bin"
 #define NATIVE_DISC_IMAGE_EU_BIN_PATH       "ctr-e.bin"
 #define NATIVE_DISC_IMAGE_RAW_SECTOR_SIZE   2352u
@@ -401,17 +400,16 @@ int NativeDiscImage_Init(const char *assetsDir)
 	return base;
 }
 
-int NativeDiscImage_ReadBoot(const char *path, char *boot, size_t capacity)
+int NativeDiscImage_ReadBoot(struct SDL_IOStream *stream, char *boot, size_t capacity)
 {
-	struct NativeDiscImage image = {0};
-	if (!path || !boot || !capacity || !NativeDiscImage_Open(&image, path)) { return 0; }
+	struct NativeDiscImage image = {.file = stream};
+	if (!stream || !boot || !capacity || !NativeDiscImage_LoadRoot(&image)) { return 0; }
 	struct NativeDiscImageFile cnf;
 	u8 flags;
 	u8 data[NATIVE_DISC_IMAGE_FORM1_DATA_SIZE + 1];
 	int ok = NativeDiscImage_FindInDirectory(&image, &image.root, NATIVE_STR8_LIT("SYSTEM.CNF"), &cnf, &flags) &&
 	         !(flags & NATIVE_DISC_IMAGE_DIRECTORY_FLAG) && cnf.size && cnf.size < sizeof(data) &&
 	         NativeDiscImage_ReadDataSector(&image, cnf.lba, data);
-	SDL_CloseIO(image.file);
 	if (!ok) { return 0; }
 	data[cnf.size] = 0;
 	char *line = (char *)data;

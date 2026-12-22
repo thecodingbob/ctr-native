@@ -1,0 +1,37 @@
+#ifndef NATIVE_ROM_CATALOG_H
+#define NATIVE_ROM_CATALOG_H
+
+#include <platform/native_disc_image.h>
+#include <stdbool.h>
+
+enum NativeRomStatus
+{
+	NATIVE_ROM_MISSING,
+	NATIVE_ROM_UNKNOWN,
+	NATIVE_ROM_IO_ERROR,
+	NATIVE_ROM_MISMATCH,
+	NATIVE_ROM_VERIFIED,
+};
+
+struct NativeRomFile
+{
+	enum NativeDiscImageId id;
+	enum NativeRomStatus status;
+	u32 crc32;
+	char path[NATIVE_DISC_IMAGE_PATH_MAX];
+};
+
+struct NativeRomCatalog
+{
+	struct NativeRomFile files[NATIVE_DISC_IMAGE_COUNT];
+};
+
+const char *NativeRom_Title(enum NativeDiscImageId id);
+const char *NativeRom_Filename(const struct NativeRomFile *file);
+enum NativeRomStatus NativeRom_Identify(const char *path, struct NativeRomFile *file);
+// Apply the same selection rule to a new import and a full directory scan.
+bool NativeRom_Consider(struct NativeRomCatalog *catalog, const struct NativeRomFile *file);
+// A missing ROMS directory is an empty catalog. A failed scan keeps the previous snapshot.
+bool NativeRom_Scan(struct NativeRomCatalog *catalog, const char *assetsDir);
+
+#endif

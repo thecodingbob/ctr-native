@@ -5,6 +5,8 @@
 
 #include <stddef.h>
 
+#define NATIVE_DISC_IMAGE_PATH_MAX 1024
+
 struct NativeDiscImageFile
 {
 	u32 lba;
@@ -21,8 +23,9 @@ enum NativeDiscImageId
 int NativeDiscImage_Init(const char *assetsDir);
 // NULL unmounts the slot. A failed replacement leaves its previous disc active.
 int NativeDiscImage_Mount(enum NativeDiscImageId id, const char *path);
-// Read the boot executable name without changing either mounted slot.
-int NativeDiscImage_ReadBoot(const char *path, char *boot, size_t capacity);
+struct SDL_IOStream;
+// Borrows the stream and changes its position without modifying either mounted slot.
+int NativeDiscImage_ReadBoot(struct SDL_IOStream *stream, char *boot, size_t capacity);
 u32 NativeDiscImage_Generation(void);
 int NativeDiscImage_FindFile(const char *path, struct NativeDiscImageFile *fileOut);
 int NativeDiscImage_ReadDataSectors(const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst);

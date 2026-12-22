@@ -1,72 +1,13 @@
-#include "shared/ctr_test_scratch.h"
+#include "shared/ctr_test_disc.h"
 #include <platform/native_disc_image.c>
 
-static void TestDisc_WriteLE32(u8 *dst, u32 value)
+static int TestDisc_ReadBoot(const char *path, char *boot, size_t capacity)
 {
-	dst[0] = (u8)value;
-	dst[1] = (u8)(value >> 8);
-	dst[2] = (u8)(value >> 16);
-	dst[3] = (u8)(value >> 24);
-}
-
-static void TestDisc_Sector(FILE *file, u32 lba, const u8 *data)
-{
-	u8 raw[2352] = {0};
-	memset(&raw[1], 0xff, 10);
-	raw[15] = 2;
-	memcpy(&raw[24], data, 2048);
-	if (fseek(file, (long)(lba * sizeof(raw)), SEEK_SET) != 0 || fwrite(raw, 1, sizeof(raw), file) != sizeof(raw))
-	{
-		CtrTest_Bail("could not write test image");
-	}
-}
-
-static void TestDisc_Create(const char *dir, const char *name, u32 fileLba, u8 marker, const char *boot)
-{
-	char path[1024];
-	u8 data[2048] = {0};
-	snprintf(path, sizeof(path), "%s%s", dir, name);
-	FILE *file = fopen(path, "wb");
-	if (file == NULL)
-	{
-		CtrTest_Bail("could not create test image");
-	}
-	data[0] = 1;
-	memcpy(&data[1], "CD001", 5);
-	data[6] = 1;
-	data[156] = 34;
-	TestDisc_WriteLE32(&data[158], 17);
-	TestDisc_WriteLE32(&data[166], 2048);
-	data[181] = 2;
-	data[188] = 1;
-	TestDisc_Sector(file, 16, data);
-	memset(data, 0, sizeof(data));
-	data[0] = 43;
-	TestDisc_WriteLE32(&data[2], fileLba);
-	TestDisc_WriteLE32(&data[10], 2048);
-	data[32] = 10;
-	memcpy(&data[33], "FILE.BIN;1", 10);
-	enum { SYSTEM_LBA = 20 };
-	if (boot)
-	{
-		u8 *record = data + data[0];
-		const char name[] = "SYSTEM.CNF;1";
-		record[0] = 33 + sizeof(name);
-		TestDisc_WriteLE32(record + 2, SYSTEM_LBA);
-		TestDisc_WriteLE32(record + 10, (u32)strlen(boot));
-		record[32] = sizeof(name) - 1;
-		memcpy(record + 33, name, sizeof(name) - 1);
-	}
-	TestDisc_Sector(file, 17, data);
-	if (boot)
-	{
-		memset(data, 0, sizeof(data));
-		memcpy(data, boot, strlen(boot));
-		TestDisc_Sector(file, SYSTEM_LBA, data);
-	}
-	memset(data, marker, sizeof(data));
-	TestDisc_Sector(file, fileLba, data);
-	fclose(file);
+	SDL_IOStream *stream = SDL_IOFromFile(path, "rb");
+	if (!stream) { CtrTest_Bail("could not open test image"); }
+	int ok = NativeDiscImage_ReadBoot(stream, boot, capacity);
+	SDL_CloseIO(stream);
+	return ok;
 }
 
 // A range longer than one host read block, with a different byte in every sector.
@@ -121,12 +62,12 @@ int main(void)
 	CTR_TEST_SECTION("independent disc sources");
 	snprintf(path, sizeof(path), "%sbase test.bin", dir);
 	char boot[32];
-	CTR_TEST_CHECK(NativeDiscImage_ReadBoot(path, boot, sizeof(boot)) && strcmp(boot, "SCUS_944.26") == 0, "read the boot executable without the ISO version");
-	CTR_TEST_CHECK(!NativeDiscImage_ReadBoot(path, boot, 4), "never truncate the executable name");
+	CTR_TEST_CHECK(TestDisc_ReadBoot(path, boot, sizeof(boot)) && strcmp(boot, "SCUS_944.26") == 0, "read the boot executable without the ISO version");
+	CTR_TEST_CHECK(!TestDisc_ReadBoot(path, boot, 4), "never truncate the executable name");
 	CTR_TEST_CHECK(NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, path), "base image initializes");
 	u32 generation = NativeDiscImage_Generation();
 	snprintf(path, sizeof(path), "%seu.BIN", dir);
-	CTR_TEST_CHECK(NativeDiscImage_ReadBoot(path, boot, sizeof(boot)) && strcmp(boot, "SCES_021.05") == 0, "probe a second disc with a different BOOT layout");
+	CTR_TEST_CHECK(TestDisc_ReadBoot(path, boot, sizeof(boot)) && strcmp(boot, "SCES_021.05") == 0, "probe a second disc with a different BOOT layout");
 	CTR_TEST_CHECK(!NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, dir), "a directory cannot replace a mounted disc");
 	CTR_TEST_CHECK(NativeDiscImage_Generation() == generation, "probing and failed replacement leave language caches intact");
 	CTR_TEST_CHECK(NativeDiscImage_Mount(NATIVE_DISC_IMAGE_EUROPE, path), "PAL mounts by path");
@@ -141,9 +82,9 @@ int main(void)
 	NativeDiscImage_Mount(NATIVE_DISC_IMAGE_EUROPE, NULL);
 	snprintf(path, sizeof(path), "%seu.BIN", dir);
 	TestDisc_Create(dir, "eu.BIN", 19, 'E', NULL);
-	CTR_TEST_CHECK(!NativeDiscImage_ReadBoot(path, boot, sizeof(boot)), "missing SYSTEM.CNF is rejected");
+	CTR_TEST_CHECK(!TestDisc_ReadBoot(path, boot, sizeof(boot)), "missing SYSTEM.CNF is rejected");
 	TestDisc_Create(dir, "eu.BIN", 19, 'E', "BOOT = cdrom:;1");
-	CTR_TEST_CHECK(!NativeDiscImage_ReadBoot(path, boot, sizeof(boot)), "empty executable is rejected");
+	CTR_TEST_CHECK(!TestDisc_ReadBoot(path, boot, sizeof(boot)), "empty executable is rejected");
 	remove(path);
 	snprintf(path, sizeof(path), "%sbase test.bin", dir);
 	CTR_TEST_CHECK(NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, path), "base image initializes without the optional European image");
