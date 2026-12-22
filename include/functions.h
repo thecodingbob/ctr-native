@@ -157,6 +157,8 @@ int GAMEPROG_AdventureBossLosses(int losses);
 int GAMEPROG_AdventureBotDifficulty(int difficulty);
 int GAMEPROG_AdventureLossIndex(int losses);
 void GAMEPROG_SaveCupProgress(void);
+// Once the write is over: takes the marks of GAMEPROG_SaveCupProgress back if it failed.
+void GAMEPROG_FinishCupProgress(bool saved);
 void GAMEPROG_SyncGameAndCard(struct GameProgress *memcardProg, struct GameProgress *currentProg);
 
 // ghost

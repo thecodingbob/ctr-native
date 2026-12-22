@@ -769,7 +769,8 @@ int NativeMemcard_FileExists(const char *save_name)
 
 	if (file == NULL)
 	{
-		return 0;
+		// A file that cannot be opened still holds a save. Only a missing one is a new card.
+		return errno != ENOENT;
 	}
 
 	fclose(file);
@@ -790,7 +791,7 @@ enum NativeMemcardResult NativeMemcard_ReadSaveData(const char *save_name, unsig
 	FILE *file = fopen(path, "rb");
 	if (file == NULL)
 	{
-		return NATIVE_MEMCARD_NOT_FOUND;
+		return errno == ENOENT ? NATIVE_MEMCARD_NOT_FOUND : NATIVE_MEMCARD_OPEN_FAILED;
 	}
 
 	if (fseek(file, data_offset, SEEK_SET) != 0)

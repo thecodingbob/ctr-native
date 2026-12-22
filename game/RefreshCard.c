@@ -299,6 +299,16 @@ void RefreshCard_StopMemcardAction(void)
 }
 
 
+static void RefreshCard_FinishWrite(bool saved)
+{
+	// Ghosts have their own files.
+	if (sdata->mcScreenText == MC_SCREEN_SAVING && sdata->mcStart != 6)
+	{
+		GAMEPROG_FinishCupProgress(saved);
+	}
+}
+
+
 enum CardWriteStatus RefreshCard_WriteStatus(void)
 {
 	// Until the write is queued, the screen still tells about an earlier one.
@@ -496,6 +506,7 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_FULL))
 	{
+		RefreshCard_FinishWrite(false);
 		RefreshCard_SetScreenAndPoll(MC_SCREEN_ERROR_FULL);
 		keepPolling = false;
 		goto done;
@@ -503,6 +514,7 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_TIMEOUT))
 	{
+		RefreshCard_FinishWrite(false);
 		// A failed write leaves the file as it was, and the buffer still holds its profiles.
 		// Clearing them would make the next save erase the other slots.
 		if (sdata->mcScreenText != MC_SCREEN_SAVING)
@@ -559,6 +571,7 @@ void RefreshCard_Unknown3(void)
 
 	if (sdata->mcScreenText == MC_SCREEN_SAVING)
 	{
+		RefreshCard_FinishWrite(true);
 		if (sdata->mcStart == 6)
 		{
 			if (sdata->memcard.ghostProfile_rowSelect >= 0)

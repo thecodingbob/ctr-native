@@ -1109,7 +1109,7 @@ enum AutosaveStart SelectProfile_AutosaveAdventure(void)
 {
 	const int slot = sdata->advProfileIndex;
 
-	// The slot is empty when the player deleted the adventure while playing it.
+	// There is no slot once the player deleted the adventure while playing it.
 	if (slot < 0 || slot >= MEMCARD_ADV_PROFILE_COUNT || !SelectProfile_CardReady() || sdata->unk_memcardRelated_8008d928 == 0 ||
 	    !SelectProfile_AdvProfileOccupied(slot))
 	{
@@ -1802,7 +1802,14 @@ static void SelectProfile_FinalizeAdventure(struct RectMenu *menu)
 	{
 		if (*SelectProfile_AllProfiles_ExitToPrevious() == 0)
 		{
-			sdata->advProfileIndex = menu->rowSelected;
+			if (sdata->memcardAction != SELECT_PROFILE_ACTION_DELETE)
+			{
+				sdata->advProfileIndex = menu->rowSelected;
+			}
+			else if (sdata->advProfileIndex == menu->rowSelected)
+			{
+				sdata->advProfileIndex = -1;
+			}
 		}
 
 		if ((*SelectProfile_AllProfiles_ExitToPrevious() == 0) && (sdata->memcardAction == SELECT_PROFILE_ACTION_LOAD))
