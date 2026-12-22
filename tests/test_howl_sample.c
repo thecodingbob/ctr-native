@@ -21,6 +21,8 @@ static struct GameTracker s_tracker;
 static bool s_freezeAudio;
 static bool s_previewUIAudio;
 static int s_previewSound;
+static u32 s_discGeneration;
+u32 NativeDiscImage_Generation(void) { return s_discGeneration; }
 static int s_localizedReads;
 static bool s_localizedAvailable;
 static int s_customReads;
@@ -444,6 +446,11 @@ int main(void)
 	s_writtenCount = 0;
 	OtherFX_Play(28, 1);
 	CTR_TEST_CHECK_EQ(s_localizedReads, 2, "a later level reloads invalidated samples");
+	s_writtenCount = 0;
+	s_expectedDestination = CTR_SPU_BYTES_AT((u32)sdata->audioAllocPtr);
+	s_discGeneration++;
+	OtherFX_Play(28, 1);
+	CTR_TEST_CHECK_EQ(s_localizedReads, 3, "a replacement disc supplies subsequent voices");
 	g_config.voiceLanguage = 1;
 	OtherFX_Play(28, 1);
 	CTR_TEST_CHECK_EQ((u32)sdata->channelAttrNew[0].spuStartAddr, CTR_SPU_BYTES_AT(0x101), "switching to English uses the original sample immediately");

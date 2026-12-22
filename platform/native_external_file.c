@@ -12,6 +12,7 @@
 #include <string.h>
 #if defined(_WIN32)
 #include <io.h>
+#include <wchar.h>
 #include <sys/stat.h>
 #else
 #include <unistd.h>
@@ -93,11 +94,21 @@ void NativeExternalFile_Close(struct NativeExternalFile *file)
 	}
 }
 
+#if defined(_WIN32)
+static wchar_t *NativeExternalFile_WidePath(const char *path)
+{
+	return (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path, strlen(path) + 1);
+}
+#endif
+
 FILE *NativeExternalFile_CreateExclusive(const char *path)
 {
 	// Windows' C runtime does not implement fopen's C11 "x" mode.
 #if defined(_WIN32)
-	int descriptor = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+	wchar_t *wide = NativeExternalFile_WidePath(path);
+	if (!wide) { return NULL; }
+	int descriptor = _wopen(wide, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+	SDL_free(wide);
 	FILE *file = descriptor < 0 ? NULL : _fdopen(descriptor, "wb");
 #else
 	int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
@@ -111,10 +122,104 @@ FILE *NativeExternalFile_CreateExclusive(const char *path)
 #else
 		close(descriptor);
 #endif
-		remove(path);
+		SDL_RemovePath(path);
 		errno = error;
 	}
 	return file;
+}
+
+char *NativeExternalFile_Stage(const char *path, NativeExternalFileWriter write, const void *context)
+{
+	enum { TEMPORARY_SUFFIX_BYTES = 64, TEMPORARY_ATTEMPTS = 16 };
+	if (path == NULL || path[0] == '\0' || write == NULL || strlen(path) > SIZE_MAX - TEMPORARY_SUFFIX_BYTES)
+	{
+		return NULL;
+	}
+	size_t capacity = strlen(path) + TEMPORARY_SUFFIX_BYTES;
+	char *temporary = malloc(capacity);
+	if (temporary == NULL)
+	{
+		return NULL;
+	}
+	FILE *file = NULL;
+	unsigned long long stamp = (unsigned long long)SDL_GetTicksNS();
+	for (int attempt = 0; attempt < TEMPORARY_ATTEMPTS; attempt++)
+	{
+		int length = snprintf(temporary, capacity, "%s.%llu.%d.tmp", path, stamp, attempt);
+		if (length < 0 || (size_t)length >= capacity)
+		{
+			break;
+		}
+		file = NativeExternalFile_CreateExclusive(temporary);
+		if (file != NULL || errno != EEXIST)
+		{
+			break;
+		}
+	}
+	if (file == NULL)
+	{
+		free(temporary);
+		return NULL;
+	}
+
+	bool ok = write(file, context);
+	if (ferror(file))
+	{
+		ok = false;
+	}
+	if (fflush(file) != 0)
+	{
+		ok = false;
+	}
+	if (fclose(file) != 0)
+	{
+		ok = false;
+	}
+	if (!ok)
+	{
+		NativeExternalFile_Discard(temporary);
+		return NULL;
+	}
+	return temporary;
+}
+
+void NativeExternalFile_Discard(char *temporary)
+{
+	if (!temporary) { return; }
+	SDL_RemovePath(temporary);
+	free(temporary);
+}
+
+bool NativeExternalFile_PublishNew(char *temporary, const char *path)
+{
+	if (!temporary) { return false; }
+#if defined(_WIN32)
+	// Unlike POSIX rename, the Windows CRT refuses an existing destination.
+	wchar_t *from = NativeExternalFile_WidePath(temporary);
+	wchar_t *to = NativeExternalFile_WidePath(path);
+	bool ok = from && to && _wrename(from, to) == 0;
+	SDL_free(from);
+	SDL_free(to);
+	if (ok) { free(temporary); }
+	else { NativeExternalFile_Discard(temporary); }
+#else
+	bool ok = link(temporary, path) == 0;
+	NativeExternalFile_Discard(temporary);
+#endif
+	return ok;
+}
+
+bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context)
+{
+	char *temporary = NativeExternalFile_Stage(path, write, context);
+	if (!temporary) { return false; }
+	if (!SDL_RenamePath(temporary, path))
+	{
+		NativeExternalFile_Discard(temporary);
+		return false;
+	}
+	free(temporary);
+	return true;
 }
 
 enum { NATIVE_EXTERNAL_FILE_PATH_BYTES = 1024 };

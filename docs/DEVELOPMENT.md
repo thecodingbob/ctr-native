@@ -162,14 +162,43 @@ crash_team_racing_expanded/
   build/
     crash_team_racing_expanded.exe
   assets/
-    ctr-u.bin
+    ROMS/
+      US.bin
+      Europe.bin    # optional
 ```
+
+The asset search checks the executable directory, its parent and its grandparent.
+Create `assets/ROMS/` at the intended location before the first run. A fresh
+installation with no assets directory uses the executable directory.
+
+### ROM discovery and lifetime
+
+`platform/native_rom_catalog.c` matches the boot executable in `SYSTEM.CNF` and
+checks the CRC32 of the entire raw BIN. The catalog defines the accepted values.
+
+| Disc | Boot ID | CRC32 |
+| --- | --- | --- |
+| NTSC-U | `SCUS_944.26` | `9A742438` |
+| PAL-EU | `SCES_021.05` | `2A98762F`, `F21229A3` |
+
+`platform/native_rom_cache.c` reuses identification results for unchanged files
+in `assets/ROMS/.expanded-rom-cache`. A scan drops removed files and inspects
+new or changed BINs individually. If you edit a BIN while preserving its size
+and modification time, remove the cache before launching to force a fresh scan.
+
+The startup prompt and [ROM manager](features/OPTIONS.md#roms) share the import
+worker in `platform/native_rom_import.c`. The main thread publishes the selected
+files and mounts the preferred PAL-EU image. Disc generation changes invalidate
+cached language availability and localized voice lookups. The mounted NTSC-U
+path stays fixed until restart, including for Xdelta track imports. Packaging
+uses the explicit file list in `cmake/PackageResources.cmake` and excludes local
+disc images and cache files.
 
 ### Extracted Asset Override
 
 You do not need extracted assets for normal play.
 
-Extracted files are still supported for development, modding, and debugging. If present, they override files from `ctr-u.bin`.
+Extracted files are still supported for development, modding, and debugging. If present, they override files from the mounted NTSC-U disc.
 
 Extracted-asset override structure:
 
@@ -199,7 +228,7 @@ The full extracted asset list is:
 
 `BIGFILE.BIG` and `SOUNDS/KART.HWL` are required. Missing XA/XNF files or
 `TEST.STR` produce a startup warning: the game can continue without the affected
-streamed audio or Scrapbook video. Files available in `ctr-u.bin` still provide
+streamed audio or Scrapbook video. Files available on the mounted NTSC-U disc still provide
 the fallback for missing extracted files. A present but invalid XA manifest
 remains a startup error.
 

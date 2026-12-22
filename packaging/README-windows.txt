@@ -2,16 +2,16 @@ Crash Team Racing Expanded Windows x86 {{VERSION}} build
 
 Game assets are not included.
 
-Normal setup:
-- Put your own
-   NTSC-U retail CTR disc image in the assets folder next to crash_team_racing_expanded.exe:
+First launch:
+Run crash_team_racing_expanded.exe from the extracted folder.
+Press Enter at the console prompt and select your NTSC-U retail CTR BIN.
+The game copies it to assets/ROMS/ with any same-name CUE next to it.
+You can also put the BIN in assets/ROMS/ before launch. Any filename works.
+Files directly under assets/ are ignored and are not migrated automatically.
 
-  assets/
-    ctr-u.bin
-
-- Run:
-
-  crash_team_racing_expanded.exe
+If the disc ID matches but the checksum differs, press Enter to try loading
+the image anyway. Any other input exits. Use Options > ROMs > Add to import
+an optional PAL-EU BIN for additional voices and retail text.
 
 The disc image must be the common single-track raw PSX BIN layout:
 MODE2/2352 sectors, with the data track starting at byte 0.
@@ -21,7 +21,7 @@ audio and video playback.
 Extracted asset override:
 
 Extracted files are optional and mostly useful for development, modding, and
-debugging. If present, they override files from ctr-u.bin.
+debugging. If present, they override files from the mounted NTSC-U disc.
 
 Windows requirements:
 - Windows x86 or x86_64

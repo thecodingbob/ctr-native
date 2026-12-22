@@ -28,18 +28,13 @@ track is missing, the game falls back to English.
 
 ### Optional European disc
 
-To use the European disc's supported voices or original-game text, place your
-own European disc image at `assets/ctr-e.bin`. The usual NTSC-U base image at
-`assets/ctr-u.bin` is still required. 
+Open **Options → ROMs → Add** and select your PAL-EU BIN. The NTSC-U base disc
+is still required. Reopen **Options → System → Language** to see the available
+text and audio choices. Adding a disc leaves both current selections unchanged.
 
-```text
-crash_team_racing_expanded/
-  crash_team_racing_expanded.exe
-  resources/text/       included text catalogs
-  assets/
-    ctr-u.bin           required base disc
-    ctr-e.bin           optional European disc
-```
+Expanded checks text and voices separately. A disc with a checksum warning
+can still supply whichever resources are readable. See [ROMs](OPTIONS.md#roms)
+for import and verification details.
 
 **Retail Priority** selects the preferred source for original-game text:
 **EXPANDED** uses the included translation first; **ISO EU** prefers the
@@ -123,9 +118,9 @@ which are cached while the game runs.
 
 ## Troubleshooting
 
-- **Language missing:** restart after installing it; check the folder ID, valid
-  `language.toml`, and that at least one catalog can be opened. For voices,
-  check the European disc path and format.
+- **Language missing:** for a custom translation, restart after installing it and
+  check the folder ID, `language.toml` and catalogs. For retail text or voices,
+  check **Options → ROMs** for a PAL-EU filename and verify the disc format.
 - **Some text remains English:** the catalog may be partial, invalid, or contain
   unsupported characters or mismatched formatting. Check the game's console
   output for `[Language]` messages. Confirm the correct text language and retail

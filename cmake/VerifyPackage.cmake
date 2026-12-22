@@ -79,6 +79,17 @@ if(PLATFORM STREQUAL "linux")
             message(FATAL_ERROR "Missing execute permission on ${program} in ${filename}")
         endif()
     endforeach()
+    if(RUN_BINARY)
+        set(data_home "${temp}/launcher-test")
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -E env "XDG_DATA_HOME=${data_home}" "${root}/install-launcher.sh"
+            COMMAND_ERROR_IS_FATAL ANY
+        )
+        file(STRINGS "${data_home}/applications/ctr-expanded.desktop" terminal REGEX "^Terminal=")
+        if(NOT terminal STREQUAL "Terminal=true")
+            message(FATAL_ERROR "The installed launcher must open a terminal for ROM prompts")
+        endif()
+    endif()
 endif()
 if(RUN_BINARY)
     execute_process(COMMAND "${root}/assets/tools/${decoder}" -V COMMAND_ERROR_IS_FATAL ANY)

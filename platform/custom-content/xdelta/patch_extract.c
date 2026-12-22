@@ -1,5 +1,6 @@
 #ifndef CTR_NATIVE_PATCH_EXTRACT_C
 #define CTR_NATIVE_PATCH_EXTRACT_C
+#include <platform/native_disc_image.h>
 /* Produces a patch's temporary images and both BIGFILE extractions under work:
  * source.bin, patched.bin, original.big, patched.big and selected retail files in
  * original/ and patched/. Knows nothing about tracks or characters.
@@ -37,7 +38,7 @@ static int PatchExtract_Process(SDL_AtomicInt *cancel, const char *const *args)
 
 static int PatchExtract_Copy(SDL_AtomicInt *cancel, const char *source, const char *target)
 {
-	FILE *in = fopen(source, "rb");
+	SDL_IOStream *in = SDL_IOFromFile(source, "rb");
 	if (in == NULL)
 	{
 		return 0;
@@ -47,14 +48,15 @@ static int PatchExtract_Copy(SDL_AtomicInt *cancel, const char *source, const ch
 	int ok = out != NULL;
 	while (ok)
 	{
-		size_t bytes = fread(buffer, 1, sizeof(buffer), in);
-		if (SDL_GetAtomicInt(cancel) || ferror(in) || fwrite(buffer, 1, bytes, out) != bytes)
+		size_t bytes = SDL_ReadIO(in, buffer, sizeof(buffer));
+		if (SDL_GetAtomicInt(cancel) || SDL_GetIOStatus(in) == SDL_IO_STATUS_ERROR || fwrite(buffer, 1, bytes, out) != bytes)
 		{
 			ok = 0;
 			break;
 		}
-		if (bytes != sizeof(buffer))
+		if (!bytes)
 		{
+			ok = SDL_GetIOStatus(in) == SDL_IO_STATUS_EOF;
 			break;
 		}
 	}
@@ -62,8 +64,7 @@ static int PatchExtract_Copy(SDL_AtomicInt *cancel, const char *source, const ch
 	{
 		ok = 0;
 	}
-	fclose(in);
-	return ok;
+	return SDL_CloseIO(in) && ok;
 }
 
 /* Return -1 for unreadable files rather than misidentifying them as changes. */
@@ -172,9 +173,10 @@ static const char s_patchXdelta[] = "tools/xdelta3";
 static enum ExpandedLngString PatchExtract_Images(const char *assets, const char *patch, const char *work,
     SDL_AtomicInt *cancel, struct ContentImportProgress *progress)
 {
-	char base[PATCH_PATH_BYTES], copy[PATCH_PATH_BYTES], patched[PATCH_PATH_BYTES];
+	const char *base = NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE);
+	char copy[PATCH_PATH_BYTES], patched[PATCH_PATH_BYTES];
 	char originalBig[PATCH_PATH_BYTES], patchedBig[PATCH_PATH_BYTES], tool[PATCH_PATH_BYTES];
-	if (!ContentImport_Path(tool, assets, s_patchXdelta) || !ContentImport_Path(base, assets, "ctr-u.bin") || !ContentImport_Path(copy, work, "source.bin") ||
+	if (!ContentImport_Path(tool, assets, s_patchXdelta) || !ContentImport_Path(copy, work, "source.bin") ||
 	    !ContentImport_Path(patched, work, "patched.bin") || !ContentImport_Path(originalBig, work, "original.big") ||
 	    !ContentImport_Path(patchedBig, work, "patched.big"))
 	{
@@ -183,7 +185,7 @@ static enum ExpandedLngString PatchExtract_Images(const char *assets, const char
 	SDL_PathInfo info;
 	if (!SDL_GetPathInfo(tool, &info) || info.type != SDL_PATHTYPE_FILE) { return LNG_EXPANDED_PATCH_MISSING_XDELTA; }
 	ContentImportProgress_Stage(progress, NATIVE_CONTENT_IMPORT_COPY);
-	if (!PatchExtract_Copy(cancel, base, copy)) { return ContentImport_Error(cancel, LNG_EXPANDED_PATCH_COPY_ROM_FAILED); }
+	if (!base || !PatchExtract_Copy(cancel, base, copy)) { return ContentImport_Error(cancel, LNG_EXPANDED_PATCH_COPY_ROM_FAILED); }
 	ContentImportProgress_Stage(progress, NATIVE_CONTENT_IMPORT_APPLY);
 	const char *decode[] = {tool, "-d", "-s", copy, patch, patched, NULL};
 	if (!PatchExtract_Process(cancel, decode)) { return ContentImport_Error(cancel, LNG_EXPANDED_PATCH_APPLY_FAILED); }

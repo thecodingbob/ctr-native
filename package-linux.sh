@@ -39,19 +39,21 @@ Crash Team Racing Expanded Linux x86 ${VERSION} build
 
 Game assets are not included.
 
-Simple setup:
-- Put your own NTSC-U retail CTR disc image at:
+First launch:
+Run ./crash_team_racing_expanded in a terminal in the extracted folder.
+Press Enter at the console prompt and select your NTSC-U retail CTR BIN.
+The game copies it to assets/ROMS/ with any same-name CUE next to it.
+You can also put the BIN in assets/ROMS/ before launch. Any filename works.
+Files directly under assets/ are ignored and are not migrated automatically.
 
-assets/
-  ctr-u.bin
-
-- Run:
-
-./crash_team_racing_expanded
+If the disc ID matches but the checksum differs, press Enter to try loading
+the image anyway. Any other input exits. Use Options > ROMs > Add to import
+an optional PAL-EU BIN for additional voices and retail text.
 
 Optional application menu shortcut:
 Run ./install-launcher.sh from the extracted folder without sudo.
-Run it again if you move the folder or extract a new release elsewhere.
+The shortcut opens a terminal for ROM prompts. Keep it open while playing.
+Run the installer again after updating the game or moving the folder.
 To uninstall the shortcut, remove the .desktop file printed by the script.
 
 The disc image must be the common single-track raw PSX BIN layout:
@@ -62,7 +64,7 @@ audio and video playback.
 Extracted asset override:
 
 Extracted files are optional and mostly useful for development, modding, and
-debugging. If present, they override files from ctr-u.bin.
+debugging. If present, they override files from the mounted NTSC-U disc.
 
 assets/
   BIGFILE.BIG

@@ -2,6 +2,8 @@
 #include <sys/stat.h>
 #endif
 #include <shared/ctr_test_scratch.h>
+#include <platform/native_disc_image.c>
+#include <platform/native_rom_catalog.c>
 #include <platform/custom-tracks/native_track_registry.c>
 #include <platform/custom-tracks/native_track_library.c>
 #include <platform/custom-tracks/native_track_validate.c>
@@ -1297,15 +1299,27 @@ static void PatchTest_CopyDecoder(const char *root, const char *assets)
 #endif
 }
 
+static void PatchTest_MountBase(const char *root, const char *assets, char *source)
+{
+	struct NativeRomCatalog catalog;
+	char copy[PATCH_PATH_BYTES];
+	if (!NativeRom_Scan(&catalog, assets) || catalog.files[NATIVE_DISC_IMAGE_BASE].status == NATIVE_ROM_MISSING ||
+	    !ContentImport_Path(copy, root, "renamed base.bin") ||
+	    !SDL_CopyFile(catalog.files[NATIVE_DISC_IMAGE_BASE].path, copy) ||
+	    !NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, copy))
+	{
+		CtrTest_Bail("cannot mount the scratch copy of the base ROM");
+	}
+	if (source) { SDL_strlcpy(source, catalog.files[NATIVE_DISC_IMAGE_BASE].path, PATCH_PATH_BYTES); }
+	PatchTest_CopyDecoder(root, assets);
+}
+
 static void PatchTest_ImportAudioLive(const char *root, const char *assets, const char *patch, const char *expected, const char *expectedAuthor,
                                       const char *slot)
 {
 	CTR_TEST_SECTION("complete xdelta import with music");
-	char from[PATCH_PATH_BYTES], to[PATCH_PATH_BYTES];
-	ContentImport_Path(from, assets, "ctr-u.bin");
-	ContentImport_Path(to, root, "ctr-u.bin");
-	if (!SDL_CopyFile(from, to)) { CtrTest_Bail("cannot copy test ROM"); }
-	PatchTest_CopyDecoder(root, assets);
+	char to[PATCH_PATH_BYTES];
+	PatchTest_MountBase(root, assets, NULL);
 	CTR_TEST_CHECK(NativeContentImport_Start(root, patch, TestRetailSource), "the local patch starts");
 	int result;
 	do { result = NativeContentImport_Poll(); if (result == 0) { SDL_Delay(20); } } while (result == 0);
@@ -1366,13 +1380,10 @@ static void PatchTest_RetailLive(const char *root, const char *assets)
 {
 	CTR_TEST_SECTION("retail ROM xdelta integration");
 	char from[PATCH_PATH_BYTES], to[PATCH_PATH_BYTES];
-	ContentImport_Path(from, assets, "ctr-u.bin");
-	ContentImport_Path(to, root, "ctr-u.bin");
-	if (!SDL_CopyFile(from, to)) { CtrTest_Bail("cannot copy the test base ROM"); }
-	PatchTest_CopyDecoder(root, assets);
-	char original[PATCH_PATH_BYTES], target[PATCH_PATH_BYTES], patch[PATCH_PATH_BYTES];
+	PatchTest_MountBase(root, assets, from);
+	const char *original = NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE);
+	char target[PATCH_PATH_BYTES], patch[PATCH_PATH_BYTES];
 	char bigfile[PATCH_PATH_BYTES], xdelta[PATCH_PATH_BYTES];
-	ContentImport_Path(original, root, "ctr-u.bin");
 	ContentImport_Path(target, root, "retail-swap.bin");
 	ContentImport_Path(patch, root, "RetailSwap.xdelta");
 	ContentImport_Path(bigfile, root, "retail.big");
@@ -1409,9 +1420,7 @@ static void PatchTest_RetailLive(const char *root, const char *assets)
 		}
 	}
 	NativeTrackRegistry_Destroy(registry);
-	ContentImport_Path(from, assets, "ctr-u.bin");
-	ContentImport_Path(to, root, "ctr-u.bin");
-	CTR_TEST_CHECK(PatchExtract_Different(from, to) == 0, "the base ROM is unchanged after the complete import");
+	CTR_TEST_CHECK(PatchExtract_Different(from, original) == 0, "the base ROM is unchanged after the complete import");
 	int cleaned = 1;
 	SDL_EnumerateDirectory(root, PatchTest_NoTemporary, &cleaned);
 	CTR_TEST_CHECK(cleaned, "the complete real import removes all temporary images and extraction output");
@@ -1570,11 +1579,8 @@ int main(int argc, char **argv)
 	if (((argc == 4 || argc == 6) && strcmp(argv[1], "--import-patch-live") == 0) ||
 	    (argc == 5 && strcmp(argv[1], "--character-patch-live") == 0))
 	{
-		char source[PATCH_PATH_BYTES], target[PATCH_PATH_BYTES], work[PATCH_PATH_BYTES];
-		ContentImport_Path(source, argv[2], "ctr-u.bin");
-		ContentImport_Path(target, root, "ctr-u.bin");
-		if (!SDL_CopyFile(source, target)) { CtrTest_Bail("cannot copy the test ROM"); }
-		PatchTest_CopyDecoder(root, argv[2]);
+		char target[PATCH_PATH_BYTES], work[PATCH_PATH_BYTES];
+		PatchTest_MountBase(root, argv[2], NULL);
 		ContentImport_Path(work, root, "work");
 		SDL_CreateDirectory(work);
 		struct ContentImportJob job = {.retail = PatchTest_LiveRetailSource};
@@ -1701,6 +1707,7 @@ int main(int argc, char **argv)
 		PatchTest_UnlimitedTitles();
 		PatchTest_Music(root);
 	}
+	NativeDiscImage_Mount(NATIVE_DISC_IMAGE_BASE, NULL);
 	NativeExternalFile_RemoveTree(root);
 	CtrTestScratch_Remove("test-track-patch", NULL);
 	return CtrTest_Summary();

@@ -11,6 +11,8 @@ enum NativeFolderDialogResult
 
 int NativeFolderDialog_Open(void);
 /* Shares the result/path accessors; only one native dialog is open. */
+int NativeFileDialog_OpenRom(void);
+enum NativeFolderDialogResult NativeFileDialog_SelectStartupRom(void);
 int NativeFileDialog_OpenPatch(void);
 int NativeFileDialog_OpenImage(void);
 int NativeFileDialog_OpenAdventureRules(void);

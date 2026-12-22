@@ -4,6 +4,6 @@ Name=Crash Team Racing Expanded
 Comment=Play Crash Team Racing Expanded
 Exec=crash_team_racing_expanded
 Icon=ctr-expanded
-Terminal=false
+Terminal=true
 Categories=Game;SportsGame;
 Keywords=CTR;Kart;Racing;

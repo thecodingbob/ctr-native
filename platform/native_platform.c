@@ -20,6 +20,7 @@
 
 #include <SDL3/SDL.h>
 #include <platform/native_folder_dialog.h>
+#include <platform/native_rom_import.h>
 #include <platform/custom-content/native_content_import.h>
 #include <platform/custom-tracks/native_track_preview.h>
 #include <SDL3/SDL_main.h>
@@ -70,10 +71,7 @@ static void SDLCALL NativeFolderDialog_Callback(void *userdata, const char *cons
 
 static int NativeFileDialog_Begin(void)
 {
-	if (g_window == NULL)
-	{
-		return 0;
-	}
+	if (!g_window && !SDL_WasInit(SDL_INIT_VIDEO)) { return 0; }
 	s_folderDialogPath[0] = '\0';
 	SDL_SetAtomicInt(&s_folderDialogResult, NATIVE_FOLDER_DIALOG_PENDING);
 	return 1;
@@ -103,6 +101,28 @@ static int NativeFileDialog_Open(const SDL_DialogFileFilter *filter)
 	}
 	SDL_ShowOpenFileDialog(NativeFolderDialog_Callback, NULL, g_window, filter, 1, NULL, false);
 	return 1;
+}
+
+int NativeFileDialog_OpenRom(void)
+{
+	static const SDL_DialogFileFilter filter = {"Disc image", "bin;BIN"};
+	return NativeFileDialog_Open(&filter);
+}
+
+enum NativeFolderDialogResult NativeFileDialog_SelectStartupRom(void)
+{
+	if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) { return NATIVE_FOLDER_DIALOG_ERROR; }
+	enum NativeFolderDialogResult result = NATIVE_FOLDER_DIALOG_ERROR;
+	if (NativeFileDialog_OpenRom())
+	{
+		while ((result = NativeFolderDialog_Result()) == NATIVE_FOLDER_DIALOG_PENDING)
+		{
+			SDL_PumpEvents();
+			SDL_Delay(10);
+		}
+	}
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	return result;
 }
 
 int NativeFileDialog_OpenPatch(void)
@@ -348,6 +368,7 @@ void Platform_Shutdown(void)
 	NativePerf_Shutdown();
 	NativeTickTrace_Close();
 	NativeContentImport_Shutdown();
+	NativeRomImport_Shutdown();
 	NativeReplayScheduler_Shutdown();
 #endif
 	Platform_InputShutdown();

@@ -9,7 +9,38 @@ static char s_path[1024];
 static unsigned s_libraryGeneration;
 unsigned NativeCharacterLibrary_Generation(void) { return s_libraryGeneration; }
 
-u32 NativeDiscImage_Generation(void) { return 1; }
+static u32 s_discGeneration = 1;
+static bool s_palMounted;
+struct NativeDiscImage { enum NativeDiscImageId id; };
+static struct NativeDiscImage s_base = {NATIVE_DISC_IMAGE_BASE};
+static struct NativeDiscImage s_pal = {NATIVE_DISC_IMAGE_EUROPE};
+static struct NativeDiscImage s_reader = {NATIVE_DISC_IMAGE_EUROPE};
+static int s_readerOpens, s_readerCloses;
+static SDL_Semaphore *s_releaseReader;
+
+struct NativeDiscImage *NativeDiscImage_Get(enum NativeDiscImageId id)
+{
+	return id == NATIVE_DISC_IMAGE_BASE ? &s_base : &s_pal;
+}
+
+const char *NativeDiscImage_Path(enum NativeDiscImageId id)
+{
+	return id == NATIVE_DISC_IMAGE_EUROPE && s_palMounted ? "optional.bin" : NULL;
+}
+
+struct NativeDiscImage *NativeDiscImage_OpenReader(const char *path)
+{
+	if (s_releaseReader && !SDL_WaitSemaphoreTimeout(s_releaseReader, 5000)) { return NULL; }
+	s_readerOpens++;
+	return strcmp(path, "optional.bin") == 0 ? &s_reader : NULL;
+}
+
+void NativeDiscImage_CloseReader(struct NativeDiscImage *reader)
+{
+	if (reader == &s_reader) { s_readerCloses++; }
+}
+
+u32 NativeDiscImage_Generation(void) { return s_discGeneration; }
 
 int NativeDiscImage_ReadDataSectorsOn(enum NativeDiscImageId id, const struct NativeDiscImageFile *file, u32 start, u32 count, void *dst)
 {
@@ -55,7 +86,13 @@ int NativeAssets_ReadBytes(const char *path, int mode, struct NativeAssetsByteBu
 int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path, int raw, u8 **bytes, int *size)
 {
 	(void)raw;
-	return id == NATIVE_DISC_IMAGE_EUROPE && strcmp(path, "XA/ITL.XNF") == 0 && ReadTable(bytes, size);
+	return s_palMounted && id == NATIVE_DISC_IMAGE_EUROPE && strcmp(path, "XA/ITL.XNF") == 0 && ReadTable(bytes, size);
+}
+
+int NativeDiscImage_ReadFileBytesFrom(struct NativeDiscImage *reader, const char *path, int raw, u8 **bytes, int *size)
+{
+	(void)raw;
+	return reader == &s_reader && !strcmp(path, "XA/ITL.XNF") && ReadTable(bytes, size);
 }
 
 int NativeAssets_ResolvePath(const char *path, char *out, size_t size)
@@ -73,7 +110,12 @@ int NativeDiscImage_FindFileOn(enum NativeDiscImageId id, const char *path, stru
 	return 1;
 }
 
-int NativeDiscImage_ReadRawSectorsOn(enum NativeDiscImageId id, const struct NativeDiscImageFile *file, u32 start, u32 count, void *dst)
+int NativeDiscImage_FindFileFrom(struct NativeDiscImage *reader, const char *path, struct NativeDiscImageFile *out)
+{
+	return NativeDiscImage_FindFileOn(reader->id, path, out);
+}
+
+int NativeDiscImage_ReadRawSectorsFrom(struct NativeDiscImage *reader, const struct NativeDiscImageFile *file, u32 start, u32 count, void *dst)
 {
 	(void)file;
 	s_rawReads++;
@@ -85,7 +127,7 @@ int NativeDiscImage_ReadRawSectorsOn(enum NativeDiscImageId id, const struct Nat
 		sector[0] = 1;
 		sector[1] = (u8)((start + i) % 2);
 		sector[2] = 4;
-		sector[3] = id == NATIVE_DISC_IMAGE_EUROPE ? 4 : 0;
+		sector[3] = reader == &s_pal ? 4 : 0;
 	}
 	return 1;
 }
@@ -95,10 +137,69 @@ static const char *Override(int category, int track)
 	return category == NATIVE_XA_GAME && track == 0 ? s_path : NULL;
 }
 
+static void TestVoiceRefresh(void)
+{
+	CTR_TEST_SECTION("live retail voice cache refresh");
+	u8 *playing = s_audio.xaStream.sectors;
+	s_releaseReader = SDL_CreateSemaphore(0);
+	if (!s_releaseReader) { CtrTest_Bail("cannot gate XA worker"); }
+	NativeAudio_StepVBlank();
+	NativeAudio_StepVBlank();
+	CTR_TEST_CHECK(NativeAudio_GetXATrackLength(NATIVE_XA_GAME, 0) == 3,
+	               "duration remains available on demand while the reader is waiting");
+	int raw = s_rawReads;
+	SDL_SignalSemaphore(s_releaseReader);
+	Uint64 start = SDL_GetTicks();
+	while (s_voicePreload && SDL_GetTicks() - start < 5000)
+	{
+		SDL_Delay(1);
+		NativeAudio_StepVBlank();
+	}
+	if (s_voicePreload) { CtrTest_Bail("XA worker did not publish on VBlank"); }
+	SDL_DestroySemaphore(s_releaseReader);
+	s_releaseReader = NULL;
+	CTR_TEST_CHECK(s_readerOpens == 1 && s_readerCloses == 1 && s_rawReads == raw + 2,
+	               "replacement rebuilds only the two localized sources with a private reader");
+	CTR_TEST_CHECK(s_audio.xaStream.sectors == playing && s_audio.xa.sampleRate == XA_SAMPLE_RATE_18900,
+	               "refresh keeps the playing stream and its original rate");
+	int before = s_reads;
+	NativeAudio_UpdateVoiceCache();
+	CTR_TEST_CHECK(NativeAudio_PlayLocalizedXATrack(NATIVE_XA_GAME, 0, 100, 100) &&
+	               s_audio.xa.sampleRate == XA_SAMPLE_RATE_37800, "next voice comes from the new bank");
+	CTR_TEST_CHECK(NativeAudio_GetXATrackLength(NATIVE_XA_GAME, 0) == 3 &&
+	               NativeAudio_PlayLocalizedXATrack(NATIVE_XA_GAME, 0, 100, 100) &&
+	               NativeAudio_GetXATrackLength(NATIVE_XA_EXTRA, XA_WRONG_WAY_GOOD) == 1 && s_reads == before,
+	               "repeated playback, lengths and warnings need no more I/O");
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 16, 100, 100) && s_reads == before,
+	               "English fallback remains cached");
+
+	s_discGeneration++;
+	NativeAudio_UpdateVoiceCache();
+	s_discGeneration++;
+	s_palMounted = false;
+	NativeAudio_FinishVoicePreload();
+	NativeAudio_UpdateVoiceCache();
+	CTR_TEST_CHECK(!NativeAudio_PlayLocalizedXATrack(NATIVE_XA_GAME, 0, 100, 100) && s_readerOpens == 2 &&
+	               s_readerCloses == 2, "removal discards an unfinished replacement without opening another reader");
+
+	s_palMounted = true;
+	s_discGeneration++;
+	NativeAudio_UpdateVoiceCache();
+	NativeAudio_FinishVoicePreload();
+	before = s_reads;
+	CTR_TEST_CHECK(NativeAudio_PlayLocalizedXATrack(NATIVE_XA_GAME, 0, 100, 100) && s_reads == before,
+	               "mount after an empty slot restores cached playback");
+}
+
 int main(void)
 {
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	g_config.voiceLanguage = NATIVE_LANGUAGE_ENGLISH;
+	CTR_TEST_CHECK(!NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "missing PAL is cached before import");
+	s_palMounted = true;
+	CTR_TEST_CHECK(!NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "availability stays cached until the mount is published");
+	s_discGeneration++;
+	CTR_TEST_CHECK(NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "mounting PAL unlocks the previously missing voice");
 	NativeAudio_BeginVoicePreload();
 	NativeAudio_FinishVoicePreload();
 	CTR_TEST_CHECK_EQ(s_rawReads, 4, "each source file is read once across its channels");
@@ -119,6 +220,11 @@ int main(void)
 	               s_audio.xa.sampleRate == XA_SAMPLE_RATE_37800, "an unmapped clip uses its English channel");
 	CTR_TEST_CHECK_EQ(NativeAudio_GetXATrackLength(NATIVE_XA_EXTRA, XA_WRONG_WAY_GOOD), 1, "wrong-way warnings are resident");
 	CTR_TEST_CHECK_EQ(s_reads, before, "playback, duration and language changes avoid all asset reads");
+	s_discGeneration++;
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 0, 100, 100) && s_reads > before, "new disc bypasses stale PAL audio");
+	NativeAudio_SetPausedVoices(0, true);
+	TestVoiceRefresh();
+	NativeAudio_SetPausedVoices(0, false);
 
 	CTR_TEST_SECTION("custom driver lifetime");
 	char directory[900];

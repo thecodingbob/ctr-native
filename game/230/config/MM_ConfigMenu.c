@@ -48,6 +48,7 @@ void MM_Controls_ResetNavigation(void);
 u32 MM_Controls_MenuTapped(void);
 
 #include "../menu-helpers/MM_FullScreenMenu.c"
+#include "MM_RomMenu.c"
 
 static const ConfigEntry s_configNavigation[] = {
 #define CONFIG_SECTION(id, name, parent, label, kind) \
@@ -377,6 +378,13 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 	struct GameTracker *gGT = sdata->gGT;
 	uint32_t *ot = gGT->backBuffer->otMem.uiOT;
 	struct GamepadBuffer *pad = &sdata->gGamepads->gamepad[0];
+	const bool inRomMenu = s_romMenu.page != ROM_CLOSED;
+	if (inRomMenu)
+	{
+		RomMenu_Update(pad, gGT, ot);
+		RECTMENU_ClearInputAndTaps();
+		if (s_romMenu.page != ROM_CLOSED) { return; }
+	}
 	if (MM_CustomContent_Update(menu))
 	{
 		RECTMENU_ClearInputAndTaps();
@@ -396,7 +404,7 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 	// The device picker consumes back itself, so it must close before this file acts,
 	// otherwise one press would close the picker and leave the section in the same
 	// frame.
-	if (!MM_Controls_IsPickerOpen() && !s_languageMenuOpen && FullScreenMenu_Back(backTapped))
+	if (!inRomMenu && !MM_Controls_IsPickerOpen() && !s_languageMenuOpen && FullScreenMenu_Back(backTapped))
 	{
 
 		// A rebind in progress would keep eating input on the next screen.
@@ -530,11 +538,20 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 		const ConfigEntry *entries[CONFIG_MAX_SECTIONS];
 		const char *sections[CONFIG_MAX_SECTIONS];
 		int count = Config_NavigationEntries(entries);
-		FullScreenMenu_NavScroll(pad, &s_configScroll, &menu->rowSelected, count);
+		if (!inRomMenu) { FullScreenMenu_NavScroll(pad, &s_configScroll, &menu->rowSelected, count); }
 
-		if (FullScreenMenu_Confirm((u32)pad->buttonsTapped))
+		if (!inRomMenu && FullScreenMenu_Confirm((u32)pad->buttonsTapped))
 		{
 			const ConfigEntry *selected = entries[menu->rowSelected];
+			if (strcmp(selected->key, CONFIG_SECTION_ROMS) == 0)
+			{
+				memset(&s_romMenu, 0, sizeof(s_romMenu));
+				s_romMenu.page = ROM_LIST;
+				RomMenu_Refresh();
+				RomMenu_Draw(gGT, ot);
+				RECTMENU_ClearInputAndTaps();
+				return;
+			}
 			if (strcmp(selected->key, CONFIG_SECTION_PROFILE) == 0)
 			{
 				MM_ProfileMenu_Open(menu, BuildSectionMap);

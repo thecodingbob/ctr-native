@@ -58,9 +58,11 @@ You need your own **NTSC-U retail copy of Crash Team Racing**. Game assets are n
 
 1. [Download the latest release](https://github.com/thecodingbob/ctr-expanded/releases/latest)
    for Windows or Linux and extract the entire archive.
-2. Create an `assets` folder next to the executable. Copy your disc image into it as `ctr-u.bin`.
-3. On Windows, run `crash_team_racing_expanded.exe`. On Linux, run `./crash_team_racing_expanded`
-   from the extracted directory.
+2. On Windows, run `crash_team_racing_expanded.exe`. On Linux, open a terminal in the
+   extracted directory and run `./crash_team_racing_expanded`.
+3. When prompted, press **Enter** and select your NTSC-U `.bin`. Expanded copies it
+   into `assets/ROMS/` along with a matching `.cue` if present. If the disc ID matches
+   but the checksum differs, press **Enter** only if you want to try that image anyway.
 4. Choose **Vanilla** for a PS1-style experience or **Expanded** for native resolution
    and extra modes. Switch later under **Options → Active Profile** in the main menu.
 
@@ -68,15 +70,23 @@ You need your own **NTSC-U retail copy of Crash Team Racing**. Game assets are n
 crash_team_racing_expanded/
   crash_team_racing_expanded.exe    # Windows, omit .exe on Linux
   assets/
-    ctr-u.bin
+    ROMS/
+      My US Disc.bin
+      My US Disc.cue 
 ```
+
+You can also put your BIN files directly in `assets/ROMS/` before launch. The names
+are up to you. Files in the old `assets/` location are ignored and aren't migrated.
+Use [Options → ROMs](docs/features/OPTIONS.md#roms) to add a PAL-EU disc for
+additional voices and original retail text.
 
 **Disc format.** Use a single-track raw PlayStation BIN with MODE2/2352 sectors and the
 data track starting at byte 0. A 2048-byte ISO lacks the XA/STR data needed for audio
 and video. Renaming it to `.bin` won't restore that data.
 
 **Linux application menu.** Run `./install-launcher.sh` from the extracted folder to add the game
-and its icon to your application menu. Run it again if you move the folder or switch to a new release.
+and its icon to your application menu. The shortcut opens a terminal for ROM prompts. Keep it open
+while playing. Run the installer again after updating the game or moving the folder.
 
 **Linux requirements.** The 32-bit game requires glibc 2.34 or newer, 32-bit OpenGL,
 32-bit X11 or Wayland libraries and a 32-bit audio library. Both packages include xdelta3
