@@ -1,16 +1,16 @@
 # Crash Team Racing Expanded
 
-[![Latest release](https://img.shields.io/github/v/release/thecodingbob/ctr-native?label=release&color=orange)](https://github.com/thecodingbob/ctr-native/releases/latest)
-[![Total downloads](https://img.shields.io/github/downloads/thecodingbob/ctr-native/total)](https://github.com/thecodingbob/ctr-native/releases)
-[![GitHub stars](https://img.shields.io/github/stars/thecodingbob/ctr-native?style=flat)](https://github.com/thecodingbob/ctr-native/stargazers)
-[![Windows and Linux builds](https://img.shields.io/github/actions/workflow/status/thecodingbob/ctr-native/ci.yml?label=Windows%20%2B%20Linux)](https://github.com/thecodingbob/ctr-native/actions/workflows/ci.yml)
-[![Last commit](https://img.shields.io/github/last-commit/thecodingbob/ctr-native)](https://github.com/thecodingbob/ctr-native/commits)
+[![Latest release](https://img.shields.io/github/v/release/thecodingbob/ctr-expanded?label=release&color=orange)](https://github.com/thecodingbob/ctr-expanded/releases/latest)
+[![Total downloads](https://img.shields.io/github/downloads/thecodingbob/ctr-expanded/total)](https://github.com/thecodingbob/ctr-expanded/releases)
+[![GitHub stars](https://img.shields.io/github/stars/thecodingbob/ctr-expanded?style=flat)](https://github.com/thecodingbob/ctr-expanded/stargazers)
+[![Windows and Linux builds](https://img.shields.io/github/actions/workflow/status/thecodingbob/ctr-expanded/ci.yml?label=Windows%20%2B%20Linux)](https://github.com/thecodingbob/ctr-expanded/actions/workflows/ci.yml)
+[![Last commit](https://img.shields.io/github/last-commit/thecodingbob/ctr-expanded)](https://github.com/thecodingbob/ctr-expanded/commits)
 
 **The CTR you remember, but Expanded.**
 
-[Download for Windows or Linux](https://github.com/thecodingbob/ctr-native/releases/latest) ·
+[Download for Windows or Linux](https://github.com/thecodingbob/ctr-expanded/releases/latest) ·
 [Installation](#installation) · [Features](#features) · [Guides](#guides) ·
-[Report a bug](https://github.com/thecodingbob/ctr-native/issues/new)
+[Report a bug](https://github.com/thecodingbob/ctr-expanded/issues/new)
 
 Crash Team Racing Expanded is a native PC port of the 1999 PlayStation game, built on
 [CTR-tools/ctr-native](https://github.com/CTR-tools/ctr-native). Its goal is to keep the
@@ -56,7 +56,7 @@ Both profiles are starting points. You can change individual settings as you pla
 
 You need your own **NTSC-U retail copy of Crash Team Racing**. Game assets are not included.
 
-1. [Download the latest release](https://github.com/thecodingbob/ctr-native/releases/latest)
+1. [Download the latest release](https://github.com/thecodingbob/ctr-expanded/releases/latest)
    for Windows or Linux and extract the entire archive.
 2. Create an `assets` folder next to the executable. Copy your disc image into it as `ctr-u.bin`.
 3. On Windows, run `crash_team_racing_expanded.exe`. On Linux, run `./crash_team_racing_expanded`
@@ -93,7 +93,7 @@ for offline patch import. On Linux the decoder runs as a separate x86-64 process
 
 ## Bug reports and contributions
 
-[Open an issue](https://github.com/thecodingbob/ctr-native/issues/new) with your game version,
+[Open an issue](https://github.com/thecodingbob/ctr-expanded/issues/new) with your game version,
 operating system, active profile and steps to reproduce the problem. Include any relevant
 settings or custom content and describe what you expected and what happened.
 
