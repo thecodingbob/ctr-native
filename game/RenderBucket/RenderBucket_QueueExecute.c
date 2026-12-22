@@ -4470,7 +4470,8 @@ static void RenderBucket_BeginModel(struct RenderBucketDrawContext *ctx)
 	}
 	const struct NativeModelTransform *transform = &ctx->models->transforms[ctx->queueIndex];
 	ctx->directOpaque = ctx->faceOrder && sceneOrder.root && !(ctx->inst->flags & RB_INSTANCE_SKIP_OT_RANGE) &&
-	                    RenderFaceOrder_CanUseDepth(ctx->idpp->depthOffset[0], transform->lens[3]);
+	                    RenderFaceOrder_CanUseDepth(ctx->idpp->depthOffset[0], transform->lens[3]) &&
+	                    !RenderFaceOrder_InterleaveWheels(ctx->inst);
 	if (!transform->lens[2])
 	{
 		ctx->projectedDepthScale = transform->lens[3];

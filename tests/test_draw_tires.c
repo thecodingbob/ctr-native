@@ -475,6 +475,13 @@ static void TestHubDepth(void)
 static void TestWheelOrder(void)
 {
 	CTR_TEST_SECTION("Native wheels share the model's fine depth order");
+	struct Thread owner = {.flags = PLAYER};
+	struct Instance kart = {.thread = &owner};
+	CTR_TEST_CHECK(RenderFaceOrder_InterleaveWheels(&kart), "player body and wheels share the sorted chain");
+	owner.flags = ROBOT;
+	CTR_TEST_CHECK(RenderFaceOrder_InterleaveWheels(&kart), "bot wheels follow the same ordering");
+	owner.flags = STATIC;
+	CTR_TEST_CHECK(!RenderFaceOrder_InterleaveWheels(&kart), "unrelated models keep opaque batching");
 	g_config.renderer = RENDERER_NATIVE;
 	u32 slot, fender, body;
 	SceneOrder_Begin(&slot, 1);
@@ -484,8 +491,13 @@ static void TestWheelOrder(void)
 	RenderFaceOrder_Flush(&order);
 	struct DrawTiresScratch scratch = {.otRangeStart = (int)&slot, .otRangeEnd = (int)&slot};
 	int selected = (int)&slot;
-	DrawTires_CornerOrder(&scratch, 7, &selected);
+	DrawTires_CornerOrder(&scratch, 7, &selected, false);
 	CTR_TEST_CHECK_EQ(selected, (int)&slot, "reversing the sprite preserves native depth");
+	int rear = 100, front = 100, opposite = 100;
+	DrawTires_CornerOrder(&scratch, 7, &rear, true);
+	DrawTires_CornerOrder(&scratch, 1, &front, true);
+	DrawTires_CornerOrder(&scratch, 2, &opposite, true);
+	CTR_TEST_CHECK(rear == 92 && front == rear && opposite == 100, "steering keeps both visible wheels ahead of the chassis");
 
 	POLY_FT4 wheel = {0}, tied = {0};
 	DrawTires_LinkPrimitive(&scratch, &wheel, selected, FACE_FINE_COUNT / 2);
@@ -524,7 +536,7 @@ static void TestCoincidentCorners(void)
 	for (int jump = 7; jump >= 0; jump--)
 	{
 		int slot = 100;
-		const u8 *order = DrawTires_CornerOrder(&scratch, jump, &slot);
+		const u8 *order = DrawTires_CornerOrder(&scratch, jump, &slot, false);
 		ProjectedQuad_Write(&quad.legacy, scratch.projectedSxy, precise, order);
 		CTR_TEST_CHECK_EQ(slot, jump >= 4 ? 92 : 100, "wheel depth bias");
 		for (int i = 0; i < 4; i++)

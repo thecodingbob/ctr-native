@@ -37,6 +37,7 @@ struct DrawTiresProjectedWheel
 	int selectedOTSlot;
 	int jumpIndex;
 	unsigned fineDepth;
+	bool interleave;
 };
 
 static int DrawTiresSolid_ReadMatrixWord(const MATRIX *matrix, int offset)
@@ -410,7 +411,7 @@ static void DrawTires_CopyIconUV(POLY_FT4 *p, struct Icon *icon)
 	CtrGpu_WritePackedUVWord(&p->u3, uv23 >> 16);
 }
 
-static const u8 *DrawTires_CornerOrder(struct DrawTiresScratch *scratch, int jumpIndex, int *selectedOTSlot)
+static const u8 *DrawTires_CornerOrder(struct DrawTiresScratch *scratch, int jumpIndex, int *selectedOTSlot, bool interleave)
 {
 	static const u8 order[][4] = {
 	    {3, 1, 2, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}, {0, 2, 1, 3},
@@ -422,8 +423,8 @@ static const u8 *DrawTires_CornerOrder(struct DrawTiresScratch *scratch, int jum
 	}
 	const int side = jumpIndex % 2;
 	const bool reversed = jumpIndex >= WHEELS;
-	// The legacy two-slot bias would override the native sub-slot depth.
-	if (!sceneOrder.root)
+	// Both wheels on the visible side inherit the rear wheel's priority.
+	if (!sceneOrder.root || interleave)
 	{
 		if (jumpIndex % WHEELS >= 2)
 		{
@@ -483,7 +484,7 @@ static int DrawTiresSolid_EmitProjectedWheel(struct DrawTiresScratch *scratch, s
 
 	DrawTires_CopyIconUV(p, selected->wheelSprite);
 
-	const u8 *order = DrawTires_CornerOrder(scratch, selected->jumpIndex, &selectedOTSlot);
+	const u8 *order = DrawTires_CornerOrder(scratch, selected->jumpIndex, &selectedOTSlot, selected->interleave);
 	if (!order)
 	{
 		return 1;
@@ -495,7 +496,7 @@ static int DrawTiresSolid_EmitProjectedWheel(struct DrawTiresScratch *scratch, s
 	}
 
 	ProjectedQuad_Write(p, scratch->projectedSxy, precise, order);
-	if (g_config.renderer == RENDERER_NATIVE && !(scratch->instFlags & SCREENSPACE_INSTANCE))
+	if (g_config.renderer == RENDERER_NATIVE && !(scratch->instFlags & SCREENSPACE_INSTANCE) && !selected->interleave)
 	{
 		p->code |= NATIVE_QUAD_DEPTH;
 	}
@@ -643,7 +644,8 @@ static struct DrawTiresProjectedWheel DrawTires_ProjectNative(struct DrawTiresSc
 	const u32 depth = DrawTires_HubDepth(pb->matrix_ViewProj.m[2], origin, offset, inst->flags);
 	const int selected = slot + (depth >> FACE_OT_SHIFT) * sizeof(u32);
 	return (struct DrawTiresProjectedWheel){scratch->wheelSprites[DrawTiresSolid_SelectSpriteIndex(angle)], slot, selected,
-	                                        index + (angle < 0 ? 4 : 0), RenderFaceOrder_FineDepth(depth)};
+	                                        index + (angle < 0 ? 4 : 0), RenderFaceOrder_FineDepth(depth),
+	                                        !reflected && RenderFaceOrder_InterleaveWheels(inst)};
 }
 
 static int DrawTiresSolid_StagePlayer(struct DrawTiresScratch *scratch, struct Driver *driver, struct Instance *inst, int playerIndex, struct PrimMem *primMem,
@@ -985,7 +987,7 @@ static void DrawTiresReflection_EmitProjectedWheel(struct DrawTiresScratch *scra
 
 	DrawTires_CopyIconUV(p, selected->wheelSprite);
 
-	const u8 *order = DrawTires_CornerOrder(scratch, selected->jumpIndex, &selectedOTSlot);
+	const u8 *order = DrawTires_CornerOrder(scratch, selected->jumpIndex, &selectedOTSlot, selected->interleave);
 	if (!order)
 	{
 		return;

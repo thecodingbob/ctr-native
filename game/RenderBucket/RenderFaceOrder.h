@@ -77,6 +77,18 @@ static inline bool RenderFaceOrder_CanUseDepth(int firstSlot, float scale)
 	return firstSlot * ((1 << FACE_OT_SHIFT) / FP_ONE) * scale > NATIVE_DEPTH_NEAR;
 }
 
+// Wheel sprites are inserted after the model. Keep the kart's opaque faces
+// in the same sorted chain so a nearer fender can still cover the wheel.
+static inline bool RenderFaceOrder_InterleaveWheels(const struct Instance *inst)
+{
+	if (!inst->thread)
+	{
+		return false;
+	}
+	const int bucket = inst->thread->flags & 0xff;
+	return bucket == PLAYER || bucket == ROBOT;
+}
+
 // Submit near to far so sorted faces prepend in constant time.
 static inline void RenderFaceOrder_Flush(struct RenderFaceOrder *order)
 {
