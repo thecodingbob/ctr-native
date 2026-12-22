@@ -13,7 +13,9 @@ static inline int RenderMatrix_ModelShift(int viewDepth)
 // Undo the model-only coordinate scaling before comparison with track depth.
 static inline float RenderMatrix_DepthScale(int viewDepth, u32 flags)
 {
-	return (flags & DRAW_HUGE ? MODEL_COORD_SCALE : 1) / (float)(1 << RenderMatrix_ModelShift(viewDepth));
+	const float scale = (flags & DRAW_HUGE ? MODEL_COORD_SCALE : 1) / (float)(1 << RenderMatrix_ModelShift(viewDepth));
+	const float foregroundScale = 0.75f;
+	return flags & DEPTH_FOREGROUND ? scale * foregroundScale : scale;
 }
 
 static inline int RenderMatrix_ModelTranslation(int value, int shift, u32 flags)
