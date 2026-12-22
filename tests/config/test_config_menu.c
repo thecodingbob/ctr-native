@@ -10,11 +10,14 @@ struct sData sdata_static;
 struct Data data;
 struct OverlayDATA_232 D232;
 static int s_promptDraws, s_cursorDraws;
+static const char *s_lastPrompt;
+static bool s_missingGray, s_mismatchRed, s_restartRequired;
 static int s_drawOrder, s_promptOrder, s_promptBoxOrder, s_frameOrder, s_promptY;
 static RECT s_promptRect;
 s32 DecalFont_DrawMultiLine(char *text, s16 x, s16 y, s16 width, s16 font, s16 flags)
 {
 	(void)text; (void)x; (void)width; (void)font; (void)flags;
+	s_lastPrompt = text;
 	s_promptY = y;
 	s_promptOrder = ++s_drawOrder;
 	s_promptDraws++;
@@ -112,6 +115,7 @@ const char *LANG_GetString(s32 index)
 	switch (index)
 	{
 	case LNG_CANCEL: return "Cancel";
+	case LNG_EXPANDED_ROM_MISSING: return "Missing";
 	case LNG_EXPANDED_TRACKS_REFRESH_SUMMARY: return "TRACKS: {tracks}  REJECTED: {rejected}";
 	case LNG_EXPANDED_TRACKS_IMPORT: return "Import";
 	case LNG_EXPANDED_CONTENT_CHARACTERS: return "Characters";
@@ -174,7 +178,7 @@ int NativeFileDialog_OpenRom(void) { return 1; }
 const char *NativeRom_Title(enum NativeDiscImageId id) { return id ? "PAL" : "BASE"; }
 const char *NativeRom_Filename(const struct NativeRomFile *file) { return file->path; }
 const struct NativeRomFile *NativeRomLibrary_Get(enum NativeDiscImageId id) { return &s_romFiles[id]; }
-bool NativeRomLibrary_RestartRequired(void) { return false; }
+bool NativeRomLibrary_RestartRequired(void) { return s_restartRequired; }
 enum NativeRomImportResult NativeRomLibrary_Poll(void)
 {
 	if (s_importResult == ROM_IMPORT_ADDED) { s_europeTextAvailable = true; }
@@ -480,6 +484,8 @@ s32 DecalFont_GetLineWidth(char *text, s16 font) { (void)font; return (s32)strle
 void DecalFont_DrawLineOT(char *text, s16 x, s16 y, s16 font, s16 flags, u32 *ot)
 {
 	(void)y; (void)font; (void)ot;
+	if (strcmp(text, "Missing") == 0 && flags == GRAY) { s_missingGray = true; }
+	if (strcmp(text, "pal?01.bin") == 0 && flags == RED) { s_mismatchRed = true; }
 	if (s_recordProfileMarker && strcmp(text, "-") == 0) { s_profileMarkers++; }
 	if (strcmp(text, "_") == 0) { s_cursorDraws++; }
 	if (strcmp(text, "1 / 1") == 0) { s_trackNumberDraws++; }
@@ -872,10 +878,21 @@ static void CheckRomLanguages(int expected)
 	}
 }
 
+static void RomMenuTest_Tick(int buttons)
+{
+	SetInput(buttons, 0);
+	UpdateMenu();
+}
+
 static void TestRomMenu(void)
 {
 	CTR_TEST_SECTION("ROM manager");
 	s_europeTextAvailable = false;
+	s_romFiles[NATIVE_DISC_IMAGE_BASE].status = NATIVE_ROM_VERIFIED;
+	strcpy(s_romFiles[NATIVE_DISC_IMAGE_BASE].path, "Base.bin");
+	s_restartRequired = true;
+	s_missingGray = false;
+	s_lastPrompt = NULL;
 	CheckRomLanguages(1);
 	int text = g_config.textLanguage;
 	int voice = g_config.voiceLanguage;
@@ -883,33 +900,53 @@ static void TestRomMenu(void)
 	sdata->ptrActiveMenu = sdata->ptrDesiredMenu;
 	SelectNavigation(CONFIG_SECTION_ROMS);
 	CTR_TEST_CHECK(s_romMenu.page == ROM_LIST && s_romMenu.row == NATIVE_DISC_IMAGE_BASE, "base comes first");
-	SetInput(BTN_TRIANGLE, 0);
-	UpdateMenu();
+	CTR_TEST_CHECK(s_missingGray && s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_RESTART),
+	               "missing PAL is gray and the selected replacement base shows the restart notice");
+	s_restartRequired = false;
+	RomMenuTest_Tick(BTN_UP | BTN_CROSS);
+	CTR_TEST_CHECK(s_romMenu.page == ROM_PICKER, "Add opens from main options");
+	RomMenuTest_Tick(0);
+	CTR_TEST_CHECK(s_romMenu.page == ROM_LIST && s_romMenu.row == ROM_ADD_ROW, "canceling the picker preserves focus");
+	s_dialogResult = NATIVE_FOLDER_DIALOG_SELECTED;
+	RomMenuTest_Tick(BTN_CROSS);
+	RomMenuTest_Tick(0);
+	s_importResult = ROM_IMPORT_UNKNOWN;
+	RomMenuTest_Tick(0);
+	CTR_TEST_CHECK(s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_UNKNOWN), "unknown BIN shows an error");
+	RomMenuTest_Tick(BTN_CROSS);
+	RomMenuTest_Tick(0);
+	s_importResult = ROM_IMPORT_CONFIRM_MISMATCH;
+	RomMenuTest_Tick(0);
+	RomMenuTest_Tick(BTN_CROSS);
+	RomMenuTest_Tick(0);
+	CTR_TEST_CHECK(s_importResult == ROM_IMPORT_CANCELLED && s_romMenu.page == ROM_LIST && !s_europeTextAvailable,
+	               "default choice cancels the import without exposing languages");
+	RomMenuTest_Tick(BTN_TRIANGLE);
 	CTR_TEST_CHECK(s_romMenu.page == ROM_CLOSED, "back closes only the ROM list");
 
 	MM_ConfigMenu_Open(&s_caller, CONFIG_MENU_PAUSE);
 	sdata->ptrActiveMenu = sdata->ptrDesiredMenu;
 	SelectNavigation(CONFIG_SECTION_ROMS);
-	SetInput(BTN_UP | BTN_CROSS, 0);
-	UpdateMenu();
+	RomMenuTest_Tick(BTN_UP | BTN_CROSS);
 	CTR_TEST_CHECK(s_romMenu.page == ROM_PICKER, "Add at the end opens the picker from pause");
 	s_dialogResult = NATIVE_FOLDER_DIALOG_SELECTED;
-	SetInput(0, 0);
-	UpdateMenu();
+	RomMenuTest_Tick(0);
 	s_importResult = ROM_IMPORT_CONFIRM_MISMATCH;
 	UpdateMenu();
 	CTR_TEST_CHECK(s_romMenu.page == ROM_CONFIRM && !s_romMenu.choice, "modified ROM requires opt-in");
-	SetInput(BTN_DOWN | BTN_CROSS, 0);
-	UpdateMenu();
+	RomMenuTest_Tick(BTN_DOWN | BTN_CROSS);
 	s_romFiles[NATIVE_DISC_IMAGE_EUROPE].status = NATIVE_ROM_MISMATCH;
 	strcpy(s_romFiles[NATIVE_DISC_IMAGE_EUROPE].path, "pal~01.bin");
-	SetInput(0, 0);
-	UpdateMenu();
+	RomMenuTest_Tick(0);
 	CTR_TEST_CHECK(s_romMenu.message == LNG_EXPANDED_ROM_ADDED && !strcmp(s_romMenu.names[NATIVE_DISC_IMAGE_EUROPE], "pal?01.bin"),
 	               "confirmed import refreshes the filename without interpreting font commands");
 	CTR_TEST_CHECK(g_config.textLanguage == text && g_config.voiceLanguage == voice, "adding PAL preserves language choices");
-	SetInput(BTN_TRIANGLE, 0);
-	UpdateMenu();
+	s_lastPrompt = NULL;
+	s_mismatchRed = false;
+	RomMenuTest_Tick(BTN_UP);
+	CTR_TEST_CHECK(s_mismatchRed && s_lastPrompt == LANG_GetString(LNG_EXPANDED_ROM_MISMATCH),
+	               "selected modified image has a red filename and a checksum explanation");
+	RomMenuTest_Tick(BTN_TRIANGLE);
 	CheckRomLanguages(2);
 	s_dialogResult = NATIVE_FOLDER_DIALOG_CANCELLED;
 }

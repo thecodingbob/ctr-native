@@ -14,6 +14,31 @@ the pause menu.
 Configuration changes apply at runtime and are saved when leaving Options.
 They are persisted in `config.ini` in the asset base directory.
 
+## ROMs
+
+Open **Options → ROMs** from the main menu or while paused. The required NTSC-U
+disc appears first, followed by the optional PAL-EU disc. Each entry shows its
+filename or **Missing** in gray. A red filename means the disc ID matches but the
+checksum differs. Highlight the entry to see the warning.
+
+Choose **Add** at the bottom and select a [raw BIN](../../README.md#installation).
+Expanded copies the image into `assets/ROMS/`. A CUE in the same folder with the
+same base name is copied automatically. For example, selecting `Europe.bin` also
+imports `Europe.cue` if present. Keep the game open until the import finishes.
+
+- An unknown disc is rejected. For a checksum mismatch, choose **Confirm Import**
+  to proceed or **Cancel** to leave the files untouched. An installed NTSC-U with
+  a mismatched checksum requires confirmation in the console at each launch.
+- A duplicate image is skipped. If a different file already uses the same name,
+  the importer reports a conflict and leaves the existing files in place.
+- If several images match an entry, a verified checksum wins. Ties go to the
+  first filename in alphabetical order, ignoring case.
+- A newly preferred NTSC-U takes effect on restart. The current session keeps
+  using the original disc. Readable [PAL-EU languages](LANGUAGE.md#optional-european-disc)
+  become available immediately, even during a pause.
+
+If you copy files into `assets/ROMS/` yourself, restart the game to refresh the list.
+
 ## Configuration profiles
 
 On first launch, choose a profile.

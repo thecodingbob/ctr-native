@@ -10,6 +10,7 @@ static unsigned s_libraryGeneration;
 unsigned NativeCharacterLibrary_Generation(void) { return s_libraryGeneration; }
 
 static u32 s_discGeneration = 1;
+static bool s_palMounted;
 u32 NativeDiscImage_Generation(void) { return s_discGeneration; }
 
 int NativeDiscImage_ReadDataSectorsOn(enum NativeDiscImageId id, const struct NativeDiscImageFile *file, u32 start, u32 count, void *dst)
@@ -56,7 +57,7 @@ int NativeAssets_ReadBytes(const char *path, int mode, struct NativeAssetsByteBu
 int NativeDiscImage_ReadFileBytesOn(enum NativeDiscImageId id, const char *path, int raw, u8 **bytes, int *size)
 {
 	(void)raw;
-	return id == NATIVE_DISC_IMAGE_EUROPE && strcmp(path, "XA/ITL.XNF") == 0 && ReadTable(bytes, size);
+	return s_palMounted && id == NATIVE_DISC_IMAGE_EUROPE && strcmp(path, "XA/ITL.XNF") == 0 && ReadTable(bytes, size);
 }
 
 int NativeAssets_ResolvePath(const char *path, char *out, size_t size)
@@ -100,6 +101,11 @@ int main(void)
 {
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	g_config.voiceLanguage = NATIVE_LANGUAGE_ENGLISH;
+	CTR_TEST_CHECK(!NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "missing PAL is cached before import");
+	s_palMounted = true;
+	CTR_TEST_CHECK(!NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "availability stays cached until the mount is published");
+	s_discGeneration++;
+	CTR_TEST_CHECK(NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "mounting PAL unlocks the previously missing voice");
 	NativeAudio_BeginVoicePreload();
 	NativeAudio_FinishVoicePreload();
 	CTR_TEST_CHECK_EQ(s_rawReads, 4, "each source file is read once across its channels");
