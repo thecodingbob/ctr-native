@@ -4,15 +4,10 @@
 
 #include <limits.h>
 #include <SDL3/SDL.h>
-#if !defined(_WIN32)
-#include <dirent.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define NATIVE_DISC_IMAGE_BIN_PATH          "ctr-u.bin"
-#define NATIVE_DISC_IMAGE_EU_BIN_PATH       "ctr-e.bin"
 #define NATIVE_DISC_IMAGE_RAW_SECTOR_SIZE   2352u
 #define NATIVE_DISC_IMAGE_READ_BLOCK_SECTORS 64u
 #define NATIVE_DISC_IMAGE_FORM1_DATA_OFFSET 24u
@@ -39,49 +34,11 @@ struct NativeDiscImage
 {
 	SDL_IOStream *file;
 	struct NativeDiscImageFile root;
-	int available;
+	char path[NATIVE_DISC_IMAGE_PATH_MAX];
 };
 
 global_variable struct NativeDiscImage s_nativeDiscImages[NATIVE_DISC_IMAGE_COUNT];
 global_variable u32 s_nativeDiscImageGeneration;
-
-internal int NativeDiscImage_FindHostImagePath(char *dst, size_t dstSize, NativeStr8 assetsDir, const char *imageName)
-{
-#if defined(_WIN32)
-	return NativePath_Join(dst, dstSize, assetsDir, NativeStr8_FromCString(imageName));
-#else
-	char dirPath[NATIVE_DISC_IMAGE_PATH_MAX];
-	struct dirent *entry;
-	int found = 0;
-
-	if (!NativePath_NormalizeSlashes(dirPath, sizeof(dirPath), assetsDir))
-	{
-		return 0;
-	}
-
-	DIR *dir = opendir(dirPath);
-	if (dir == NULL)
-	{
-		return 0;
-	}
-
-	while ((entry = readdir(dir)) != NULL)
-	{
-		NativeStr8 entryName = NativeStr8_FromCString(entry->d_name);
-
-		if (!NativeStr8_EqualsIgnoreCaseAscii(entryName, NativeStr8_FromCString(imageName)))
-		{
-			continue;
-		}
-
-		found = NativePath_Join(dst, dstSize, NativeStr8_FromCString(dirPath), entryName);
-		break;
-	}
-
-	closedir(dir);
-	return found;
-#endif
-}
 
 internal u32 NativeDiscImage_ReadLE32(const u8 *data)
 {
@@ -357,6 +314,7 @@ internal int NativeDiscImage_LoadRoot(struct NativeDiscImage *image)
 
 static int NativeDiscImage_Open(struct NativeDiscImage *image, const char *path)
 {
+	if (SDL_strlcpy(image->path, path, sizeof(image->path)) >= sizeof(image->path)) { return 0; }
 	image->file = SDL_IOFromFile(path, "rb");
 	if (!image->file) { return 0; }
 	if (!NativeDiscImage_LoadRoot(image))
@@ -365,7 +323,6 @@ static int NativeDiscImage_Open(struct NativeDiscImage *image, const char *path)
 		image->file = NULL;
 		return 0;
 	}
-	image->available = 1;
 	return 1;
 }
 
@@ -381,23 +338,10 @@ int NativeDiscImage_Mount(enum NativeDiscImageId id, const char *path)
 	return 1;
 }
 
-static int NativeDiscImage_MountNamed(enum NativeDiscImageId id, const char *assetsDir, const char *name)
+const char *NativeDiscImage_Path(enum NativeDiscImageId id)
 {
-	char path[NATIVE_DISC_IMAGE_PATH_MAX];
-	if (assetsDir && NativeDiscImage_FindHostImagePath(path, sizeof(path), NativeStr8_FromCString(assetsDir), name) &&
-	    NativeDiscImage_Mount(id, path))
-	{
-		return 1;
-	}
-	NativeDiscImage_Mount(id, NULL);
-	return 0;
-}
-
-int NativeDiscImage_Init(const char *assetsDir)
-{
-	int base = NativeDiscImage_MountNamed(NATIVE_DISC_IMAGE_BASE, assetsDir, NATIVE_DISC_IMAGE_BIN_PATH);
-	NativeDiscImage_MountNamed(NATIVE_DISC_IMAGE_EUROPE, assetsDir, NATIVE_DISC_IMAGE_EU_BIN_PATH);
-	return base;
+	if ((unsigned)id >= NATIVE_DISC_IMAGE_COUNT || !s_nativeDiscImages[id].file) { return NULL; }
+	return s_nativeDiscImages[id].path;
 }
 
 int NativeDiscImage_ReadBoot(struct SDL_IOStream *stream, char *boot, size_t capacity)
@@ -441,7 +385,7 @@ u32 NativeDiscImage_Generation(void)
 
 internal struct NativeDiscImage *NativeDiscImage_Get(enum NativeDiscImageId id)
 {
-	if ((unsigned int)id >= NATIVE_DISC_IMAGE_COUNT || !s_nativeDiscImages[id].available)
+	if ((unsigned int)id >= NATIVE_DISC_IMAGE_COUNT || !s_nativeDiscImages[id].file)
 	{
 		return NULL;
 	}

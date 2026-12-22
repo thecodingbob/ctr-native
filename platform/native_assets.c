@@ -3,6 +3,7 @@
 #include <macros.h>
 
 #include <platform/native_disc_image.h>
+#include <platform/native_rom_catalog.h>
 #include <platform/native_log.h>
 #include <platform/native_path.h>
 #include <platform/native_xa_table.h>
@@ -23,7 +24,6 @@
 #define NATIVE_ASSETS_KART_HWL_PATH              "SOUNDS/KART.HWL"
 #define NATIVE_ASSETS_TEST_STR_PATH              "TEST.STR"
 #define NATIVE_ASSETS_XNF_PATH                   "XA/ENG.XNF"
-#define NATIVE_ASSETS_DISC_PATH                  "ctr-u.bin"
 
 #define NATIVE_ASSETS_XA_MAX_FILE_NUMBER         256
 
@@ -320,7 +320,7 @@ internal int NativeAssets_IndexAdd(NativeStr8 relativePath, const char *hostPath
 
 internal void NativeAssets_IndexScanDir(const char *dirPath, NativeStr8 relativeDir, int depth)
 {
-	if (depth > 16)
+	if (depth > 16 || NativeStr8_EqualsIgnoreCaseAscii(relativeDir, NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY)))
 	{
 		return;
 	}
@@ -443,44 +443,6 @@ internal void NativeAssets_BuildIndex(void)
 	NativeAssets_IndexScanDir(s_nativeAssetsDir, (NativeStr8){0}, 0);
 }
 
-internal int NativeAssets_BaseHasRequiredFile(NativeStr8 baseDir)
-{
-	char assetsDir[NATIVE_ASSETS_PATH_MAX];
-	char path[NATIVE_ASSETS_PATH_MAX];
-
-	if (!NativeAssets_FindAssetsDir(baseDir, assetsDir, sizeof(assetsDir)))
-	{
-		return 0;
-	}
-
-	if (NativeAssets_FindHostChildCaseInsensitive(NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT(NATIVE_ASSETS_BIGFILE_PATH), path, sizeof(path)))
-	{
-		return NativeAssets_FileExistsHost(path);
-	}
-
-	if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT(NATIVE_ASSETS_BIGFILE_PATH)))
-	{
-		return 0;
-	}
-
-	if (NativeAssets_FileExistsHost(path))
-	{
-		return 1;
-	}
-
-	if (NativeAssets_FindHostChildCaseInsensitive(NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT(NATIVE_ASSETS_DISC_PATH), path, sizeof(path)))
-	{
-		return NativeAssets_FileExistsHost(path);
-	}
-
-	if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT(NATIVE_ASSETS_DISC_PATH)))
-	{
-		return 0;
-	}
-
-	return NativeAssets_FileExistsHost(path);
-}
-
 internal int NativeAssets_SetBaseDir(NativeStr8 baseDir)
 {
 	char assetsDir[NATIVE_ASSETS_PATH_MAX];
@@ -504,7 +466,6 @@ internal int NativeAssets_SetBaseDir(NativeStr8 baseDir)
 		return 0;
 	}
 
-	NativeDiscImage_Init(s_nativeAssetsDir);
 	NativeAssets_ClearIndex();
 	s_nativeAssetsInitialized = 1;
 	return 1;
@@ -512,8 +473,8 @@ internal int NativeAssets_SetBaseDir(NativeStr8 baseDir)
 
 int NativeAssets_Init(const char *executableBasePath)
 {
-	char parentDir[NATIVE_ASSETS_PATH_MAX];
-	char grandparentDir[NATIVE_ASSETS_PATH_MAX];
+	enum { SEARCH_LEVELS = 3 };
+	char parents[SEARCH_LEVELS - 1][NATIVE_ASSETS_PATH_MAX];
 
 	if ((executableBasePath == NULL) || (executableBasePath[0] == '\0'))
 	{
@@ -526,32 +487,25 @@ int NativeAssets_Init(const char *executableBasePath)
 		return 0;
 	}
 
-	if (NativeAssets_BaseHasRequiredFile(exeDir))
+	// Prefer a ROM library over an empty assets folder in a build directory.
+	NativeStr8 fallback = {0};
+	NativeStr8 candidate = exeDir;
+	for (int level = 0; level < SEARCH_LEVELS; level++)
 	{
-		return NativeAssets_SetBaseDir(exeDir);
-	}
-
-	if (NativePath_Parent(parentDir, sizeof(parentDir), exeDir))
-	{
-		NativeStr8 parent = NativeStr8_FromCString(parentDir);
-
-		if (NativeAssets_BaseHasRequiredFile(parent))
+		char assets[NATIVE_ASSETS_PATH_MAX], roms[NATIVE_ASSETS_PATH_MAX];
+		if (NativeAssets_FindAssetsDir(candidate, assets, sizeof(assets)) && NativeAssets_DirectoryExistsHost(assets))
 		{
-			return NativeAssets_SetBaseDir(parent);
-		}
-
-		if (NativePath_Parent(grandparentDir, sizeof(grandparentDir), parent))
-		{
-			NativeStr8 grandparent = NativeStr8_FromCString(grandparentDir);
-
-			if (NativeAssets_BaseHasRequiredFile(grandparent))
+			if (!fallback.len) { fallback = candidate; }
+			if (NativePath_Join(roms, sizeof(roms), NativeStr8_FromCString(assets), NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY)) &&
+			    NativeAssets_DirectoryExistsHost(roms))
 			{
-				return NativeAssets_SetBaseDir(grandparent);
+				return NativeAssets_SetBaseDir(candidate);
 			}
 		}
+		if (level + 1 == SEARCH_LEVELS || !NativePath_Parent(parents[level], sizeof(parents[level]), candidate)) { break; }
+		candidate = NativeStr8_FromCString(parents[level]);
 	}
-
-	return NativeAssets_SetBaseDir(exeDir);
+	return NativeAssets_SetBaseDir(fallback.len ? fallback : exeDir);
 }
 
 const char *NativeAssets_GetBaseDir(void)
@@ -734,7 +688,7 @@ internal void NativeAssets_PrintHeader(void)
 
 internal void NativeAssets_PrintFooter(void)
 {
-	fprintf(stderr, NATIVE_LOG_PREFIX "Provide either raw NTSC-U disc image %s, or extracted files:\n", NATIVE_ASSETS_DISC_PATH);
+	fprintf(stderr, NATIVE_LOG_PREFIX "Check the NTSC-U image in assets/ROMS and any extracted overrides:\n");
 	fprintf(stderr, NATIVE_LOG_PREFIX "  Required: %s, %s\n", NATIVE_ASSETS_BIGFILE_PATH, NATIVE_ASSETS_KART_HWL_PATH);
 	fprintf(stderr, NATIVE_LOG_PREFIX "  For complete audio/video: %s, %s, plus XA files referenced by %s\n", NATIVE_ASSETS_TEST_STR_PATH, NATIVE_ASSETS_XNF_PATH,
 	        NATIVE_ASSETS_XNF_PATH);
@@ -849,6 +803,11 @@ internal int NativeAssets_ValidateXA(u32 *missing)
 
 int NativeAssets_Validate(void)
 {
+	if (!NativeDiscImage_Path(NATIVE_DISC_IMAGE_BASE))
+	{
+		fprintf(stderr, NATIVE_LOG_PREFIX "An NTSC-U disc must be mounted before validating assets.\n");
+		return 0;
+	}
 	int ok = 1;
 	u32 missingXA = 0;
 

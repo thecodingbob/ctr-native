@@ -47,6 +47,7 @@
 
 #include "platform/native_disc_image.c"
 #include "platform/native_rom_catalog.c"
+#include "platform/native_rom_startup.c"
 #include "platform/text/native_language_disc.c"
 #include "platform/native_assets.c"
 #include "platform/text/native_text_catalog.c"
@@ -213,6 +214,9 @@ int main(int argc, char *argv[])
 		fprintf(stderr, NATIVE_LOG_PREFIX "Failed to enter base directory: %s\n", NativeAssets_GetBaseDir());
 		return NativeConsole_Return(1);
 	}
+
+	if (!NativeRom_Startup(NativeAssets_GetAssetDir(), stdin, stderr)) { return 1; }
+	atexit(NativeRom_UnmountAll);
 
 	if (!NativeAssets_Validate())
 	{

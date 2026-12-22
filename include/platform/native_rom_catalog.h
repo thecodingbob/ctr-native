@@ -4,6 +4,8 @@
 #include <platform/native_disc_image.h>
 #include <stdbool.h>
 
+#define NATIVE_ROM_DIRECTORY "ROMS"
+
 enum NativeRomStatus
 {
 	NATIVE_ROM_MISSING,

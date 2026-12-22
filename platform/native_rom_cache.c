@@ -187,7 +187,7 @@ static void RomCache_Add(struct RomCache *cache, const struct NativeRomFile *fil
 
 static bool NativeRom_Directory(char *dir, const char *assetsDir)
 {
-	return assetsDir && *assetsDir && NativePath_Join(dir, NATIVE_DISC_IMAGE_PATH_MAX, NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT("ROMS"));
+	return assetsDir && *assetsDir && NativePath_Join(dir, NATIVE_DISC_IMAGE_PATH_MAX, NativeStr8_FromCString(assetsDir), NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY));
 }
 
 bool NativeRom_Scan(struct NativeRomCatalog *catalog, const char *assetsDir)

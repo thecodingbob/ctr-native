@@ -20,7 +20,8 @@ enum NativeDiscImageId
 	NATIVE_DISC_IMAGE_COUNT,
 };
 
-int NativeDiscImage_Init(const char *assetsDir);
+// The mounted path remains valid until the slot changes. NULL if unmounted.
+const char *NativeDiscImage_Path(enum NativeDiscImageId id);
 // NULL unmounts the slot. A failed replacement leaves its previous disc active.
 int NativeDiscImage_Mount(enum NativeDiscImageId id, const char *path);
 struct SDL_IOStream;
