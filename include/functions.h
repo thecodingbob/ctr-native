@@ -566,6 +566,14 @@ b32 RefreshCard_GetResult(int result);
 void RefreshCard_NextMemcardAction(int slot, int action, char *fileName, char *fileIconHeader, struct GhostHeader *ptrGhostHeader, int fileSize);
 u32 RefreshCard_GhostEncodeByte(int currByte);
 void RefreshCard_StartMemcardAction(int action);
+enum CardWriteStatus
+{
+	CARD_WRITE_PENDING,
+	CARD_WRITE_DONE,
+	CARD_WRITE_FAILED,
+};
+// How the write started last is going.
+enum CardWriteStatus RefreshCard_WriteStatus(void);
 void RefreshCard_StopMemcardAction(void);
 void RefreshCard_SetScreenText(int screenText);
 void RefreshCard_Unknown2(void);
@@ -583,6 +591,17 @@ int SelectProfile_UI_ConvertY(int screenY, int scale);
 void SelectProfile_DrawAdvProfile(struct AdvProgress *adv, int posX, int posY, s16 isHighlighted, s16 slotIndex, b32 isChaos, s16 menuFlag);
 void SelectProfile_GetTrackID(void);
 void SelectProfile_ShowSaveMenu(b32 useGreenStyle);
+enum AutosaveStart
+{
+	// Nothing new to save, or no card or slot to save it to without asking.
+	AUTOSAVE_SKIPPED,
+	AUTOSAVE_STARTED,
+	AUTOSAVE_REFUSED,
+};
+// Saves the adventure in play to its own slot.
+enum AutosaveStart SelectProfile_AutosaveAdventure(void);
+// Saves what the profiles share: cups, unlocks and records.
+enum AutosaveStart SelectProfile_AutosaveCupProgress(void);
 void SelectProfile_Init(s16 flags);
 void SelectProfile_Destroy(void);
 void SelectProfile_Close(struct RectMenu *menu);
@@ -754,6 +773,9 @@ void UI_DrawDriverIcon(struct Icon *icon, s16 posX, s16 posY, struct PrimMem *pr
 int DecalHUD_BeginIcon(struct Icon *icon, struct PrimMem *primMem, u32 *ot, size_t primitiveBytes, u32 *texture);
 void DecalHUD_EndIcon(struct Icon *icon, u32 texture, struct PrimMem *primMem, u32 *ot);
 void UI_RenderFrame_AdvHub(void);
+// Draws a line of the list at the right side of the screen, where Chaos shows its active
+// effects during a race. Only for screens without that list.
+void UI_Feed_DrawRow(const char *text, int row, u16 color);
 void UI_RenderFrame_Racing(void);
 void UI_DrawWrongWay(const struct Driver *driver);
 void UI_RenderFrame_Wumpa3D_2P3P4P(struct GameTracker *gGT);

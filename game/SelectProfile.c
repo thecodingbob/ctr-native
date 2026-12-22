@@ -1054,16 +1054,20 @@ static b32 SelectProfile_LoadAdvProfile(int slot)
 	return true;
 }
 
+static void SelectProfile_StartCardSave(void)
+{
+	MEMCARD_SetIcon(0);
+	RefreshCard_StartMemcardAction(3);
+	sdata->unk_memcardRelated_8008d928 = 1;
+}
+
 // False, with nothing written, when the adventure's rules file cannot be written.
-static b32 SelectProfile_SaveAdvProfile(int slot)
+static b32 SelectProfile_WriteAdvProfile(int slot)
 {
 	struct MemcardProfile *memcard = SelectProfile_MemcardProfile();
 
-	s_adventureFailure.active = false;
 	if (!AdventureSlots_Save(slot))
 	{
-		SelectProfile_SetAdventureFailure(slot, LNG_EXPANDED_ADVENTURE_RULES_NOT_SAVED);
-		OtherFX_Play(5, 1);
 		return false;
 	}
 
@@ -1074,11 +1078,63 @@ static b32 SelectProfile_SaveAdvProfile(int slot)
 	CustomCharacter_SaveAdventure(slot);
 	SelectProfile_SaveChaosSettings(slot);
 	SelectProfile_MemcardData()->extension.difficulty[slot] = AdvDifficultySave_Encode(sdata->advDifficulty);
-	MEMCARD_SetIcon(0);
-	RefreshCard_StartMemcardAction(3);
-	sdata->unk_memcardRelated_8008d928 = 1;
+	SelectProfile_StartCardSave();
+	return true;
+}
+
+static b32 SelectProfile_SaveAdvProfile(int slot)
+{
+	s_adventureFailure.active = false;
+	if (!SelectProfile_WriteAdvProfile(slot))
+	{
+		SelectProfile_SetAdventureFailure(slot, LNG_EXPANDED_ADVENTURE_RULES_NOT_SAVED);
+		OtherFX_Play(5, 1);
+		return false;
+	}
 	*SelectProfile_AllProfiles_ActionActive() = 1;
 	return true;
+}
+
+// Whether the card buffer can be written without asking. After a failed or refused load
+// it does not hold what is in the file; after a failed write it still does.
+static b32 SelectProfile_CardReady(void)
+{
+	const b32 loaded = sdata->unk_memcardRelated_8008d928 != 0;
+	const b32 newCard = sdata->unk8008d95c != 0 && (sdata->mcScreenText == MC_SCREEN_NULL || sdata->mcScreenText == MC_SCREEN_ERROR_NODATA);
+	const b32 busy = sdata->mcScreenText == MC_SCREEN_SAVING || sdata->mcScreenText == MC_SCREEN_LOADING;
+	return !busy && sdata->boolMemcardDataOutdated == 0 && (loaded || newCard);
+}
+
+enum AutosaveStart SelectProfile_AutosaveAdventure(void)
+{
+	const int slot = sdata->advProfileIndex;
+
+	// The slot is empty when the player deleted the adventure while playing it.
+	if (slot < 0 || slot >= MEMCARD_ADV_PROFILE_COUNT || !SelectProfile_CardReady() || sdata->unk_memcardRelated_8008d928 == 0 ||
+	    !SelectProfile_AdvProfileOccupied(slot))
+	{
+		return AUTOSAVE_SKIPPED;
+	}
+
+	const struct MemcardProfile *memcard = SelectProfile_MemcardProfile();
+	sdata->advProgress.HubLevYouSavedOn = sdata->gGT->levelID;
+	if (memcmp(&memcard->advProgress[slot], &sdata->advProgress, sizeof(sdata->advProgress)) == 0 &&
+	    memcmp(&memcard->gameSave.progress, &sdata->gameSave.progress, sizeof(sdata->gameSave.progress)) == 0 && !AdventureSlots_Changed(slot))
+	{
+		return AUTOSAVE_SKIPPED;
+	}
+	return SelectProfile_WriteAdvProfile(slot) ? AUTOSAVE_STARTED : AUTOSAVE_REFUSED;
+}
+
+enum AutosaveStart SelectProfile_AutosaveCupProgress(void)
+{
+	if (!SelectProfile_CardReady())
+	{
+		return AUTOSAVE_SKIPPED;
+	}
+	SelectProfile_CopyGameProgressToCard();
+	SelectProfile_StartCardSave();
+	return AUTOSAVE_STARTED;
 }
 
 static void SelectProfile_StartGhostSave(struct RectMenu *menu)

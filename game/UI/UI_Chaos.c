@@ -270,6 +270,17 @@ static void UI_Chaos_DrawPersonal(struct GameTracker *gGT)
 	}
 }
 
+static void UI_Feed_DrawLine(const char *text, int y, u16 color)
+{
+	DecalFont_DrawLineScaledOT((char *)text, UI_CHAOS_LIST_RIGHT, (s16)y, FONT_SMALL, JUSTIFY_RIGHT | color, UI_CHAOS_LIST_SCALE,
+	                           &sdata->gGT->backBuffer->otMem.uiOT[UI_HUD_ORDERING_SLOT_BEHIND_HUD]);
+}
+
+void UI_Feed_DrawRow(const char *text, int row, u16 color)
+{
+	UI_Feed_DrawLine(text, UI_CHAOS_LIST_TOP + row * UI_CHAOS_LIST_ROW_HEIGHT, color);
+}
+
 void UI_Chaos_DrawActivation(struct GameTracker *gGT)
 {
 	if (!Chaos_IsRunning(gGT) || (gGT->hudFlags & HUD_FLAG_RACE_HUD) == 0 || gGT->numPlyrCurrGame < 1 ||
@@ -316,9 +327,7 @@ void UI_Chaos_DrawActivation(struct GameTracker *gGT)
 		}
 		else
 		{
-			DecalFont_DrawLineScaledOT((char *)LANG_GetString(LNG_EXPANDED_CHAOS_EFFECT_BASE + entry->effect), UI_CHAOS_LIST_RIGHT, (s16)rowY[docked[row]],
-			                           FONT_SMALL, JUSTIFY_RIGHT | ORANGE, UI_CHAOS_LIST_SCALE,
-			                           &gGT->backBuffer->otMem.uiOT[UI_HUD_ORDERING_SLOT_BEHIND_HUD]);
+			UI_Feed_DrawLine(LANG_GetString(LNG_EXPANDED_CHAOS_EFFECT_BASE + entry->effect), rowY[docked[row]], ORANGE);
 		}
 	}
 	for (int i = 0; i < count; i++)

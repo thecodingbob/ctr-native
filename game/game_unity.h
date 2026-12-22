@@ -196,6 +196,8 @@
 
 #include "TakeCupProgress.c"
 
+#include "Autosave.c"
+
 #include "SubmitName.c"
 
 #include "Timer.c"

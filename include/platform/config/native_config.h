@@ -65,6 +65,7 @@ typedef struct {
     bool anisotropicFiltering;  // true = hardware anisotropy up to 16x
     int requestedRenderer;      // Menu and persisted NativeRendererMode
     int renderer;               // Fixed for the entire frame, including redraws
+    bool autosave;              // false = off (default), true = save Adventure and cup progress automatically
     bool saveAnywhere;          // false = off (default), true = save anywhere in adventure mode by pressing select or from the pause menu
     int missileSpeedMultiplier; // percent, 20%..500%, 100 = 1.0x (default)
     int audioFxVolume;          // 0..255

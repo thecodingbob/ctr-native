@@ -158,6 +158,12 @@ void VehStuckProc_RIP_Init(struct Thread *thread, struct Driver *driver)
 	(void)driver;
 }
 
+bool Autosave_CupProgress(bool newArena)
+{
+	(void)newArena;
+	return false;
+}
+
 void TakeCupProgress_Activate(s16 stringIndex)
 {
 	(void)stringIndex;

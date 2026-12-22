@@ -88,6 +88,7 @@ ctr_add_test_suite(test_lap_clock SOURCES test_lap_clock.c)
 ctr_add_test_suite(test_frame_clock SOURCES graphics/test_frame_clock.c)
 ctr_add_test_suite(test_final_lap SOURCES hud/test_final_lap.c)
 ctr_add_test_suite(test_end_tick SOURCES test_end_tick.c)
+ctr_add_test_suite(test_autosave SOURCES test_autosave.c)
 ctr_add_test_suite(test_native_libpad SOURCES config/test_native_libpad.c ${CMAKE_SOURCE_DIR}/platform/native_libpad.c)
 ctr_add_test_suite(test_gamepad SOURCES config/test_gamepad.c ${CMAKE_SOURCE_DIR}/platform/native_libpad.c)
 ctr_add_test_suite(test_character_model

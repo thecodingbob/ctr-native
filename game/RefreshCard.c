@@ -299,6 +299,25 @@ void RefreshCard_StopMemcardAction(void)
 }
 
 
+enum CardWriteStatus RefreshCard_WriteStatus(void)
+{
+	// Until the write is queued, the screen still tells about an earlier one.
+	if (sdata->mcStart == 3)
+	{
+		return CARD_WRITE_PENDING;
+	}
+	if (sdata->unk8008d964 != 0)
+	{
+		return CARD_WRITE_DONE;
+	}
+	if (sdata->mcScreenText == MC_SCREEN_ERROR_FULL || sdata->mcScreenText == MC_SCREEN_ERROR_TIMEOUT)
+	{
+		return CARD_WRITE_FAILED;
+	}
+	return CARD_WRITE_PENDING;
+}
+
+
 void RefreshCard_SetScreenText(int screenText)
 {
 	// NOTE(aalhendi): The explicit store keeps the retail nop after jal.
