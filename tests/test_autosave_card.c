@@ -51,7 +51,7 @@ bool AdventureSession_IsCustom(void) { return false; }
 void AdventureSession_ExportCustom(struct AdventureSaveRecord *record) { (void)record; }
 void AdventureSession_EndCustom(void) {}
 const struct AdventureRules *AdventureSession_Rules(void) { return NULL; }
-void AdventureSession_Summary(const u32 *rewards, struct AdventureSummary *summary) { (void)rewards; (void)summary; }
+void AdventureSession_Summary(const u32 *rewards, struct AdventureSummary *summary) { (void)rewards; memset(summary, 0, sizeof(*summary)); }
 enum NativeAdventureRulesStorageResult NativeAdventureRulesStorage_Save(int slot, const struct AdventureRules *rules, uint32_t *digest)
 {
 	(void)slot;
@@ -176,7 +176,7 @@ static bool WinCup(void)
 // Writes a card with an adventure in each of the first two slots.
 static void NewCard(void)
 {
-	GAMEPROG_InitFullMemcard((struct MemcardProfile *)Card());
+	GAMEPROG_InitFullMemcard(Card());
 	Card()->profile.advProgress[PLAYED_SLOT].characterID = 3;
 	Card()->profile.advProgress[OTHER_SLOT].characterID = 5;
 	char *name = data.s_BASCUS_94426_SLOTS;

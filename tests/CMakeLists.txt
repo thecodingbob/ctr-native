@@ -89,9 +89,9 @@ ctr_add_test_suite(test_frame_clock SOURCES graphics/test_frame_clock.c)
 ctr_add_test_suite(test_final_lap SOURCES hud/test_final_lap.c)
 ctr_add_test_suite(test_end_tick SOURCES test_end_tick.c)
 ctr_add_test_suite(test_autosave SOURCES test_autosave.c)
-if(NOT CRASH_TEAM_RACING_EXPANDED_MSVC_FRONTEND)
+if(NOT WIN32)
     # Includes whole menu sources. The linker drops the drawing code the suite never reaches,
-    # with everything that code would need; MSVC resolves symbols before it drops any.
+    # with everything that code would need; Windows linkers want those symbols regardless.
     ctr_add_test_suite(test_autosave_card SOURCES test_autosave_card.c LIBRARIES SDL3::SDL3)
     target_compile_options(test_autosave_card PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(test_autosave_card PRIVATE -Wl,--gc-sections)
