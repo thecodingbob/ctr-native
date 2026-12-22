@@ -89,28 +89,11 @@ static enum NativeRomImportResult RomImport_Publish(const struct NativeRomFile *
 	return ROM_IMPORT_ADDED;
 }
 
-static const char *RomImport_Duplicate(const struct RomCache *cache, const struct NativeRomFile *file)
-{
-	const char *duplicate = NULL;
-	for (size_t i = 0; i < cache->count; i++)
-	{
-		const struct RomCacheRecord *record = &cache->records[i];
-		if (record->hasChecksum && record->crc32 == file->crc32 && NativeRom_FindBoot(record->boot) == file->id)
-		{
-			duplicate = record->name;
-			if (!strcmp(duplicate, NativeRom_Filename(file))) { return duplicate; }
-		}
-	}
-	const struct NativeRomFile *chosen = &s_romImport.next.files[file->id];
-	if (chosen->status != NATIVE_ROM_MISSING && chosen->crc32 == file->crc32) { return NativeRom_Filename(chosen); }
-	return duplicate;
-}
-
-static enum NativeRomImportResult RomImport_Install(struct RomCache *cache, struct NativeRomFile *file)
+static enum NativeRomImportResult RomImport_Install(struct RomCache *cache, struct NativeRomFile *file,
+                                                   enum RomDuplicate duplicate)
 {
 	const char *name = NativeRom_Filename(file);
-	const char *duplicate = RomImport_Duplicate(cache, file);
-	if (duplicate && strcmp(duplicate, name)) { return ROM_IMPORT_ALREADY_PRESENT; }
+	if (duplicate == ROM_DUPLICATE_OTHER_NAME) { return ROM_IMPORT_ALREADY_PRESENT; }
 	char target[NATIVE_DISC_IMAGE_PATH_MAX], parent[NATIVE_DISC_IMAGE_PATH_MAX];
 	if (!NativePath_Join(target, sizeof(target), NativeStr8_FromCString(s_romImport.directory), NativeStr8_FromCString(name)))
 	{
@@ -122,7 +105,7 @@ static enum NativeRomImportResult RomImport_Install(struct RomCache *cache, stru
 	strcpy(strrchr(cue.expected, '.'), ".cue");
 	if (!SDL_EnumerateDirectory(parent, RomImport_FindCue, &cue)) { return ROM_IMPORT_IO_ERROR; }
 	SDL_PathInfo info;
-	if (duplicate)
+	if (duplicate == ROM_DUPLICATE_SAME_NAME)
 	{
 		if (!cue.source[0] || SDL_GetPathInfo(cue.target, &info)) { return ROM_IMPORT_ALREADY_PRESENT; }
 		char *partner = NativeExternalFile_Stage(cue.target, RomImport_CopyCue, cue.source);
@@ -160,9 +143,10 @@ static enum NativeRomImportResult RomImport_Run(void)
 
 	struct RomCache cache = {0};
 	enum NativeRomImportResult result = ROM_IMPORT_IO_ERROR;
-	if (RomCache_Prepare(&cache, &s_romImport.next, s_romImport.directory))
+	struct RomScan scan = {.catalog = &s_romImport.next, .source = &file, .cancel = &s_romImport.cancel};
+	if (RomCache_Prepare(&cache, &scan, s_romImport.directory))
 	{
-		result = RomImport_Install(&cache, &file);
+		result = RomImport_Install(&cache, &file, scan.duplicate);
 		if (result == ROM_IMPORT_ADDED || result == ROM_IMPORT_ALREADY_PRESENT) { RomCache_Commit(&cache); }
 	}
 	SDL_free(cache.records);

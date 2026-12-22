@@ -34,7 +34,8 @@ enum NativeRomStatus NativeRom_Identify(const char *path, struct NativeRomFile *
 // Apply the same selection rule to a new import and a full directory scan.
 bool NativeRom_Consider(struct NativeRomCatalog *catalog, const struct NativeRomFile *file);
 // Reuses ID and CRC32 for unchanged files. Remove ROMS/.expanded-rom-cache to force a fresh scan.
-// A missing ROMS directory is an empty catalog. A failed scan keeps the previous snapshot.
+// Skip unreadable BINs and retry them on the next scan. Missing ROMS means an empty catalog.
+// A directory enumeration failure keeps the previous snapshot.
 bool NativeRom_Scan(struct NativeRomCatalog *catalog, const char *assetsDir);
 
 #endif

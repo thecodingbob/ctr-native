@@ -1,9 +1,13 @@
 #include "shared/ctr_test_disc.h"
 #include <platform/native_disc_image.c>
 #include <platform/native_external_file.h>
+#include <platform/native_rom_import.h>
 
 static bool s_blockBin;
 static int s_binOpens;
+static bool s_cancelScan;
+static int s_scanReads;
+static SDL_IOStream *s_scanStream;
 
 static bool TestImport_Publish(char *temporary, const char *path)
 {
@@ -17,12 +21,27 @@ static bool TestImport_Publish(char *temporary, const char *path)
 static SDL_IOStream *TestImport_Open(const char *path, const char *mode)
 {
 	if (SDL_strcasestr(path, ".bin")) { s_binOpens++; }
-	return SDL_IOFromFile(path, mode);
+	SDL_IOStream *stream = SDL_IOFromFile(path, mode);
+	if (s_cancelScan && SDL_strstr(path, "/ROMS/A.bin")) { s_scanStream = stream; }
+	return stream;
+}
+
+// Disc parsing is included above the hook. Only the checksum loop reads this stream here.
+static size_t TestImport_Read(SDL_IOStream *stream, void *data, size_t size)
+{
+	size_t count = SDL_ReadIO(stream, data, size);
+	if (s_cancelScan && stream == s_scanStream && ++s_scanReads == 1)
+	{
+		NativeRomImport_Cancel();
+	}
+	return count;
 }
 
 #define NativeExternalFile_PublishNew TestImport_Publish
 #define SDL_IOFromFile TestImport_Open
+#define SDL_ReadIO TestImport_Read
 #include <platform/native_rom_catalog.c>
+#undef SDL_ReadIO
 #undef SDL_IOFromFile
 #undef NativeExternalFile_PublishNew
 
@@ -138,6 +157,43 @@ static void TestImport_Install(const char *dir)
 	SDL_RemovePath(cue);
 }
 
+static void TestImport_Refresh(const char *dir)
+{
+	CTR_TEST_SECTION("cancellation and duplicate detection without cache records");
+	char roms[1024], cache[1024], source[1024], target[1024];
+	snprintf(roms, sizeof(roms), "%s/ROMS/", s_assets);
+	snprintf(cache, sizeof(cache), "%s/ROMS/%s", s_assets, ROM_CACHE_NAME);
+	snprintf(source, sizeof(source), "%srenamed.bin", dir);
+	snprintf(target, sizeof(target), "%s/ROMS/renamed.bin", s_assets);
+	TestDisc_Create(roms, "A.bin", 64, 'A', s_usBoot);
+	TestDisc_Create(roms, "B.bin", 18, 'B', s_usBoot);
+	if (!SDL_CopyFile(s_target, source)) { CtrTest_Bail("cannot create duplicate"); }
+
+	size_t oldSize, newSize;
+	void *before = SDL_LoadFile(cache, &oldSize);
+	if (!before) { CtrTest_Bail("missing warm cache"); }
+	s_binOpens = 0;
+	s_cancelScan = true;
+	enum NativeRomImportResult result = TestImport_Accept(source);
+	s_cancelScan = false;
+	s_scanStream = NULL;
+	CTR_TEST_CHECK(result == ROM_IMPORT_CANCELLED && s_scanReads == 1 && s_binOpens == 2,
+	               "cancel stops the first CRC after one block and skips the next BIN");
+	CTR_TEST_CHECK(!strcmp(NativeRom_Filename(&s_catalog.files[NATIVE_DISC_IMAGE_BASE]), "My Disc.BIN"),
+	               "cancel leaves the previous catalog active");
+	void *after = SDL_LoadFile(cache, &newSize);
+	CTR_TEST_CHECK(after && oldSize == newSize && !memcmp(before, after, oldSize), "cancel leaves the disk cache intact");
+	SDL_free(before);
+	SDL_free(after);
+
+	if (!SDL_RemovePath(cache) || !SDL_CreateDirectory(cache)) { CtrTest_Bail("cannot disable cache"); }
+	SDL_PathInfo info;
+	CTR_TEST_CHECK(TestImport_Accept(source) == ROM_IMPORT_ALREADY_PRESENT && !SDL_GetPathInfo(target, &info) &&
+	               !strcmp(NativeRom_Filename(&s_catalog.files[NATIVE_DISC_IMAGE_BASE]), "A.bin"),
+	               "a non-winning installed copy still prevents a duplicate without a cache");
+	SDL_RemovePath(source);
+}
+
 int main(void)
 {
 	char dir[768];
@@ -149,6 +205,7 @@ int main(void)
 	NativeExternalFile_RemoveTree(s_assets);
 	TestImport_Validation(dir);
 	TestImport_Install(dir);
+	TestImport_Refresh(dir);
 	NativeRomImport_Shutdown();
 	NativeExternalFile_RemoveTree(s_assets);
 	CtrTestScratch_Remove("test-rom-import", "My Disc.BIN");

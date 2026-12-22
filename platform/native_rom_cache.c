@@ -1,6 +1,7 @@
 // Included by native_rom_catalog.c. The cache stores observations, never a
 // verification decision or a slot number, so catalog changes apply on every scan.
 #include <platform/native_external_file.h>
+#include <platform/native_log.h>
 
 #define ROM_CACHE_NAME ".expanded-rom-cache"
 #define ROM_CACHE_VERSION "CTRROM01"
@@ -91,7 +92,40 @@ static void RomCache_Set(struct RomCacheRecord *entry, const SDL_PathInfo *info,
 	entry->digest = RomCache_Digest(entry);
 }
 
-static bool RomCache_ScanFile(struct NativeRomCatalog *catalog, const char *dir, const char *name,
+enum RomDuplicate
+{
+	ROM_DUPLICATE_NONE,
+	ROM_DUPLICATE_OTHER_NAME,
+	ROM_DUPLICATE_SAME_NAME,
+};
+
+struct RomScan
+{
+	struct NativeRomCatalog *catalog;
+	SDL_AtomicInt *cancel;
+	const struct NativeRomFile *source;
+	enum RomDuplicate duplicate;
+};
+
+static bool RomScan_Cancelled(const struct RomScan *scan)
+{
+	return scan->cancel && SDL_GetAtomicInt(scan->cancel);
+}
+
+static void RomScan_Consider(struct RomScan *scan, const struct NativeRomFile *file)
+{
+	// An installed copy can match the import even when another BIN wins the slot.
+	const struct NativeRomFile *source = scan->source;
+	if (source && file->id == source->id && file->crc32 == source->crc32 &&
+	    scan->duplicate != ROM_DUPLICATE_SAME_NAME)
+	{
+		scan->duplicate = !strcmp(NativeRom_Filename(file), NativeRom_Filename(source))
+		    ? ROM_DUPLICATE_SAME_NAME : ROM_DUPLICATE_OTHER_NAME;
+	}
+	NativeRom_Consider(scan->catalog, file);
+}
+
+static bool RomCache_ScanFile(struct RomScan *scan, const char *dir, const char *name,
                               struct RomCacheRecord *entry, bool *dirty)
 {
 	struct NativeRomFile file = {0};
@@ -112,15 +146,15 @@ static bool RomCache_ScanFile(struct NativeRomCatalog *catalog, const char *dir,
 		{
 			file.crc32 = entry->crc32;
 			file.status = NativeRom_Verify(file.id, file.crc32);
-			NativeRom_Consider(catalog, &file);
+			RomScan_Consider(scan, &file);
 			return true;
 		}
 	}
 
 	char boot[ROM_BOOT_BYTES] = {0};
-	file.status = NativeRom_Inspect(file.path, &file, boot, NULL);
+	file.status = NativeRom_Inspect(file.path, &file, boot, scan->cancel);
 	if (file.status == NATIVE_ROM_IO_ERROR) { return false; }
-	NativeRom_Consider(catalog, &file);
+	if (file.status != NATIVE_ROM_UNKNOWN) { RomScan_Consider(scan, &file); }
 	*dirty = true;
 	if (entry) { RomCache_Set(entry, &info, name, boot, &file); }
 	return true;
@@ -132,9 +166,9 @@ static void NativeRom_Clear(struct NativeRomCatalog *catalog)
 	for (int id = 0; id < NATIVE_DISC_IMAGE_COUNT; id++) { catalog->files[id].id = id; }
 }
 
-static bool RomCache_Prepare(struct RomCache *cache, struct NativeRomCatalog *catalog, const char *dir)
+static bool RomCache_Prepare(struct RomCache *cache, struct RomScan *scan, const char *dir)
 {
-	NativeRom_Clear(catalog);
+	NativeRom_Clear(scan->catalog);
 	int count;
 	char **names = SDL_GlobDirectory(dir, "*.bin", SDL_GLOB_CASEINSENSITIVE, &count);
 	if (!names) { return false; }
@@ -149,19 +183,21 @@ static bool RomCache_Prepare(struct RomCache *cache, struct NativeRomCatalog *ca
 		if (cache->records) { cache->dirty = !RomCache_Load(cache->path, names, count, cache->records); }
 	}
 
-	bool ok = true;
 	for (int i = 0; i < count; i++)
 	{
+		if (RomScan_Cancelled(scan)) { break; }
 		struct RomCacheRecord *entry = cache->records ? &cache->records[i] : NULL;
-		if (!RomCache_ScanFile(catalog, dir, names[i], entry, &cache->dirty))
+		if (!RomCache_ScanFile(scan, dir, names[i], entry, &cache->dirty))
 		{
-			ok = false;
-			break;
+			if (RomScan_Cancelled(scan)) { break; }
+			fprintf(stderr, NATIVE_LOG_PREFIX "Warning: skipping unreadable ROM: %s/%s\n", dir, names[i]);
+			if (entry && entry->name[0]) { cache->dirty = true; }
+			continue;
 		}
 		if (entry && entry->name[0]) { cache->records[cache->count++] = *entry; }
 	}
 	SDL_free(names);
-	return ok;
+	return !RomScan_Cancelled(scan);
 }
 
 static void RomCache_Commit(const struct RomCache *cache)
@@ -203,7 +239,8 @@ bool NativeRom_Scan(struct NativeRomCatalog *catalog, const char *assetsDir)
 	else
 	{
 		struct RomCache cache = {0};
-		bool ok = info.type == SDL_PATHTYPE_DIRECTORY && RomCache_Prepare(&cache, &next, dir);
+		struct RomScan scan = {.catalog = &next};
+		bool ok = info.type == SDL_PATHTYPE_DIRECTORY && RomCache_Prepare(&cache, &scan, dir);
 		if (ok) { RomCache_Commit(&cache); }
 		SDL_free(cache.records);
 		if (!ok) { return false; }

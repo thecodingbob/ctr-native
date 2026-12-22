@@ -1,6 +1,7 @@
 #include "shared/ctr_test_disc.h"
 #include <platform/native_disc_image.c>
 static int s_binOpens;
+static bool s_blockPal;
 static char s_lastBin[NATIVE_DISC_IMAGE_PATH_MAX];
 
 static SDL_IOStream *TestRom_Open(const char *path, const char *mode)
@@ -9,6 +10,7 @@ static SDL_IOStream *TestRom_Open(const char *path, const char *mode)
 	if (extension && !SDL_strcasecmp(extension, ".bin"))
 	{
 		s_binOpens++;
+		if (s_blockPal && SDL_strstr(path, "eu.BIN")) { return NULL; }
 		SDL_strlcpy(s_lastBin, path, sizeof(s_lastBin));
 	}
 	return SDL_IOFromFile(path, mode);
@@ -130,7 +132,14 @@ static void TestRom_Scan(void)
 	TestDisc_Create(dir, "A.cue", 18, 'U', us);
 	u32 generation = NativeDiscImage_Generation();
 	s_binOpens = 0;
+	s_blockPal = true;
 	CTR_TEST_CHECK(NativeRom_Scan(&catalog, assets) && s_binOpens == 4, "cold scan opens each BIN just once");
+	CTR_TEST_CHECK(base->status == NATIVE_ROM_MISMATCH && pal->status == NATIVE_ROM_MISSING,
+	               "an unreadable PAL does not hide the usable base");
+	s_blockPal = false;
+	s_binOpens = 0;
+	CTR_TEST_CHECK(NativeRom_Scan(&catalog, assets) && s_binOpens == 1 && SDL_strstr(s_lastBin, "eu.BIN"),
+	               "only the failed image is retried when it becomes readable");
 	CTR_TEST_CHECK(base->status == NATIVE_ROM_MISMATCH && !strcmp(NativeRom_Filename(base), "my disc.BiN"),
 	               "select the first known BIN by name even without a verified copy");
 	CTR_TEST_CHECK(pal->status == NATIVE_ROM_MISMATCH && !strcmp(NativeRom_Filename(pal), "eu.BIN"),
