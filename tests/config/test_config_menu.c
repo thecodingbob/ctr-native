@@ -794,16 +794,17 @@ static void TestNavigation(void)
 	               "the Audio section title uses the same catalog entry as its navigation row");
 	CTR_TEST_CHECK(strcmp(Config_SectionLabel("Unmigrated"), "Unmigrated") == 0,
 	               "an unmigrated section retains its existing label");
-	const char *groups[][5] = {
-		{"System", "Audio", "Language", "Controls", "Graphics"},
-		{"Game", "Adventure", "General", "Unlocks"},
-		{"Modifiers", "Vehicle", "Weapons", NULL},
+	const char *groups[][8] = {
+		{"System", "Video", "Graphics", "Audio", "Controls", "Language"},
+		{"Game", "General", "Interface", "Race", "Multiplayer", "Adventure", "Unlocks"},
+		{"Modifiers", "Vehicle", "Weapons", "Masks"},
 	};
 	for (size_t group = 0; group < len(groups); group++)
 	{
 		SelectNavigation(groups[group][0]);
 		count = Config_NavigationEntries(entries);
-		int expected = group == 0 ? 4 : (groups[group][3] != NULL ? 3 : 2);
+		int expected = 0;
+		while (groups[group][expected + 1] != NULL) { expected++; }
 		CTR_TEST_CHECK(count == expected, "each group exposes its expected subsections");
 		for (int i = 0; i < count; i++)
 		{
@@ -813,9 +814,24 @@ static void TestNavigation(void)
 		UpdateMenu();
 	}
 	g_config.developerHacksEnabled = true;
+	SetInput(0, 0);
+	UpdateMenu();
 	count = Config_NavigationEntries(entries);
 	CTR_TEST_CHECK(count == 6 && strcmp(entries[5]->key, CONFIG_SECTION_DEVELOPER_HACKS) == 0,
 	               "developer hacks appear at the end only when enabled");
+
+	int section = 0;
+	for (size_t i = 0; i < len(s_configNavigation); i++)
+	{
+		const ConfigEntry *entry = &s_configNavigation[i];
+		if (entry->type == CFG_SUBSECTION || strcmp(entry->key, CONFIG_SECTION_PROFILE) == 0)
+		{
+			continue;
+		}
+		CTR_TEST_CHECK(Config_IsSection(section, entry->key), "configuration sections follow menu order");
+		section++;
+	}
+	CTR_TEST_CHECK(section == s_numSections, "each section occupies one contiguous range");
 	g_config = s_initialConfig;
 }
 
@@ -1186,9 +1202,9 @@ static void TestAvailability(void)
 		"skip_hints", "boss_cutscenes", "increase_draw_distance", "live_pause_background", "dithering",
 		"fullscreen", "vsync", "frame_rate", "aspect_ratio", "render_scale", "smooth_scaling",
 		"fxaa", "texture_filtering", "anisotropic_filtering", "renderer",
-		"allow_oxide_station_multiplayer", "allow_race_tracks_in_battle",
-		"extended_multiplayer", "bot_selection_mode", "mask_mode",
-		"expanded_options", "save_anywhere", "unlock_all_characters", "unlock_nitros_oxide", "unlock_cup_difficulties", "unlock_turbo_track", "unlock_all_battle_arenas",
+		"allow_oxide_station", "allow_race_tracks_in_battle",
+		"extended", "bot_selection_mode", "mode",
+		"expanded_options", "save_anywhere", "all_characters", "nitros_oxide", "cup_difficulties", "turbo_track", "all_battle_arenas",
 		"disable_split_screen_lod",
 	};
 	for (int i = 0; i < g_numConfigEntries; i++)
@@ -1234,7 +1250,7 @@ static void TestEditing(enum ConfigMenuContext context)
 		else
 		{
 			*(int *)entry->valuePtr = entry->min + entry->step;
-			snprintf(expectedBuffer, sizeof(expectedBuffer), strcmp(entry->key, "race_kart_count") == 0 ? "%d" : "%d%%", EntryValue(entry));
+			snprintf(expectedBuffer, sizeof(expectedBuffer), strcmp(entry->key, "kart_count") == 0 ? "%d" : "%d%%", EntryValue(entry));
 			expectedText = expectedBuffer;
 		}
 		const int before = EntryValue(entry);
@@ -1474,7 +1490,7 @@ static void TestAudio(enum ConfigMenuContext context, int gameMode)
 	int audioEntry = -1;
 	for (int i = 0; i < g_numConfigEntries; i++)
 	{
-		if (strcmp(g_configEntries[i].key, "audio") == 0)
+		if (g_configEntries[i].type == CFG_ACTION && strcmp(g_configEntries[i].section, CONFIG_SECTION_AUDIO) == 0)
 		{
 			audioEntry = i;
 		}

@@ -20,7 +20,7 @@ Start a familiar Adventure in **Vanilla**, or choose **Expanded** to take on bos
 with a friend, shuffle where warp pads lead, or race with giant karts and reversed steering.
 Both profiles are starting points. You can change individual settings as you play.
 
-|                          [Widescreen racing](docs/features/OPTIONS.md#graphics)                          |                          [Two-player Adventure](docs/features/2P_ADVENTURE.md)                           |
+|                          [Widescreen racing](docs/features/OPTIONS.md#video)                          |                          [Two-player Adventure](docs/features/2P_ADVENTURE.md)                           |
 |:--------------------------------------------------------------------------------------------------------:|:--------------------------------------------------------------------------------------------------------:|
 |        <img src="docs/features/images/widescreen-racing.jpg" width="480" alt="Widescreen racing">        |        <img src="docs/features/images/2p-adventure.jpg" width="480" alt="Split-screen Adventure">        |
 |                      **[Adventure Randomizer](docs/features/CUSTOM_ADVENTURES.md)**                      |                              **[Chaos in action](docs/features/CHAOS.md)**                               |
@@ -38,7 +38,7 @@ Both profiles are starting points. You can change individual settings as you pla
   and choose from a larger roster when you start a new Adventure.
 - **[Chaos Mode](docs/features/CHAOS.md)** — Race with reversed steering, giant karts or explosive crates.
   Choose the effects and what triggers them in Adventure, Arcade, VS and Battle.
-- **[Up to 16 karts](docs/features/OPTIONS.md#general)** — Set the grid size for Arcade and Adventure races and cups.
+- **[Up to 16 karts](docs/features/OPTIONS.md#race)** — Set the grid size for Arcade and Adventure races and cups.
 - **Custom cups and Arcade challenges** — Build your own cups or play individual Relic Races, CTR Challenges
   and Crystal Challenges directly from Arcade.
 - **[Custom tracks and characters](docs/features/CUSTOM_CONTENT.md)** — Import a folder or an Xdelta patch

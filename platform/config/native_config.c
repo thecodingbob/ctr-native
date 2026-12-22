@@ -95,31 +95,124 @@ static const NativeConfig s_defaults = {
 #include "native_config_defaults.inc"
 };
 
+#define CONFIG_SECTION(id, name, parent, label, type) const char CONFIG_SECTION_##id[] = name;
+#include <platform/config/native_config_sections.inc>
+#undef CONFIG_SECTION
+
 const ConfigEntry g_configEntries[] = {
-
     {
-        .section = CONFIG_SECTION_LANGUAGE, .key = "audio", .lngKey = LNG_EXPANDED_CONFIG_AUDIO,
-        .type = CFG_ENUM, .valuePtr = &g_config.voiceLanguage,
-        .enumValues = kLanguageValues, .numEnumValues = sizeof(kLanguageValues) / sizeof(kLanguageValues[0]),
+        .section = CONFIG_SECTION_VIDEO,
+        .key = "fullscreen",
         .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_FULLSCREEN,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.fullscreen
     },
     {
-        .section = CONFIG_SECTION_LANGUAGE, .key = "text", .lngKey = LNG_EXPANDED_CONFIG_TEXT,
-        .type = CFG_ENUM, .valuePtr = &g_config.textLanguage,
-        .enumValues = kLanguageValues, .numEnumValues = sizeof(kLanguageValues) / sizeof(kLanguageValues[0]),
+        .section = CONFIG_SECTION_VIDEO,
+        .key = "aspect_ratio",
         .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_ASPECT_RATIO,
+        .type = CFG_ENUM,
+        .valuePtr = &g_config.aspectRatio,
+        .enumValues = kAspectRatioValues,
+        .numEnumValues = NUM_ASPECT_RATIOS
     },
     {
-        .section = CONFIG_SECTION_LANGUAGE, .key = "retail_priority", .lngKey = LNG_EXPANDED_CONFIG_RETAIL_PRIORITY,
-        .type = CFG_ENUM, .valuePtr = &g_config.retailTextPriority,
-        .enumValues = kRetailTextPriorityValues, .numEnumValues = sizeof(kRetailTextPriorityValues) / sizeof(kRetailTextPriorityValues[0]),
+        .section = CONFIG_SECTION_VIDEO,
+        .key = "frame_rate",
         .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_FRAME_RATE,
+        .type = CFG_ENUM,
+        .valuePtr = &g_config.frameRate,
+        .enumValues = kFrameRateValues,
+        .numEnumValues = sizeof(kFrameRateValues) / sizeof(kFrameRateValues[0])
     },
     {
-        .section = CONFIG_SECTION_LANGUAGE, .key = "export_active_language",
-        .lngKey = LNG_EXPANDED_EXPORT_ACTIVE_LANGUAGE, .type = CFG_ACTION, .availableDuringPause = true,
+        .section = CONFIG_SECTION_VIDEO,
+        .key = "vsync",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_VSYNC,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.vsync
     },
-
+    {
+        .section = CONFIG_SECTION_VIDEO,
+        .key = "render_scale",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_RENDER_SCALE,
+        .type = CFG_ENUM,
+        .valuePtr = &g_config.renderScale,
+        .enumValues = kRenderScaleValues,
+        .numEnumValues = NUM_RENDER_SCALES
+    },
+    {
+        .section = CONFIG_SECTION_VIDEO,
+        .key = "smooth_scaling",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_SMOOTH_SCALING,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.smoothScaling
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "renderer",
+        .validateEnum = true,
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_RENDERER,
+        .type = CFG_ENUM,
+        .valuePtr = &g_config.requestedRenderer,
+        .enumValues = kRendererValues,
+        .numEnumValues = sizeof(kRendererValues) / sizeof(kRendererValues[0])
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "increase_draw_distance",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_DRAW_DISTANCE,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.increaseDrawDistance
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "disable_split_screen_lod",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_MULTIPLAYER_QUALITY,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.disableSplitScreenLod
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "dithering",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_DITHERING,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.dithering
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "texture_filtering",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_TEXTURE_FILTERING,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.textureFiltering
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "anisotropic_filtering",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_ANISOTROPIC_FILTERING,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.anisotropicFiltering
+    },
+    {
+        .section = CONFIG_SECTION_GRAPHICS,
+        .key = "fxaa",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_FXAA,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.fxaa
+    },
     {
         .section = CONFIG_SECTION_AUDIO,
         .key = "audio",
@@ -127,7 +220,7 @@ const ConfigEntry g_configEntries[] = {
         .type = CFG_ACTION,
         .availableDuringPause = true,
     },
-    // The Audio screen draws and edits these itself; they are listed only so config.ini keeps them.
+    // The dedicated Audio screen edits these values directly. Keep them here for INI persistence.
     {
         .section = CONFIG_SECTION_AUDIO, .key = "fx_volume", .lngKey = LNG_EXPANDED_CONFIG_AUDIO,
         .type = CFG_INT, .valuePtr = &g_config.audioFxVolume,
@@ -159,14 +252,29 @@ const ConfigEntry g_configEntries[] = {
         .type = CFG_ACTION,
     },
     {
-        .section = CONFIG_SECTION_CUSTOM_TRACKS,
-        .key = "custom_tracks",
+        .section = CONFIG_SECTION_LANGUAGE, .key = "audio", .lngKey = LNG_EXPANDED_CONFIG_AUDIO,
+        .type = CFG_ENUM, .valuePtr = &g_config.voiceLanguage,
+        .enumValues = kLanguageValues, .numEnumValues = sizeof(kLanguageValues) / sizeof(kLanguageValues[0]),
         .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_CUSTOM_TRACKS,
-        .type = CFG_ACTION,
     },
     {
-        .section = "General",
+        .section = CONFIG_SECTION_LANGUAGE, .key = "text", .lngKey = LNG_EXPANDED_CONFIG_TEXT,
+        .type = CFG_ENUM, .valuePtr = &g_config.textLanguage,
+        .enumValues = kLanguageValues, .numEnumValues = sizeof(kLanguageValues) / sizeof(kLanguageValues[0]),
+        .availableDuringPause = true,
+    },
+    {
+        .section = CONFIG_SECTION_LANGUAGE, .key = "retail_priority", .lngKey = LNG_EXPANDED_CONFIG_RETAIL_PRIORITY,
+        .type = CFG_ENUM, .valuePtr = &g_config.retailTextPriority,
+        .enumValues = kRetailTextPriorityValues, .numEnumValues = sizeof(kRetailTextPriorityValues) / sizeof(kRetailTextPriorityValues[0]),
+        .availableDuringPause = true,
+    },
+    {
+        .section = CONFIG_SECTION_LANGUAGE, .key = "export_active_language",
+        .lngKey = LNG_EXPANDED_EXPORT_ACTIVE_LANGUAGE, .type = CFG_ACTION, .availableDuringPause = true,
+    },
+    {
+        .section = CONFIG_SECTION_GENERAL,
         .key = "skip_intro",
         .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_SKIP_INTROS,
@@ -174,15 +282,7 @@ const ConfigEntry g_configEntries[] = {
         .valuePtr = &g_config.skipIntro
     },
     {
-        .section = "General",
-        .key = "remember_camera",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_REMEMBER_CAMERA,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.rememberCamera
-    },
-    {
-        .section = "General",
+        .section = CONFIG_SECTION_GENERAL,
         .key = "skip_podium_ceremonies",
         .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_SKIP_PODIUM,
@@ -190,7 +290,36 @@ const ConfigEntry g_configEntries[] = {
         .valuePtr = &g_config.skipPodiumCeremonies
     },
     {
-        .section = "General",
+        .section = CONFIG_SECTION_GENERAL,
+        .key = "expanded_modes",
+        .lngKey = LNG_EXPANDED_CONFIG_EXPANDED_MODES,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.expandedModes
+    },
+    {
+        .section = CONFIG_SECTION_GENERAL,
+        .key = "engine_selection",
+        .lngKey = LNG_EXPANDED_CONFIG_ENGINE_SELECTION,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.engineSelection
+    },
+    {
+        .section = CONFIG_SECTION_GENERAL,
+        .key = "extra_difficulty_levels",
+        .lngKey = LNG_EXPANDED_CONFIG_EXTRA_DIFFICULTY,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.extraDifficultyLevels
+    },
+    {
+        .section = CONFIG_SECTION_INTERFACE,
+        .key = "remember_camera",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_REMEMBER_CAMERA,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.rememberCamera
+    },
+    {
+        .section = CONFIG_SECTION_INTERFACE,
         .key = "loading_screen",
         .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_LOADING_SCREEN,
@@ -200,7 +329,7 @@ const ConfigEntry g_configEntries[] = {
         .numEnumValues = sizeof(kLoadingScreenValues) / sizeof(kLoadingScreenValues[0]),
     },
     {
-        .section = "General",
+        .section = CONFIG_SECTION_INTERFACE,
         .key = "menu_animation_speed",
         .lngKey = LNG_EXPANDED_CONFIG_MENU_ANIMATION_SPEED,
         .type = CFG_ENUM,
@@ -209,7 +338,7 @@ const ConfigEntry g_configEntries[] = {
         .numEnumValues = NUM_MENU_ANIMATION_SPEEDS,
     },
     {
-        .section = "General",
+        .section = CONFIG_SECTION_INTERFACE,
         .key = "show_reserves_meter",
         .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_SHOW_RESERVES,
@@ -217,32 +346,16 @@ const ConfigEntry g_configEntries[] = {
         .valuePtr = &g_config.showReservesMeter
     },
     {
-        .section = "General",
-        .key = "allow_oxide_station_multiplayer",
-    	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_OXIDE_MULTIPLAYER,
+        .section = CONFIG_SECTION_INTERFACE,
+        .key = "live_pause_background",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_LIVE_PAUSE_BACKGROUND,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.allowOxideStationMultiplayer
+        .valuePtr = &g_config.livePauseBackground
     },
     {
-        .section = "General",
-        .key = "allow_race_tracks_in_battle",
-    	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_RACE_TRACKS_BATTLE,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.allowRaceTracksInBattle
-    },
-    {
-        .section = "General",
-        .key = "extended_multiplayer",
-    	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_EXTENDED_MULTIPLAYER,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.extendedMultiplayer
-    },
-    {
-        .section = "General",
-        .key = "race_kart_count",
+        .section = CONFIG_SECTION_RACE,
+        .key = "kart_count",
         .lngKey = LNG_EXPANDED_CONFIG_RACE_KART_COUNT,
         .type = CFG_INT,
         .valuePtr = &g_config.raceKartCount,
@@ -252,55 +365,48 @@ const ConfigEntry g_configEntries[] = {
         .intSuffix = ""
     },
     {
-        .section = "General",
+        .section = CONFIG_SECTION_RACE,
         .key = "bot_selection_mode",
-    	.availableDuringPause = true,
+        .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_BOT_SELECTION,
         .type = CFG_ENUM,
         .valuePtr = &g_config.botSelectionMode,
         .enumValues = kBotSelectionModeValues,
         .numEnumValues = NUM_BOT_SELECTION_MODES
     },
-      {
-        .section = "General",
-        .key = "mask_mode",
-      	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_MASK_MODE,
-        .type = CFG_ENUM,
-        .valuePtr = &g_config.maskMode,
-        .enumValues = kMaskModeValues,
-        .numEnumValues = NUM_MASK_MODES
-      },
     {
-        .section = "General",
-        .key = "auto_end_race_when_others_finish",
+        .section = CONFIG_SECTION_RACE,
+        .key = "auto_end_when_others_finish",
         .lngKey = LNG_EXPANDED_CONFIG_AUTO_END_RACES,
         .type = CFG_BOOL,
         .valuePtr = &g_config.autoEndRaceWhenOthersFinish
     },
     {
-        .section = "General",
-        .key = "extra_difficulty_levels",
-        .lngKey = LNG_EXPANDED_CONFIG_EXTRA_DIFFICULTY,
+        .section = CONFIG_SECTION_MULTIPLAYER,
+        .key = "extended",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_EXTENDED_MULTIPLAYER,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.extraDifficultyLevels
+        .valuePtr = &g_config.extendedMultiplayer
     },
     {
-        .section = "General",
-        .key = "engine_selection",
-        .lngKey = LNG_EXPANDED_CONFIG_ENGINE_SELECTION,
+        .section = CONFIG_SECTION_MULTIPLAYER,
+        .key = "allow_oxide_station",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_OXIDE_MULTIPLAYER,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.engineSelection
+        .valuePtr = &g_config.allowOxideStationMultiplayer
     },
     {
-        .section = "General",
-        .key = "expanded_modes",
-        .lngKey = LNG_EXPANDED_CONFIG_EXPANDED_MODES,
+        .section = CONFIG_SECTION_MULTIPLAYER,
+        .key = "allow_race_tracks_in_battle",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_RACE_TRACKS_BATTLE,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.expandedModes
+        .valuePtr = &g_config.allowRaceTracksInBattle
     },
     {
-        .section = "Adventure",
+        .section = CONFIG_SECTION_ADVENTURE,
         .key = "skip_hints",
         .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_SKIP_HINTS,
@@ -308,7 +414,7 @@ const ConfigEntry g_configEntries[] = {
         .valuePtr = &g_config.skipHints
     },
     {
-        .section = "Adventure",
+        .section = CONFIG_SECTION_ADVENTURE,
         .key = "boss_cutscenes",
         .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_BOSS_CUTSCENES,
@@ -318,37 +424,77 @@ const ConfigEntry g_configEntries[] = {
         .numEnumValues = NUM_BOSS_CUTSCENE_MODES
     },
     {
-        .section = "Adventure",
+        .section = CONFIG_SECTION_ADVENTURE,
         .key = "expanded_options",
-    	.availableDuringPause = true,
+        .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_EXPANDED_OPTIONS,
         .type = CFG_BOOL,
         .valuePtr = &g_config.expandedAdventureOptions
     },
     {
-        .section = "Adventure",
+        .section = CONFIG_SECTION_ADVENTURE,
         .key = "save_anywhere",
-    	.availableDuringPause = true,
+        .availableDuringPause = true,
         .lngKey = LNG_EXPANDED_CONFIG_SAVE_ANYWHERE,
         .type = CFG_BOOL,
         .valuePtr = &g_config.saveAnywhere
     },
     {
-        .section = "Adventure",
+        .section = CONFIG_SECTION_ADVENTURE,
         .key = "unlock_all_gates",
         .lngKey = LNG_EXPANDED_CONFIG_OPEN_GATES,
         .type = CFG_BOOL,
         .valuePtr = &g_config.unlockAllGates
     },
     {
-        .section = "Adventure",
+        .section = CONFIG_SECTION_ADVENTURE,
         .key = "unlock_all_portals",
         .lngKey = LNG_EXPANDED_CONFIG_OPEN_PORTALS,
         .type = CFG_BOOL,
         .valuePtr = &g_config.unlockAllPortals
     },
     {
-        .section = "Vehicle",
+        .section = CONFIG_SECTION_UNLOCKS,
+        .key = "all_characters",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_CHARACTERS,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.unlockAllCharacters
+    },
+    {
+        .section = CONFIG_SECTION_UNLOCKS,
+        .key = "nitros_oxide",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_OXIDE,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.unlockNitrosOxide
+    },
+    {
+        .section = CONFIG_SECTION_UNLOCKS,
+        .key = "cup_difficulties",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_CUP_DIFFICULTIES,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.unlockCupDifficulties
+    },
+    {
+        .section = CONFIG_SECTION_UNLOCKS,
+        .key = "turbo_track",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_TURBO_TRACK,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.unlockTurboTrack
+    },
+    {
+        .section = CONFIG_SECTION_UNLOCKS,
+        .key = "all_battle_arenas",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_BATTLE_ARENAS,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.unlockAllBattleArenas
+    },
+    {
+        .section = CONFIG_SECTION_VEHICLE,
         .key = "speed_stat_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_SPEED_MULTIPLIER,
         .type = CFG_INT,
@@ -358,7 +504,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 10
     },
     {
-        .section = "Vehicle",
+        .section = CONFIG_SECTION_VEHICLE,
         .key = "gravity_stat_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_GRAVITY_MULTIPLIER,
         .type = CFG_INT,
@@ -368,7 +514,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 10
     },
     {
-        .section = "Vehicle",
+        .section = CONFIG_SECTION_VEHICLE,
         .key = "turn_stat_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_TURN_MULTIPLIER,
         .type = CFG_INT,
@@ -378,7 +524,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 10
     },
     {
-        .section = "Vehicle",
+        .section = CONFIG_SECTION_VEHICLE,
         .key = "jump_stat_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_JUMP_MULTIPLIER,
         .type = CFG_INT,
@@ -388,7 +534,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 10
     },
     {
-        .section = "Vehicle",
+        .section = CONFIG_SECTION_VEHICLE,
         .key = "turbo_reserves_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_RESERVE_MULTIPLIER,
         .type = CFG_INT,
@@ -398,7 +544,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 20
     },
     {
-        .section = "Weapons",
+        .section = CONFIG_SECTION_WEAPONS,
         .key = "missile_speed_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_MISSILE_SPEED,
         .type = CFG_INT,
@@ -408,7 +554,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 20
     },
     {
-        .section = "Weapons",
+        .section = CONFIG_SECTION_WEAPONS,
         .key = "bomb_speed_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_BOMB_SPEED,
         .type = CFG_INT,
@@ -418,7 +564,7 @@ const ConfigEntry g_configEntries[] = {
         .step = 20
     },
     {
-        .section = "Weapons",
+        .section = CONFIG_SECTION_WEAPONS,
         .key = "warpball_speed_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_WARPBALL_SPEED,
         .type = CFG_INT,
@@ -428,17 +574,17 @@ const ConfigEntry g_configEntries[] = {
         .step = 20
     },
     {
-      .section = "Weapons",
-      .key = "tnt_explosion_radius_multiplier",
-      .lngKey = LNG_EXPANDED_CONFIG_TNT_RADIUS,
-      .type = CFG_INT,
-      .valuePtr = &g_config.tntExplosionRadiusMultiplier,
-      .min = 50,
-      .max = 600,
-      .step = 50
+        .section = CONFIG_SECTION_WEAPONS,
+        .key = "tnt_explosion_radius_multiplier",
+        .lngKey = LNG_EXPANDED_CONFIG_TNT_RADIUS,
+        .type = CFG_INT,
+        .valuePtr = &g_config.tntExplosionRadiusMultiplier,
+        .min = 50,
+        .max = 600,
+        .step = 50
     },
     {
-        .section = "Weapons",
+        .section = CONFIG_SECTION_WEAPONS,
         .key = "bomb_explosion_radius_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_BOMB_RADIUS,
         .type = CFG_INT,
@@ -447,49 +593,8 @@ const ConfigEntry g_configEntries[] = {
         .max = 600,
         .step = 50
     },
-      {
-        .section = "Weapons",
-        .key = "mask_protects_from_damage",
-        .lngKey = LNG_EXPANDED_CONFIG_MASK_PROTECTION,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.maskProtectsFromDamage
-      },
-      {
-        .section = "Weapons",
-        .key = "mask_damages_others",
-        .lngKey = LNG_EXPANDED_CONFIG_MASK_DAMAGE,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.maskDamagesOthers
-      },
     {
-        .section = "Weapons",
-        .key = "mask_persists_after_oob",
-        .lngKey = LNG_EXPANDED_CONFIG_MASK_PERSISTENCE,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.maskPersistsAfterOOB
-    },
-    {
-        .section = "Weapons",
-        .key = "mask_duration_multiplier",
-        .lngKey = LNG_EXPANDED_CONFIG_MASK_DURATION,
-        .type = CFG_INT,
-        .valuePtr = &g_config.maskDurationMultiplier,
-        .min = 20,
-        .max = 250,
-        .step = 10
-    },
-    {
-        .section = "Weapons",
-        .key = "mask_extra_speed_multiplier",
-        .lngKey = LNG_EXPANDED_CONFIG_MASK_SPEED,
-        .type = CFG_INT,
-        .valuePtr = &g_config.maskExtraSpeedMultiplier,
-        .min = 0,
-        .max = 300,
-        .step = 20
-    },
-    {
-        .section = "Weapons",
+        .section = CONFIG_SECTION_WEAPONS,
         .key = "clock_duration_multiplier",
         .lngKey = LNG_EXPANDED_CONFIG_CLOCK_DURATION,
         .type = CFG_INT,
@@ -499,172 +604,69 @@ const ConfigEntry g_configEntries[] = {
         .step = 10
     },
     {
-        .section = "Weapons",
+        .section = CONFIG_SECTION_WEAPONS,
         .key = "allow_weapons_during_clock",
         .lngKey = LNG_EXPANDED_CONFIG_CLOCK_WEAPONS,
         .type = CFG_BOOL,
         .valuePtr = &g_config.allowWeaponsDuringClock
     },
     {
-        .section = "Unlocks",
-        .key = "unlock_all_characters",
-    	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_CHARACTERS,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.unlockAllCharacters
-    },
-    {
-        .section = "Unlocks",
-        .key = "unlock_nitros_oxide",
-    	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_OXIDE,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.unlockNitrosOxide
-    },
-    {
-        .section = "Unlocks",
-        .key = "unlock_cup_difficulties",
+        .section = CONFIG_SECTION_MASKS,
+        .key = "mode",
         .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_CUP_DIFFICULTIES,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.unlockCupDifficulties
-    },
-    {
-        .section = "Unlocks",
-        .key = "unlock_turbo_track",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_TURBO_TRACK,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.unlockTurboTrack
-    },
-    {
-        .section = "Unlocks",
-        .key = "unlock_all_battle_arenas",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_UNLOCK_BATTLE_ARENAS,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.unlockAllBattleArenas
-    },
-    {
-        .section = "Graphics",
-        .key = "increase_draw_distance",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_DRAW_DISTANCE,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.increaseDrawDistance
-    },
-    {
-        .section = "Graphics",
-        .key = "live_pause_background",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_LIVE_PAUSE_BACKGROUND,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.livePauseBackground
-    },
-    {
-        .section = "Graphics",
-        .key = "disable_split_screen_lod",
-    	.availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_MULTIPLAYER_QUALITY,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.disableSplitScreenLod
-    },
-    {
-        .section = "Graphics",
-        .key = "dithering",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_DITHERING,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.dithering
-    },
-    {
-        .section = "Graphics",
-        .key = "fullscreen",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_FULLSCREEN,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.fullscreen
-    },
-    {
-        .section = "Graphics",
-        .key = "vsync",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_VSYNC,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.vsync
-    },
-    {
-        .section = "Graphics",
-        .key = "frame_rate",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_FRAME_RATE,
+        .lngKey = LNG_EXPANDED_CONFIG_MASK_MODE,
         .type = CFG_ENUM,
-        .valuePtr = &g_config.frameRate,
-        .enumValues = kFrameRateValues,
-        .numEnumValues = sizeof(kFrameRateValues) / sizeof(kFrameRateValues[0])
+        .valuePtr = &g_config.maskMode,
+        .enumValues = kMaskModeValues,
+        .numEnumValues = NUM_MASK_MODES
     },
     {
-        .section = "Graphics",
-        .key = "aspect_ratio",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_ASPECT_RATIO,
-        .type = CFG_ENUM,
-        .valuePtr = &g_config.aspectRatio,
-        .enumValues = kAspectRatioValues,
-        .numEnumValues = NUM_ASPECT_RATIOS
-    },
-    {
-        .section = "Graphics",
-        .key = "render_scale",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_RENDER_SCALE,
-        .type = CFG_ENUM,
-        .valuePtr = &g_config.renderScale,
-        .enumValues = kRenderScaleValues,
-        .numEnumValues = NUM_RENDER_SCALES
-    },
-    {
-        .section = "Graphics",
-        .key = "smooth_scaling",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_SMOOTH_SCALING,
+        .section = CONFIG_SECTION_MASKS,
+        .key = "protects_from_damage",
+        .lngKey = LNG_EXPANDED_CONFIG_MASK_PROTECTION,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.smoothScaling
+        .valuePtr = &g_config.maskProtectsFromDamage
     },
     {
-        .section = "Graphics",
-        .key = "fxaa",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_FXAA,
+        .section = CONFIG_SECTION_MASKS,
+        .key = "damages_others",
+        .lngKey = LNG_EXPANDED_CONFIG_MASK_DAMAGE,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.fxaa
+        .valuePtr = &g_config.maskDamagesOthers
     },
     {
-        .section = "Graphics",
-        .key = "texture_filtering",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_TEXTURE_FILTERING,
+        .section = CONFIG_SECTION_MASKS,
+        .key = "persists_after_oob",
+        .lngKey = LNG_EXPANDED_CONFIG_MASK_PERSISTENCE,
         .type = CFG_BOOL,
-        .valuePtr = &g_config.textureFiltering
+        .valuePtr = &g_config.maskPersistsAfterOOB
     },
     {
-        .section = "Graphics",
-        .key = "anisotropic_filtering",
-        .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_ANISOTROPIC_FILTERING,
-        .type = CFG_BOOL,
-        .valuePtr = &g_config.anisotropicFiltering
+        .section = CONFIG_SECTION_MASKS,
+        .key = "duration_multiplier",
+        .lngKey = LNG_EXPANDED_CONFIG_MASK_DURATION,
+        .type = CFG_INT,
+        .valuePtr = &g_config.maskDurationMultiplier,
+        .min = 20,
+        .max = 250,
+        .step = 10
     },
     {
-        .section = "Graphics",
-        .key = "renderer",
-        .validateEnum = true,
+        .section = CONFIG_SECTION_MASKS,
+        .key = "extra_speed_multiplier",
+        .lngKey = LNG_EXPANDED_CONFIG_MASK_SPEED,
+        .type = CFG_INT,
+        .valuePtr = &g_config.maskExtraSpeedMultiplier,
+        .min = 0,
+        .max = 300,
+        .step = 20
+    },
+    {
+        .section = CONFIG_SECTION_CUSTOM_TRACKS,
+        .key = "custom_tracks",
         .availableDuringPause = true,
-        .lngKey = LNG_EXPANDED_CONFIG_RENDERER,
-        .type = CFG_ENUM,
-        .valuePtr = &g_config.requestedRenderer,
-        .enumValues = kRendererValues,
-        .numEnumValues = sizeof(kRendererValues) / sizeof(kRendererValues[0])
+        .lngKey = LNG_EXPANDED_CONFIG_CUSTOM_TRACKS,
+        .type = CFG_ACTION,
     },
     {
         .section = CONFIG_SECTION_DEVELOPER_HACKS,
