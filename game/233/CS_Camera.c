@@ -360,7 +360,10 @@ void CS_Podium_PlayAwardVoice(int model)
 		hintID += ADV_MASK_HINT_UKA_UKA_XA_OFFSET;
 	}
 
-	CDSYS_XAPauseForce();
+	if (CS_XA_STATE != XA_IDLE)
+	{
+		CDSYS_XAPauseForce();
+	}
 	CDSYS_XAPlay(1, hintID);
 }
 
@@ -488,6 +491,8 @@ void CS_Camera_ThTick_Podium(struct Thread *th)
 		gGT = GAME_TRACKER;
 		if ((gGT->gameMode1 & ADVENTURE_MODE) != 0)
 		{
+			// The next scene or award may have no voice to replace the podium music.
+			CDSYS_XAPauseForce();
 			CS_PRIZE_DROP_READY = 1;
 			rewardId = gGT->podiumRewardID;
 			gGT->numWinners = 0;
