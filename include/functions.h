@@ -908,7 +908,7 @@ void VehTurbo_ThTick(struct Thread *t);
 void VehTurbo_ThDestroy(struct Thread *t);
 
 void VehGroundShadow_Main(struct GameTracker *tracker);
-void VehGroundSkids_Main(struct GameTracker *gGT, struct Thread *thread, struct PushBuffer *pb);
+void VehGroundSkids_Main(struct GameTracker *gGT, struct Thread *thread, struct PushBuffer *pb, struct Driver *samples);
 
 void Vector_SpecLightSpin2D(struct Instance *inst, const SVec3 *rot, const SVec3 *lightDir);
 void Vector_BakeMatrixTable(void);

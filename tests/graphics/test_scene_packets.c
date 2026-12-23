@@ -218,20 +218,23 @@ static void TestExtendedLevelOrder(void)
 	LevelOrder_Begin(0, visible, 64);
 	LevelOrder_Begin(1, opposite, 64);
 	nativeLevelFaces.currentView = 1;
+	CTR_TEST_CHECK(!LevelOrder_Exterior(&extra, true), "the second camera sees the inside of the tunnel");
 	CTR_TEST_CHECK(LevelOrder_Slot(&second, &extra, 3) == other + 3, "the second camera sees a different set of faces");
 	nativeLevelFaces.currentView = 0;
+	CTR_TEST_CHECK(LevelOrder_Exterior(&extra, true) && !LevelOrder_Exterior(&wall, true), "only added walls expose their reverse side");
+	CTR_TEST_CHECK(!LevelOrder_Exterior(&extra, false), "extended decorations retain the original winding");
 	CTR_TEST_CHECK(LevelOrder_Slot(&camera, &wall, 5) == root + 5, "a visible wall keeps its original depth");
 	SceneOrder_Push(LevelOrder_Slot(&camera, &wall, SCENE_VIEW_WORDS - 1), &stone);
 	SceneOrder_Push(LevelOrder_Slot(&camera, &extra, 2), &grass);
 	SceneOrder_Push(LevelOrder_Slot(&camera, &extra, 8), &hill);
 	SceneOrder_Push(LevelOrder_Slot(&camera, &extra, 2), &tree);
-	LevelOrder_End(0, root);
-	LevelOrder_End(1, other);
+	LevelOrder_End(0, root, 0);
+	LevelOrder_End(1, other, 0);
 	SceneOrder_Push(back, &sky);
 
 	// A sample can reuse the scratch slots before the confirmed draw is consumed.
 	LevelOrder_Begin(0, visible, 64);
-	LevelOrder_End(0, other);
+	LevelOrder_End(0, other, 0);
 	struct SceneCursor cursor = {.head = *back};
 	size_t budget = 16;
 	u32 *expected[] = {&sky, &hill, &tree, &grass, &stone, NULL};
@@ -240,6 +243,18 @@ static void TestExtendedLevelOrder(void)
 		CTR_TEST_CHECK(SceneCursor_Next(&cursor, &budget) == expected[i], "sky, extended depths, then normal geometry");
 	}
 	CTR_TEST_CHECK(LevelOrder_Slot(&camera, &extra, 2) == root + 2, "the visibility override ends with the view");
+	SceneOrder_Begin(root, len(root));
+	u32 star;
+	const unsigned stars = SCENE_VIEW_WORDS - 2;
+	SceneOrder_Push(root + stars, &star);
+	LevelOrder_Begin(0, visible, 64);
+	SceneOrder_Push(LevelOrder_Slot(&camera, &extra, 3), &hill);
+	LevelOrder_End(0, root, stars);
+	SceneOrder_Push(back, &sky);
+	cursor = (struct SceneCursor){.slot = back, .first = root + stars - 1, .head = *back};
+	budget = 16;
+	CTR_TEST_CHECK(SceneCursor_Next(&cursor, &budget) == &sky && SceneCursor_Next(&cursor, &budget) == &star &&
+	               SceneCursor_Next(&cursor, &budget) == &hill, "extended scenery occludes stars over the sky");
 	SceneOrder_Shutdown();
 }
 

@@ -1,5 +1,15 @@
 #include <common.h>
 
+static void CS_InitBoxPanel(s32 modelID, const char *name, struct CsThreadInitData *initData)
+{
+	struct Thread *panel = CS_Thread_Init(modelID, name, initData, 0, 0);
+	if (panel && panel->inst)
+	{
+		// The deforming panels and their solid backing overlap during impacts.
+		panel->inst->flags |= USE_OT_DEPTH_ONLY;
+	}
+}
+
 // for oxide intro and ND box
 void CS_Cutscene_Start(void)
 {
@@ -41,10 +51,10 @@ void CS_Cutscene_Start(void)
 	initData.characterPos.z = 0;
 
 	CS_Thread_Init(NDI_BOX_BOX_01, CS_INTRO_NAME(s_box1), &initData, 0, 0);
-	CS_Thread_Init(NDI_BOX_BOX_02, CS_INTRO_NAME(s_box2), &initData, 0, 0);
-	CS_Thread_Init(NDI_BOX_BOX_02_BOTTOM, CS_INTRO_NAME(s_box2_bottom), &initData, 0, 0);
-	CS_Thread_Init(NDI_BOX_BOX_02_FRONT, CS_INTRO_NAME(s_box2_front), &initData, 0, 0);
-	CS_Thread_Init(NDI_BOX_BOX_02A, CS_INTRO_NAME(s_box2_A), &initData, 0, 0);
+	CS_InitBoxPanel(NDI_BOX_BOX_02, CS_INTRO_NAME(s_box2), &initData);
+	CS_InitBoxPanel(NDI_BOX_BOX_02_BOTTOM, CS_INTRO_NAME(s_box2_bottom), &initData);
+	CS_InitBoxPanel(NDI_BOX_BOX_02_FRONT, CS_INTRO_NAME(s_box2_front), &initData);
+	CS_InitBoxPanel(NDI_BOX_BOX_02A, CS_INTRO_NAME(s_box2_A), &initData);
 	CS_Thread_Init(NDI_BOX_BOX_03, CS_INTRO_NAME(s_box3), &initData, 0, 0);
 	CS_Thread_Init(NDI_BOX_CODE, CS_INTRO_NAME(s_code), &initData, 0, 0);
 	CS_Thread_Init(NDI_BOX_GLOW, CS_INTRO_NAME(s_glow), &initData, 0, 0);

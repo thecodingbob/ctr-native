@@ -133,7 +133,7 @@ void VehGroundSkids_Subset2(struct VehGroundSkidsScratch *scratch, const SVECTOR
 	scratch->projected[2].vz = (s16)(u16)(((u32)(u16)v3->vz - (u32)(u16)scratch->origin.z) << VEH_GROUND_SKIDS_PROJECT_SCALE_SHIFT);
 }
 
-void VehGroundSkids_Main(struct GameTracker *gGT, struct Thread *thread, struct PushBuffer *pb)
+void VehGroundSkids_Main(struct GameTracker *gGT, struct Thread *thread, struct PushBuffer *pb, struct Driver *samples)
 {
 	register struct VehGroundSkidsScratch *scratch CTR_PSX_REGISTER("$18");
 	register u32 *currXY CTR_PSX_REGISTER("$20");
@@ -215,6 +215,12 @@ void VehGroundSkids_Main(struct GameTracker *gGT, struct Thread *thread, struct 
 
 		if (flags > DRIVER_SKIDMARK_CURRENT_FRAME_MASK)
 		{
+			const unsigned id = savedDriver->driverID;
+			if (samples && id < len(gGT->drivers) && gGT->drivers[id] == savedDriver)
+			{
+				savedDriver = &samples[id];
+				cursor = (size_t)savedDriver;
+			}
 			struct NativeQuadPoint edges[2][len(scratch->currXY)];
 			struct NativeQuadPoint *current = edges[0], *previous = edges[1];
 			prevFlags = 0;

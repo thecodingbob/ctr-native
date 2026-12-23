@@ -77,6 +77,61 @@ static inline bool RenderFaceOrder_CanUseDepth(int firstSlot, float scale)
 	return firstSlot * ((1 << FACE_OT_SHIFT) / FP_ONE) * scale > NATIVE_DEPTH_NEAR;
 }
 
+// Wheel sprites are inserted after the model. Keep the kart's opaque faces
+// in the same sorted chain so a nearer fender can still cover the wheel.
+static inline bool RenderFaceOrder_InterleaveWheels(const struct Instance *inst)
+{
+	if (!inst->thread)
+	{
+		return false;
+	}
+	const int bucket = inst->thread->flags & 0xff;
+	return bucket == PLAYER || bucket == ROBOT;
+}
+
+// Once the wheels have split the sorted chain, batch depth-writing faces
+// within each segment. Keep the order of blended faces and never cross a sprite.
+static inline void RenderFaceOrder_GroupOpaque(u32 *slot, int firstSlot)
+{
+	u32 *opaque = slot;
+	while (*slot)
+	{
+		const u32 index = *slot;
+		struct SceneEntry *entry = &sceneOrder.entries[index - 1];
+		const struct NativeModelCommand *cmd = (const struct NativeModelCommand *)entry->command;
+		if (entry->rangeEnd || cmd->link != NativeCommand_Header(NATIVE_MODEL_WORDS) ||
+		    (cmd->code & ~(NATIVE_MODEL_BLEND | NATIVE_MODEL_TEXTURE)) != NATIVE_MODEL_TRI)
+		{
+			slot = opaque = &entry->previous;
+			continue;
+		}
+		const struct NativeModelTriangle *triangle = NativeModels_Get(cmd);
+		const struct NativeModelStream *stream = &nativeModels[(cmd->index[2] & (NATIVE_MODEL_SAMPLE >> 16)) != 0];
+		if (!triangle || !triangle->transform || triangle->transform > stream->transformCount ||
+		    !RenderFaceOrder_CanUseDepth(firstSlot, stream->transforms[triangle->transform - 1].lens[3]))
+		{
+			slot = opaque = &entry->previous;
+			continue;
+		}
+		if (cmd->code & NATIVE_MODEL_BLEND)
+		{
+			slot = &entry->previous;
+			continue;
+		}
+		if (opaque != slot)
+		{
+			*slot = entry->previous;
+			entry->previous = *opaque;
+			*opaque = index;
+		}
+		else
+		{
+			slot = &entry->previous;
+		}
+		opaque = &entry->previous;
+	}
+}
+
 // Submit near to far so sorted faces prepend in constant time.
 static inline void RenderFaceOrder_Flush(struct RenderFaceOrder *order)
 {

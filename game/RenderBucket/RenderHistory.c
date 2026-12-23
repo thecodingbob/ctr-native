@@ -22,6 +22,8 @@ struct RenderGroundPose
 	Vec3 position;
 	int ground;
 	s16 yaw;
+	u8 skidIndex, skidTires;
+	union VehEmitterSkidmark tip[DRIVER_SKIDMARK_TIRE_COUNT];
 };
 
 static inline struct RenderGroundPose RenderHistory_GroundPose(const struct Driver *driver)
@@ -30,7 +32,53 @@ static inline struct RenderGroundPose RenderHistory_GroundPose(const struct Driv
 	{
 		return (struct RenderGroundPose){0};
 	}
-	return (struct RenderGroundPose){(uintptr_t)driver->instSelf, driver->posCurr, driver->quadBlockHeight, driver->rotCurr.y};
+	struct RenderGroundPose pose = {
+	    .instance = (uintptr_t)driver->instSelf, .position = driver->posCurr,
+	    .ground = driver->quadBlockHeight, .yaw = driver->rotCurr.y,
+	    .skidIndex = driver->skidmarkFrameIndex, .skidTires = driver->skidmarkEnableFlags & DRIVER_SKIDMARK_CURRENT_FRAME_MASK,
+	};
+	// The next emission overwrites the narrow tip with the new full-width row.
+	if (pose.skidTires)
+	{
+		memcpy(pose.tip, driver->skidmarks[(pose.skidIndex - 1) & DRIVER_SKIDMARK_FRAME_INDEX_MASK], sizeof(pose.tip));
+	}
+	return pose;
+}
+
+static inline void RenderHistory_SampleSkids(struct Driver *out, const struct Driver *driver,
+                                              const struct RenderGroundPose *from, int phase)
+{
+	out->skidmarkFrameIndex = driver->skidmarkFrameIndex;
+	out->skidmarkEnableFlags = driver->skidmarkEnableFlags;
+	memcpy(out->skidmarks, driver->skidmarks, sizeof(out->skidmarks));
+	const int base = driver->skidmarkFrameIndex & DRIVER_SKIDMARK_FRAME_INDEX_MASK;
+	const int previous = (base + 1) & DRIVER_SKIDMARK_FRAME_INDEX_MASK;
+	if (!from || from->instance != (uintptr_t)driver->instSelf || from->skidIndex != previous || phase >= FP_ONE)
+	{
+		return;
+	}
+	const int tip = (base - 1) & DRIVER_SKIDMARK_FRAME_INDEX_MASK;
+	const unsigned active = driver->skidmarkEnableFlags & from->skidTires;
+	for (int tire = 0; tire < DRIVER_SKIDMARK_TIRE_COUNT; tire++)
+	{
+		if (!(active & (1u << tire)))
+		{
+			continue;
+		}
+		for (int edge = 0; edge < 2; edge++)
+		{
+			const SVECTOR *start = &driver->skidmarks[previous][tire].edge[edge];
+			const SVECTOR *end = &from->tip[tire].edge[edge];
+			SVECTOR *row = &out->skidmarks[base][tire].edge[edge];
+			SVECTOR *head = &out->skidmarks[tip][tire].edge[edge];
+			row->vx = RenderPose_Lerp(start->vx, row->vx, phase);
+			row->vy = RenderPose_Lerp(start->vy, row->vy, phase);
+			row->vz = RenderPose_Lerp(start->vz, row->vz, phase);
+			head->vx = RenderPose_Lerp(end->vx, head->vx, phase);
+			head->vy = RenderPose_Lerp(end->vy, head->vy, phase);
+			head->vz = RenderPose_Lerp(end->vz, head->vz, phase);
+		}
+	}
 }
 
 static inline void RenderHistory_SampleGround(struct Driver *out, const struct RenderGroundPose *from,

@@ -195,6 +195,8 @@ int main(void)
 	CTR_TEST_CHECK(NativeRenderer_PrepareTextures(triangle, 3, false) == NATIVE_CLUT_BLENDED, "transparent black does not require the opaque pass");
 	CTR_TEST_CHECK(triangle[0].format == FILTER_DECODED && triangle[2].page == triangle[0].page,
 	               "prepared triangles carry a single decoded layer");
+	CTR_TEST_CHECK((triangle[0].clut >> 8) == NATIVE_CLUT_BLENDED && triangle[2].clut == triangle[0].clut,
+	               "fully blended regions reuse coverage for STP");
 	NativeFilter_EndBatch();
 	GrVertex shared[9] = {
 	    {.clut = 1, .u = 1}, {.u = 3}, {.u = 2},
@@ -234,16 +236,20 @@ int main(void)
 	NativeFilter_Invalidate((RECT16){17, 0, 1, 1});
 	memcpy(batch, pair, sizeof(batch));
 	CTR_TEST_CHECK(NativeRenderer_PrepareTextures(batch, 6, false) == NATIVE_CLUT_MIXED, "different triangle classes retain both passes");
+	CTR_TEST_CHECK((batch[0].clut >> 8) != (batch[3].clut >> 8), "each rectangle keeps its own STP class in a mixed draw");
 	NativeFilter_EndBatch();
 	s_vram.cpuPixels[19] = 1;
 	NativeFilter_Invalidate((RECT16){19, 0, 1, 1});
 	memcpy(batch, pair, sizeof(batch));
 	CTR_TEST_CHECK(NativeRenderer_PrepareTextures(batch, 6, false) == NATIVE_CLUT_OPAQUE, "palette edits refresh cached pass eligibility");
+	CTR_TEST_CHECK((batch[0].clut >> 8) == NATIVE_CLUT_OPAQUE && (batch[3].clut >> 8) == NATIVE_CLUT_OPAQUE,
+	               "palette edits also refresh shader sampling");
 	NativeFilter_EndBatch();
 	s_vram.cpuPixels[0] = 0x3210;
 	NativeFilter_Invalidate((RECT16){0, 0, 1, 1});
 	memcpy(batch, pair, sizeof(batch));
 	CTR_TEST_CHECK(NativeRenderer_PrepareTextures(batch, 3, false) == NATIVE_CLUT_MIXED, "one rectangle containing both classes needs both passes");
+	CTR_TEST_CHECK((batch[0].clut >> 8) == NATIVE_CLUT_MIXED, "mixed rectangles sample the separate STP layer");
 	NativeFilter_EndBatch();
 	NativeFilter_Shutdown();
 	// Fill both sets without retiring any layer. The second set absorbs collisions.

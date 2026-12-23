@@ -96,6 +96,35 @@ static void TestFaceOrder(void)
 		CTR_TEST_CHECK(slot && SceneOrder_Command(&slot) == &blends[index], "descending blend depth and prepend ties");
 	}
 	CTR_TEST_CHECK(slot && !sceneOrder.entries[slot - 1].previous, "dense chain ends exactly once");
+	CTR_TEST_SECTION("Opaque batches stop at wheel sprites");
+	SceneOrder_Begin(&slot, 1);
+	struct NativeModelStream *stream = NativeModels_Begin(true);
+	const struct NativeModelTransform transform = {.lens = {0, 0, 0, 0.25f}};
+	const u32 matrix = NativeModels_AddTransform(stream, &transform);
+	struct NativeModelCommand commands[7] = {0};
+	for (int i = 6; i >= 0; i--)
+	{
+		struct NativeModelCommand *cmd = &commands[i];
+		struct NativeModelTriangle *triangle = NativeModels_Append(stream, cmd);
+		triangle->transform = matrix;
+		cmd->link = NativeCommand_Header(i == 3 ? NATIVE_GHOST_WORDS : NATIVE_MODEL_WORDS);
+		cmd->code = NATIVE_MODEL_TRI | ((i == 0 || i == 2 || i == 4) ? NATIVE_MODEL_BLEND : 0);
+		SceneOrder_Push(&slot, &cmd->link);
+	}
+	RenderFaceOrder_GroupOpaque(&slot, 8);
+	CTR_TEST_CHECK(SceneOrder_Command(&slot) == &commands[0].link, "clamped depth keeps the original order");
+	RenderFaceOrder_GroupOpaque(&slot, 9);
+	const int grouped[] = {1, 0, 2, 3, 5, 6, 4};
+	for (size_t i = 0; i < len(grouped); i++)
+	{
+		CTR_TEST_CHECK(SceneOrder_Command(&slot) == &commands[grouped[i]].link, "stable order on each side of the wheel");
+		if (slot)
+		{
+			slot = sceneOrder.entries[slot - 1].previous;
+		}
+	}
+	CTR_TEST_CHECK(!slot, "batching preserves the chain length");
+	NativeModels_Release();
 	RenderFaceOrder_Release(&order);
 	SceneOrder_Shutdown();
 }
@@ -142,6 +171,8 @@ static void TestSceneRenderer(void)
 	struct SceneRenderer route = SceneRenderer_Select(&game, RENDERER_NATIVE);
 	CTR_TEST_CHECK(route.nativeWorld && route.nativeModels && SceneRenderer_DepthModel(&route, &game, game.pushBuffer, 0),
 	               "single-player world models share the native route");
+	CTR_TEST_CHECK(!SceneRenderer_DepthModel(&route, &game, game.pushBuffer, USE_OT_DEPTH_ONLY),
+	               "camera-facing layers can use ordering table depth alone");
 	CTR_TEST_CHECK(!SceneRenderer_DepthModel(&route, &game, &game.pushBuffer_UI, 0) &&
 	               !SceneRenderer_DepthModel(&route, &game, game.pushBuffer, SCREENSPACE_INSTANCE),
 	               "HUD and screen instances keep their own projection");
@@ -183,8 +214,40 @@ static void TestSceneRenderer(void)
 	}
 }
 
+static void TestTrackModelDepth(void)
+{
+	CTR_TEST_SECTION("Track pickup crates retain bounded foreground priority");
+	struct InstDef definition = {0};
+	struct Model model = {0};
+	struct Instance inst = {.model = &model, .instDef = &definition};
+	const int crates[] = {PU_RANDOM_CRATE, PU_FRUIT_CRATE, STATIC_TIME_CRATE_01, STATIC_TIME_CRATE_02, STATIC_TIME_CRATE_03};
+	for (size_t i = 0; i < len(crates); i++)
+	{
+		model.id = crates[i];
+		CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) * 1600 == 300, "close crate priority is capped");
+		CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(8192, &inst, -2, 0) * 8192 == 8064, "distant crate advances two OT slots");
+	}
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, 0, 0) == RenderMatrix_DepthScale(400, 0), "neutral priority is preserved");
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(0, &inst, -2, 0) == RenderMatrix_DepthScale(0, 0), "no division at the camera plane");
+	CTR_TEST_SECTION("Seal animation clears the road with limited foreground priority");
+	model.id = DYNAMIC_SEAL;
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(512, &inst, -2, 0) * 2048 == 448, "seal advances only one OT slot");
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(128, &inst, -2, 0) * 512 == 96, "close seal respects the depth cap");
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(512, &inst, 0, 0) == RenderMatrix_DepthScale(512, 0), "neutral seal priority is preserved");
+	model.id = PU_WUMPA_FRUIT;
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) == RenderMatrix_DepthScale(400, 0), "loose fruit keeps world depth");
+	model.id = PU_RANDOM_CRATE;
+	inst.instDef = NULL;
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) == RenderMatrix_DepthScale(400, 0), "dynamic models keep world depth");
+}
+
 static void TestModelFace(void)
 {
+	CTR_TEST_CHECK(SceneRenderer_ModelNearDepth(NAUGHTY_DOG_CRATE, USE_OT_DEPTH_ONLY, 320) == 0,
+	               "deforming intro panels stay visible up to the eye plane");
+	CTR_TEST_CHECK(SceneRenderer_ModelNearDepth(NAUGHTY_DOG_CRATE, 0, 320) == 160 &&
+	               SceneRenderer_ModelNearDepth(CRASH_COVE, USE_OT_DEPTH_ONLY, 320) == 160,
+	               "other intro models and gameplay shields retain the normal near plane");
 	const struct RenderBucketPackedVertex a = {CTR_PackS16Pair(-4, 2), 7};
 	const struct RenderBucketPackedVertex b = {CTR_PackS16Pair(-1, 2), 8};
 	const struct RenderBucketPackedVertex c = {CTR_PackS16Pair(-4, 7), 9};
@@ -863,8 +926,36 @@ static void TestViewTransitions(void)
 	LevelRenderRoute_Reset(&route);
 }
 
+static void TestSkidSampling(void)
+{
+	CTR_TEST_SECTION("Skid contact follows the kart across the ring boundary");
+	struct Instance kart = {0};
+	struct Driver driver = {.instSelf = &kart, .skidmarkEnableFlags = DRIVER_SKIDMARK_BACK_LEFT};
+	struct Driver sample = {0};
+	const int last = DRIVER_SKIDMARK_FRAME_INDEX_MASK;
+	driver.skidmarks[0][0].fields.edge0.x = 100;
+	driver.skidmarks[last][0].fields.edge1 = (SVec3){110, 30, -90};
+	struct RenderGroundPose from = RenderHistory_GroundPose(&driver);
+	driver.skidmarkFrameIndex = last;
+	driver.skidmarkEnableFlags |= DRIVER_SKIDMARK_BACK_LEFT << DRIVER_SKIDMARK_HISTORY_SHIFT;
+	driver.skidmarks[last][0].fields.edge0.x = 160;
+	driver.skidmarks[last - 1][0].fields.edge1 = (SVec3){170, 20, -50};
+	driver.skidmarks[last - 1][0].fields.flags = 1;
+	driver.skidmarks[1][0].fields.edge0.z = 42;
+	RenderHistory_SampleSkids(&sample, &driver, &from, FP_ONE / 2);
+	SVec3 tip = sample.skidmarks[last - 1][0].fields.edge1;
+	CTR_TEST_CHECK(sample.skidmarks[last][0].fields.edge0.x == 130 && tip.x == 140 && tip.y == 25 && tip.z == -70,
+	               "base and narrow tip follow the same phase");
+	CTR_TEST_CHECK(sample.skidmarks[1][0].fields.edge0.z == 42 && driver.skidmarks[last][0].fields.edge0.x == 160 &&
+	               sample.skidmarks[last - 1][0].fields.flags == 1, "preserve old marks, live state and packed metadata");
+	from.instance++;
+	RenderHistory_SampleSkids(&sample, &driver, &from, FP_ONE / 2);
+	CTR_TEST_CHECK(!memcmp(sample.skidmarks, driver.skidmarks, sizeof(driver.skidmarks)), "no interpolation across kart changes");
+}
+
 int main(void)
 {
+	TestSkidSampling();
 	TestLevelRoute();
 	TestViewTransitions();
 	TestParticleMotion();
@@ -881,6 +972,7 @@ int main(void)
 	TestFrameSelection();
 	TestVertexSampling();
 	TestSceneRenderer();
+	TestTrackModelDepth();
 	TestPoseCache();
 	TestModelFace();
 	TestFaceOrder();

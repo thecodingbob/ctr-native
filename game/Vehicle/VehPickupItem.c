@@ -572,6 +572,10 @@ static struct Instance *VehPickupItem_BirthShield(struct Driver *d)
 		shield->instHighlight = INSTANCE_Birth3D(GAME_TRACKER->modelPtr[DYNAMIC_HIGHLIGHT], VEH_PICKUP_HIGHLIGHT_NAME, instance->thread);
 		if (shield->instHighlight != NULL)
 		{
+			// The shield layers face the camera. Their plane intersects the kart and track.
+			instance->flags |= USE_OT_DEPTH_ONLY;
+			shield->instColor->flags |= USE_OT_DEPTH_ONLY;
+			shield->instHighlight->flags |= USE_OT_DEPTH_ONLY;
 			return instance;
 		}
 		INSTANCE_Death(shield->instColor);

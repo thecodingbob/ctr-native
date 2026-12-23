@@ -760,6 +760,11 @@ internal void NativeRenderer_InitRenderTarget(struct NativeRenderTarget *target)
 	target->texture = (TextureID)-1;
 	glGenTextures(1, &target->texture);
 	glBindTexture(GL_TEXTURE_2D, target->texture);
+	if (target == &s_mainRenderTarget || target == &s_sampleTarget || target == &s_worldEffectTarget)
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	}
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
@@ -1149,11 +1154,11 @@ GLint u_viewPaletteLoc;
 	    "			// Keep nearest magnification even on drivers that smooth magnification with AF.\n"                                                    \
 	    "			ivec2 pixel = ivec2(clamp(floor(P), vec2(0.0), size - 1.0));\n"                                                                        \
 	    "			color = texelFetch(atlas, ivec3(pixel, int(layer)), 0);\n"                                                                             \
-	    "			sampledStp = texelFetch(atlas, ivec3(pixel, int(layer) + 1), 0).r;\n"                                                                  \
+	    "			sampledStp = v_page_clut.z == 1.0 ? texelFetch(atlas, ivec3(pixel, int(layer) + 1), 0).r : (v_page_clut.z == 2.0 ? color.a : 0.0);\n" \
 	    "		} else {\n"                                                                                                                             \
 	    "			vec2 uv = (P + (bilinearFilter != 0 ? 0.5 : 0.0)) / size;\n"                                                                           \
 	    "			color = textureGrad(atlas, vec3(uv, layer), dx / size, dy / size);\n"                                                                  \
-	    "			sampledStp = textureGrad(atlas, vec3(uv, layer + 1.0), dx / size, dy / size).r;\n"                                                     \
+	    "			sampledStp = v_page_clut.z == 1.0 ? textureGrad(atlas, vec3(uv, layer + 1.0), dx / size, dy / size).r : (v_page_clut.z == 2.0 ? color.a : 0.0);\n" \
 	    "		}\n"                                                                                                                                    \
 	    "		sampledVisible = color.a;\n"                                                                                                            \
 	    "		sampledNonStp = max(0.0, sampledVisible - sampledStp);\n"                                                                                \
@@ -1344,7 +1349,7 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
 	"		v_page_clut.w = floor(pageClut.y / 64.0) / 1024.0;\n"                                                    \
 	"		v_page_clut.xy += c_UVFudge;\n"                                                                             \
 	"		v_page_clut.zw += c_UVFudge;\n" \
-	"		if (v_format < 0.0) v_page_clut.xy = pageClut;\n" GTE_PERSPECTIVE_CORRECTION \
+	"		if (v_format < 0.0) v_page_clut.xyz = vec3(pageClut.x, mod(pageClut.y, 256.0), floor(pageClut.y / 256.0));\n" GTE_PERSPECTIVE_CORRECTION \
 	"	}\n"
 
 internal int NativeRenderer_Shader_CheckShaderStatus(GLuint shader)
@@ -1871,9 +1876,15 @@ void NativeRenderer_ApplyWorldEffects(bool timeStop, bool fxaa)
 	}
 	else
 	{
-		glBindFramebuffer(GL_READ_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_worldEffectTarget.framebuffer);
-		glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		// Exchange only color attachments so a single effect can read the scene
+		// directly while the main framebuffer keeps its depth and stencil.
+		const TextureID scene = s_mainRenderTarget.texture;
+		s_mainRenderTarget.texture = s_worldEffectTarget.texture;
+		s_worldEffectTarget.texture = scene;
+		glBindFramebuffer(GL_FRAMEBUFFER, s_worldEffectTarget.framebuffer);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene, 0);
+		glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_mainRenderTarget.texture, 0);
 	}
 	NativeRenderer_DrawWorldEffect(fxaa ? s_fxaaShader : s_timeStopShader, s_worldEffectTarget.texture, s_mainRenderTarget.framebuffer);
 	glEnable(GL_STENCIL_TEST);
@@ -1970,10 +1981,6 @@ int NativeRenderer_InitialisePSX(void)
 	// to presentation.
 	NativeRenderer_InitRenderTarget(&s_mainRenderTarget);
 	NativeRenderer_InitRenderTarget(&s_worldEffectTarget);
-	glBindTexture(GL_TEXTURE_2D, s_worldEffectTarget.texture);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glBindTexture(GL_TEXTURE_2D, 0);
 	NativeRenderer_InitRenderTarget(&s_offscreenRenderTarget);
 
 	NativeRenderer_InitVramTarget(&s_vram.texture, &s_glVramFramebuffer);

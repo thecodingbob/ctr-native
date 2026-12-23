@@ -355,15 +355,12 @@ void NativeGpu_CopyIntroPages(void)
 {
 	if (NativeGpu_BeginTransfer())
 	{
-		RECT16 source = {512, 268, 256, 216};
+		RECT16 source = {512, 268, 512, 216};
 		const int offsets[] = {0, 296};
-		for (int x = 0; x < 2; x++)
+		for (size_t y = 0; y < len(offsets); y++)
 		{
-			for (int y = 0; y < 2; y++)
-			{
-				MoveImage(&source, x * source.w, offsets[y]);
-				NativeGpu_Flush();
-			}
+			MoveImage(&source, 0, offsets[y]);
+			NativeGpu_Flush();
 		}
 	}
 }
