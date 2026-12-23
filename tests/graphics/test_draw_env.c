@@ -12,6 +12,8 @@ struct sData sdata_static;
 NativeConfig g_config;
 u8 *gCTRNativeScratchpadBase;
 static const void *s_linkedPacket;
+static bool copyingIntro;
+static int introPages;
 
 // The suite exercises environment emission, not the other PushBuffer geometry paths.
 void CTC2(u32 value, int reg) { (void)value; (void)reg; CtrTest_Bail("unexpected GTE write"); }
@@ -62,7 +64,13 @@ void NativeRenderer_ClearVRAM(int x, int y, int w, int h, u8 r, u8 g, u8 b)
 }
 void NativeRenderer_CopyVRAM(u16 *src, int x, int y, int w, int h, int dstX, int dstY)
 {
-	(void)src; (void)x; (void)y; (void)w; (void)h; (void)dstX; (void)dstY;
+	if (copyingIntro)
+	{
+		CTR_TEST_CHECK(!src && x == 512 && y == 268 && w == 512 && h == 216, "copy the complete intro image including the right half");
+		CTR_TEST_CHECK(dstX == 0 && dstY == (introPages ? 296 : 0), "copy to the start of each display page");
+		introPages++;
+		return;
+	}
 	CtrTest_Bail("packet construction must not copy VRAM");
 }
 void NativeRenderer_ReadVRAM(u16 *dst, int x, int y, int w, int h)
@@ -70,11 +78,24 @@ void NativeRenderer_ReadVRAM(u16 *dst, int x, int y, int w, int h)
 	(void)dst; (void)x; (void)y; (void)w; (void)h;
 	CtrTest_Bail("packet construction must not read VRAM");
 }
-void NativeRenderer_UpdateVRAM(void) { CtrTest_Bail("packet construction must not upload VRAM"); }
+void NativeRenderer_UpdateVRAM(void)
+{
+	if (!copyingIntro)
+	{
+		CtrTest_Bail("packet construction must not upload VRAM");
+	}
+}
 int NativeGpu_HasPendingSplits(void) { return 0; }
 void DrawAllSplits(void) { CtrTest_Bail("packet construction must not draw"); }
 void ClearSplits(void) { CtrTest_Bail("packet construction must not reset splits"); }
-int Platform_BeginScene(void) { CtrTest_Bail("packet construction must not open a scene"); return 0; }
+int Platform_BeginScene(void)
+{
+	if (!copyingIntro)
+	{
+		CtrTest_Bail("packet construction must not open a scene");
+	}
+	return 0;
+}
 void Platform_EndScene(void) { CtrTest_Bail("packet construction must not close a scene"); }
 int GetVideoMode(void) { return MODE_NTSC; }
 void ParsePrimitivesLinkedList(u32 *p, int single)
@@ -243,6 +264,11 @@ static void CheckKartDecal(void)
 
 int main(void)
 {
+	CTR_TEST_SECTION("intro display pages");
+	copyingIntro = true;
+	NativeGpu_CopyIntroPages();
+	copyingIntro = false;
+	CTR_TEST_CHECK(introPages == 2, "intro image copied once per display page");
 	CTR_TEST_SECTION("split screen kart decals");
 	CheckKartDecal();
 	CTR_TEST_SECTION("host texture command headers");

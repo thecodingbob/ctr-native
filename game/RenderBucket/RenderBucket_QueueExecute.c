@@ -354,6 +354,7 @@ struct RenderBucketDrawContext
 	struct RenderFaceOrder *faceOrder;
 	bool directOpaque;
 	bool depthModel;
+	int nearDepth;
 	float projectedDepthScale;
 	struct NativeModelStream *models;
 	bool projectScreen;
@@ -4531,8 +4532,7 @@ static bool RenderBucket_ModelFace(struct RenderBucketDrawContext *ctx, u32 comm
 			p[i] = RenderFace_Project(m, view, vertices[i], ctx->pb->rect.w, ctx->pb->rect.h, (u16)ctx->pb->distanceToScreen_PREV);
 		}
 	}
-	const int nearDepth = (u16)ctx->pb->distanceToScreen_PREV / 2;
-	if (depths[0] <= nearDepth || depths[1] <= nearDepth || depths[2] <= nearDepth)
+	if (depths[0] <= ctx->nearDepth || depths[1] <= ctx->nearDepth || depths[2] <= ctx->nearDepth)
 	{
 		return false;
 	}
@@ -5616,6 +5616,7 @@ static void RenderBucket_Execute(struct GameTracker *game, struct RenderBucketEn
 		}
 
 		ctx.depthModel = SceneRenderer_DepthModel(renderer, game, ctx.pb, ctx.inst->flags);
+		ctx.nearDepth = SceneRenderer_ModelNearDepth(game->levelID, ctx.inst->flags, (u16)ctx.pb->distanceToScreen_PREV);
 		void *start = memory->cursor;
 		int kart = -1;
 		if (measureGrid || (prepare && !sample))

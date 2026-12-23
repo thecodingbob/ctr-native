@@ -22,6 +22,13 @@ static inline struct SceneRenderer SceneRenderer_Select(const struct GameTracker
 	};
 }
 
+static inline int SceneRenderer_ModelNearDepth(int level, u32 flags, u16 lens)
+{
+	// The intro panels bulge past the normal rejection plane during impacts.
+	// Their scripted order only requires vertices to stay in front of the eye.
+	return level == NAUGHTY_DOG_CRATE && (flags & USE_OT_DEPTH_ONLY) ? 0 : lens / 2;
+}
+
 static inline bool SceneRenderer_DepthModel(const struct SceneRenderer *renderer, const struct GameTracker *game,
                                                 const struct PushBuffer *view, u32 flags)
 {

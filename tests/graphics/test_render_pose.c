@@ -214,6 +214,11 @@ static void TestTrackModelDepth(void)
 
 static void TestModelFace(void)
 {
+	CTR_TEST_CHECK(SceneRenderer_ModelNearDepth(NAUGHTY_DOG_CRATE, USE_OT_DEPTH_ONLY, 320) == 0,
+	               "deforming intro panels stay visible up to the eye plane");
+	CTR_TEST_CHECK(SceneRenderer_ModelNearDepth(NAUGHTY_DOG_CRATE, 0, 320) == 160 &&
+	               SceneRenderer_ModelNearDepth(CRASH_COVE, USE_OT_DEPTH_ONLY, 320) == 160,
+	               "other intro models and gameplay shields retain the normal near plane");
 	const struct RenderBucketPackedVertex a = {CTR_PackS16Pair(-4, 2), 7};
 	const struct RenderBucketPackedVertex b = {CTR_PackS16Pair(-1, 2), 8};
 	const struct RenderBucketPackedVertex c = {CTR_PackS16Pair(-4, 7), 9};
