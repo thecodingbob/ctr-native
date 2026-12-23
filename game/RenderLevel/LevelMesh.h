@@ -104,7 +104,8 @@ static inline void LevelMesh_FindPads(struct LevelMesh *mesh, const struct mesh_
 		for (int k = 0; k < source->numQuadBlock; k++)
 		{
 			const struct QuadBlock *pad = &source->ptrQuadBlockArray[k];
-			if (!mesh->animated[k] && !(pad->quadFlags & (QUADBLOCK_FLAG_TRIGGER | QUADBLOCK_FLAG_GROUND | QUADBLOCK_FLAG_COLLISION_SURFACE)) &&
+			// A visible pad can itself be driveable ground (Cortex Castle).
+			if (!mesh->animated[k] && !(pad->quadFlags & (QUADBLOCK_FLAG_TRIGGER | QUADBLOCK_FLAG_COLLISION_SURFACE)) &&
 			    LevelMesh_IsPadOverlay(source->ptrVertexArray, pad->index, trigger->index))
 			{
 				LevelMesh_MarkPadGround(mesh, source, &mesh->surfaces[k]);

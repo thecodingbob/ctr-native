@@ -475,6 +475,29 @@ static void TestPadOverlay(void)
 	blocks[2].draw_order_high = 0xfefefefeu;
 	LevelFaces_ApplyPriority(&other, blocks + 2);
 	CTR_TEST_CHECK(other.corners[1] == (2 << NATIVE_LEVEL_PRIORITY_SHIFT), "explicit road priority wins");
+	LevelMesh_Free(&residentMesh);
+
+	// Cortex Castle has a driveable pad over a larger, coplanar road tile.
+	blocks[0].quadFlags = QUADBLOCK_FLAG_GROUND | QUADBLOCK_FLAG_CAMERA_SEARCH;
+	blocks[2].index[0] = 18;
+	blocks[2].draw_order_low = 5;
+	blocks[2].draw_order_high = 0x05050505;
+	struct LevVertex castle[19] = {0};
+	for (int i = 0; i < 9; i++)
+	{
+		castle[i].pos = (SVec3){i % 3 * 192, 0, i / 3 * 192};
+		castle[i + 9].pos = castle[i].pos;
+		castle[i + 9].pos.y = 32;
+	}
+	castle[18].pos = (SVec3){-384, 0, -384};
+	source.ptrVertexArray = castle;
+	source.numVertex = len(castle);
+	CTR_TEST_CHECK(LevelMesh_Build(&residentMesh, &level, &source), "build driveable pad fixture");
+	struct NativeLevelCommand road = {0}, pad = {0};
+	LevelFaces_ApplyPriority(&road, blocks + 2);
+	LevelFaces_ApplyPriority(&pad, blocks);
+	CTR_TEST_CHECK(road.corners[0] == NATIVE_LEVEL_BACKGROUND && road.corners[1] == (1 << NATIVE_LEVEL_PRIORITY_SHIFT) &&
+	               !pad.corners[0] && !pad.corners[1], "only the road yields depth under a driveable pad");
 	drawingMesh = NULL;
 	LevelMesh_Free(&residentMesh);
 }
