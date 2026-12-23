@@ -49,7 +49,7 @@ u32 NativeRenderer_UploadTrackMap(const u16 *pixels);
 // The one full colour track preview texture, replaced by each upload. 0 on failure.
 unsigned int NativeRenderer_UploadTrackPreview(const unsigned char *rgb, int pitch, int width, int height);
 struct SDL_Surface;
-bool NativeRenderer_LoadIntroImage(const struct SDL_Surface *image);
+bool NativeRenderer_LoadIntroImage(struct SDL_Surface *image);
 bool NativeRenderer_PresentIntroImage(void);
 void NativeRenderer_ReleaseIntroImage(void);
 // Keeps a copy of the next finished game frame, cropped to 4:3.

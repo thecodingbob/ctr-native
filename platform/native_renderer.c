@@ -3115,10 +3115,13 @@ void NativeRenderer_UpdateVRAM(void)
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_RENDERER_UPDATE_VRAM);
 }
 
+#include "graphics/native_intro.c"
+
 static struct
 {
 	GLuint texture, framebuffer;
 	int width, height;
+	int sourceWidth, sourceHeight;
 } s_introImage;
 
 void NativeRenderer_ReleaseIntroImage(void)
@@ -3129,8 +3132,17 @@ void NativeRenderer_ReleaseIntroImage(void)
 	s_introImage.texture = 0;
 }
 
-bool NativeRenderer_LoadIntroImage(const SDL_Surface *image)
+bool NativeRenderer_LoadIntroImage(SDL_Surface *source)
 {
+	int width, height;
+	NativeRenderer_MainTargetLogicalDims(&width, &height);
+	SDL_Surface *image = NativeIntro_PrepareImage(source, width, height, NativeRenderer_ActiveScaleMode());
+	if (!image)
+	{
+		return false;
+	}
+	s_introImage.sourceWidth = source->w;
+	s_introImage.sourceHeight = source->h;
 	s_introImage.width = image->w;
 	s_introImage.height = image->h;
 	GLint previousTexture;
@@ -3140,6 +3152,7 @@ bool NativeRenderer_LoadIntroImage(const SDL_Surface *image)
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, image->pitch / 4);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image->w, image->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image->pixels);
+	SDL_DestroySurface(image);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 	glBindTexture(GL_TEXTURE_2D, previousTexture);
 	glGenFramebuffers(1, &s_introImage.framebuffer);
@@ -3163,9 +3176,10 @@ bool NativeRenderer_PresentIntroImage(void)
 	NativeRenderer_UpdatePresentationViewport();
 	const SDL_Rect viewport = s_presentViewport;
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_introImage.framebuffer);
-	const double scale = SDL_min((double)viewport.w / s_introImage.width, (double)viewport.h / s_introImage.height);
-	const int w = (int)(s_introImage.width * scale + 0.5);
-	const int h = (int)(s_introImage.height * scale + 0.5);
+	// The PSX raster has non-square pixels. Fit the original artwork to the window.
+	const double scale = SDL_min((double)viewport.w / s_introImage.sourceWidth, (double)viewport.h / s_introImage.sourceHeight);
+	const int w = (int)(s_introImage.sourceWidth * scale + 0.5);
+	const int h = (int)(s_introImage.sourceHeight * scale + 0.5);
 	const int x = viewport.x + (viewport.w - w) / 2;
 	const int y = viewport.y + (viewport.h - h) / 2;
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -3173,7 +3187,7 @@ bool NativeRenderer_PresentIntroImage(void)
 	const GLfloat black[] = {0, 0, 0, 1};
 	glClearBufferfv(GL_COLOR, 0, black);
 	// SDL surfaces start at the top, GL framebuffers at the bottom.
-	glBlitFramebuffer(0, s_introImage.height, s_introImage.width, 0, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBlitFramebuffer(0, s_introImage.height, s_introImage.width, 0, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 	return true;
 }

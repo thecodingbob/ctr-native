@@ -445,14 +445,8 @@ bool Platform_TryPresentIntro(enum PlatformIntroPage page)
 	{
 		return false;
 	}
-	SDL_Surface *rgba = SDL_ConvertSurface(image, SDL_PIXELFORMAT_RGBA32);
+	bool loaded = NativeRenderer_LoadIntroImage(image);
 	SDL_DestroySurface(image);
-	if (!rgba)
-	{
-		return false;
-	}
-	bool loaded = NativeRenderer_LoadIntroImage(rgba);
-	SDL_DestroySurface(rgba);
 	if (loaded)
 	{
 		Platform_RepeatIntro();
