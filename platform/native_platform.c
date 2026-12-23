@@ -430,6 +430,35 @@ void Platform_EndFrame(void)
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_PLATFORM_END_FRAME);
 }
 
+bool Platform_TryPresentIntro(void)
+{
+	const char *base = SDL_GetBasePath();
+	char *path = NULL;
+	if (!base || SDL_asprintf(&path, "%sresources/intro/presents.png", base) < 0)
+	{
+		return false;
+	}
+	SDL_Surface *image = SDL_LoadPNG(path);
+	SDL_free(path);
+	if (!image)
+	{
+		return false;
+	}
+	SDL_Surface *rgba = SDL_ConvertSurface(image, SDL_PIXELFORMAT_RGBA32);
+	SDL_DestroySurface(image);
+	if (!rgba)
+	{
+		return false;
+	}
+	bool presented = NativeRenderer_TryPresentImage(rgba);
+	SDL_DestroySurface(rgba);
+	if (presented)
+	{
+		NativeRenderer_SwapWindow(0);
+	}
+	return presented;
+}
+
 void Platform_PresentVRAMDisplay(void)
 {
 	Platform_PinVRAMDisplayFrames(1);

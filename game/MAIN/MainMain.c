@@ -583,9 +583,12 @@ void StateZero()
 	NativeGpu_Flush();
 	if (!g_config.skipIntro)
 	{
-		// Load Intro TIM for "SCEA Presents" from VRAM file
-		LOAD_VramFile(sdata->ptrBigfile1, 0x1fd, NULL, &vramSize, -1);
-		MainInit_VRAMDisplay();
+		if (!Platform_TryPresentIntro())
+		{
+			// Fall back to the original SCEA Presents TIM.
+			LOAD_VramFile(sdata->ptrBigfile1, 0x1fd, NULL, &vramSize, -1);
+			MainInit_VRAMDisplay();
+		}
 
 		// \SOUNDS\KART.HWL;1
 		// NOTE(aalhendi): ASM-verified NTSC-U 926 0x8003c8e0-0x8003c928 for startup HOWL/music/XA setup.

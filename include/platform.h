@@ -20,6 +20,7 @@ bool Platform_CanDrawSample(void);
 int Platform_BeginScene(void);
 void Platform_EndScene(void);
 void Platform_EndFrame(void);
+bool Platform_TryPresentIntro(void);
 void Platform_PresentVRAMDisplay(void);
 void Platform_PinVRAMDisplayFrames(int frameCount);
 void Platform_PinVRAMDisplayRect4x3(int x, int y, int w, int h, int frameCount);
