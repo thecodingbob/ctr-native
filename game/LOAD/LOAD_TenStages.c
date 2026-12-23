@@ -185,21 +185,22 @@ int LOAD_TenStages(struct GameTracker *gGT, int loadingStage, struct BigHeader *
 
 			sdata->boolFirstBoot = 0;
 
-			// Load Intro TIM for Copyright Page from VRAM file
-		        if (!g_config.skipIntro) {
-		          LOAD_VramFile(bigfile, LOAD_FIRST_BOOT_COPYRIGHT_TIM_BIGFILE_INDEX, NULL, &vramSize, -1);
-		          MainInit_VRAMDisplay();
-		        }
-
-			// NOTE(aalhendi): SCEA is already held by XA playback in MainMain. The copyright
-			// TIM has no XA, so keep it visible until the intro CSEQ reaches
-			// the point retail normally reaches while loading the ND crate.
-			// Present every wait tick so both host swapchain images are
-			// overwritten with copyright instead of briefly revealing SCEA.
-			while (((sdata->songPool[0].flags & 3) == 1) && (sdata->songPool[0].timeSpentPlaying < LOAD_NATIVE_NDBOX_INTRO_SONG_SYNC_TIME))
+			if (!g_config.skipIntro)
 			{
-				VSync(0);
-				Platform_PresentVRAMDisplay();
+				if (!Platform_TryPresentIntro(INTRO_COPYRIGHT))
+				{
+					LOAD_VramFile(bigfile, LOAD_FIRST_BOOT_COPYRIGHT_TIM_BIGFILE_INDEX, NULL, &vramSize, -1);
+					MainInit_VRAMDisplay();
+				}
+
+				// Keep both swapchain images on the copyright page until the ND crate cue.
+				while ((sdata->songPool[0].flags & 3) == 1 &&
+				       sdata->songPool[0].timeSpentPlaying < LOAD_NATIVE_NDBOX_INTRO_SONG_SYNC_TIME)
+				{
+					VSync(0);
+					Platform_RepeatIntro();
+				}
+				Platform_EndIntro();
 			}
 
 			gGT->db[0].drawEnv.isbg = 0;

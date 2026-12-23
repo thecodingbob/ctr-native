@@ -7,7 +7,8 @@ get_filename_component(SOURCE "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 if(PLATFORM STREQUAL "linux")
     file(COPY "${SOURCE}/resources/ctr-expanded.png" DESTINATION "${DESTINATION}/resources")
 endif()
-file(COPY "${SOURCE}/resources/intro/presents.png" DESTINATION "${DESTINATION}/resources/intro")
+file(COPY "${SOURCE}/resources/intro/presents.png" "${SOURCE}/resources/intro/copyright.png"
+    DESTINATION "${DESTINATION}/resources/intro")
 file(COPY "${SOURCE}/LICENSE" "${SOURCE}/THIRD_PARTY_NOTICES.md"
     DESTINATION "${DESTINATION}")
 file(COPY "${SOURCE}/resources/presets/vanilla.ini" "${SOURCE}/resources/presets/expanded.ini"

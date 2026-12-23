@@ -3101,47 +3101,67 @@ void NativeRenderer_UpdateVRAM(void)
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_RENDERER_UPDATE_VRAM);
 }
 
-bool NativeRenderer_TryPresentImage(const SDL_Surface *image)
+static struct
 {
-	NativeRenderer_UpdatePresentationViewport();
-	const SDL_Rect viewport = s_presentViewport;
-	if (viewport.w <= 0 || viewport.h <= 0)
-	{
-		return false;
-	}
+	GLuint texture, framebuffer;
+	int width, height;
+} s_introImage;
 
+void NativeRenderer_ReleaseIntroImage(void)
+{
+	glDeleteFramebuffers(1, &s_introImage.framebuffer);
+	glDeleteTextures(1, &s_introImage.texture);
+	s_introImage.framebuffer = 0;
+	s_introImage.texture = 0;
+}
+
+bool NativeRenderer_LoadIntroImage(const SDL_Surface *image)
+{
+	s_introImage.width = image->w;
+	s_introImage.height = image->h;
 	GLint previousTexture;
 	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
-	GLuint texture, framebuffer;
-	glGenTextures(1, &texture);
-	glBindTexture(GL_TEXTURE_2D, texture);
+	glGenTextures(1, &s_introImage.texture);
+	glBindTexture(GL_TEXTURE_2D, s_introImage.texture);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, image->pitch / 4);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image->w, image->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image->pixels);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 	glBindTexture(GL_TEXTURE_2D, previousTexture);
-	glGenFramebuffers(1, &framebuffer);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+	glGenFramebuffers(1, &s_introImage.framebuffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_introImage.framebuffer);
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_introImage.texture, 0);
 	bool ready = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-	if (ready)
-	{
-		const double scale = SDL_min((double)viewport.w / image->w, (double)viewport.h / image->h);
-		const int w = (int)(image->w * scale + 0.5);
-		const int h = (int)(image->h * scale + 0.5);
-		const int x = viewport.x + (viewport.w - w) / 2;
-		const int y = viewport.y + (viewport.h - h) / 2;
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-		NativeRenderer_SetScissorState(0);
-		const GLfloat black[] = {0, 0, 0, 1};
-		glClearBufferfv(GL_COLOR, 0, black);
-		// SDL surfaces start at the top, GL framebuffers at the bottom.
-		glBlitFramebuffer(0, image->h, image->w, 0, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	}
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-	glDeleteFramebuffers(1, &framebuffer);
-	glDeleteTextures(1, &texture);
+	if (!ready)
+	{
+		NativeRenderer_ReleaseIntroImage();
+	}
 	return ready;
+}
+
+bool NativeRenderer_PresentIntroImage(void)
+{
+	if (!s_introImage.framebuffer)
+	{
+		return false;
+	}
+	NativeRenderer_UpdatePresentationViewport();
+	const SDL_Rect viewport = s_presentViewport;
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_introImage.framebuffer);
+	const double scale = SDL_min((double)viewport.w / s_introImage.width, (double)viewport.h / s_introImage.height);
+	const int w = (int)(s_introImage.width * scale + 0.5);
+	const int h = (int)(s_introImage.height * scale + 0.5);
+	const int x = viewport.x + (viewport.w - w) / 2;
+	const int y = viewport.y + (viewport.h - h) / 2;
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+	NativeRenderer_SetScissorState(0);
+	const GLfloat black[] = {0, 0, 0, 1};
+	glClearBufferfv(GL_COLOR, 0, black);
+	// SDL surfaces start at the top, GL framebuffers at the bottom.
+	glBlitFramebuffer(0, s_introImage.height, s_introImage.width, 0, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	return true;
 }
 
 void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, int displayH)
