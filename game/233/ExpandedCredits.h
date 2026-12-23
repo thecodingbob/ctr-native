@@ -2,6 +2,8 @@
 
 #include "CreditsScroll.h"
 
+void CS_ExpandedCredits_RestoreResources(void);
+
 enum
 {
 	CREDIT_LOGO_MS = 4000,

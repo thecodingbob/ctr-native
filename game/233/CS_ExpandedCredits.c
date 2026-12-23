@@ -102,10 +102,51 @@ static void CS_ExpandedCredits_Tick(struct Thread *thread)
 	}
 }
 
-static bool CS_ExpandedCredits_Start(void)
+static bool CS_ExpandedCredits_LoadResources(void)
 {
 	const struct NativeCredits *page = NativeCredits_Load();
 	if (!page)
+	{
+		return false;
+	}
+	s_expandedCredits.page = page;
+	// Logical PSX pixels are narrower than square pixels on a 4:3 screen.
+	struct Icon *logo = &s_expandedCredits.logo;
+	logo->texLayout.u1 = logo->texLayout.u3 = CREDIT_LOGO_WIDTH;
+	logo->texLayout.v2 = logo->texLayout.v3 = CREDIT_LOGO_HEIGHT;
+	logo->texLayout.tpage = 0x100;
+	DecalGlobal_RegisterIconTexture(&s_expandedCredits.binding, logo, page->logo);
+	return true;
+}
+
+void CS_ExpandedCredits_RestoreResources(void)
+{
+	// Checkpoints replace the thread pool without running its destructors.
+	struct GameTracker *game = GAME_TRACKER;
+	if (game && game->levelID == CREDITS_CRASH)
+	{
+		for (struct Thread *thread = game->threadBuckets[CAMERA].thread; thread; thread = thread->siblingThread)
+		{
+			if (thread->funcThTick == CS_ExpandedCredits_Tick && !(thread->flags & THREAD_FLAG_DEAD))
+			{
+				if (!s_expandedCredits.page)
+				{
+					// A missing page falls back to retail on the next tick.
+					CS_ExpandedCredits_LoadResources();
+				}
+				return;
+			}
+		}
+	}
+	if (s_expandedCredits.page)
+	{
+		CS_ExpandedCredits_Destroy(NULL);
+	}
+}
+
+static bool CS_ExpandedCredits_Start(void)
+{
+	if (!CS_ExpandedCredits_LoadResources())
 	{
 		return false;
 	}
@@ -114,18 +155,11 @@ static bool CS_ExpandedCredits_Start(void)
 	                                             CS_ExpandedCredits_Tick, "Expanded Credits", NULL);
 	if (!thread)
 	{
-		NativeCredits_Release();
+		CS_ExpandedCredits_Destroy(NULL);
 		return false;
 	}
 	thread->funcThDestroy = CS_ExpandedCredits_Destroy;
 	struct ExpandedCreditsScroll *scroll = thread->object;
 	*scroll = (struct ExpandedCreditsScroll){.top = CREDIT_SCREEN_HEIGHT};
-	s_expandedCredits.page = page;
-	// Logical PSX pixels are narrower than square pixels on a 4:3 screen.
-	struct Icon *logo = &s_expandedCredits.logo;
-	logo->texLayout.u1 = logo->texLayout.u3 = CREDIT_LOGO_WIDTH;
-	logo->texLayout.v2 = logo->texLayout.v3 = CREDIT_LOGO_HEIGHT;
-	logo->texLayout.tpage = 0x100;
-	DecalGlobal_RegisterIconTexture(&s_expandedCredits.binding, logo, page->logo);
 	return true;
 }
