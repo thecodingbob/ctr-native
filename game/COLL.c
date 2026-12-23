@@ -1,5 +1,6 @@
 #include <common.h>
 #include <ctr_scratchpad.h>
+#include "CollHitbox.h"
 
 struct MetaDataMODEL *COLL_LevModelMeta(u32 id)
 {
@@ -145,11 +146,6 @@ internal s32 Coll_MipsAbsS32(s32 value)
 	return (value < 0) ? CTR_MipsNegLo(value) : value;
 }
 
-internal u8 Coll_BspHitboxClass(const struct BSP *bsp)
-{
-	// NOTE(aalhendi): Retail reads the hitbox kind with lbu +0x1, not BSP.id.
-	return (u8)(bsp->flag >> 8);
-}
 
 struct CollTriangleProjection
 {
@@ -548,7 +544,7 @@ void COLL_FIXED_BSPLEAF_TestInstance(struct BSP *node, struct ScratchpadStruct *
 		s32 arraySize = sps->numBspHitboxesHit - 1;
 		for (; arraySize >= 0; arraySize--)
 		{
-			if (bspArray == sps->bspHitboxesHit[arraySize])
+			if (Coll_SameHitbox(bspArray, sps->bspHitboxesHit[arraySize]))
 			{
 				goto NextBSP;
 			}

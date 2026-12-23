@@ -382,6 +382,8 @@ ctr_add_test_suite(test_chaos_gifts
     SOURCES chaos/test_chaos_gifts.c
 )
 
+ctr_add_test_suite(test_coll_hitbox SOURCES test_coll_hitbox.c)
+
 ctr_add_test_suite(test_warpball
     SOURCES test_warpball.c
 )
