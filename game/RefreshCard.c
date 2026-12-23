@@ -1,4 +1,5 @@
 #include <common.h>
+#include "Autosave.h"
 #include <character_icon.h>
 #include <game/custom-characters/character_records.h>
 
@@ -299,6 +300,48 @@ void RefreshCard_StopMemcardAction(void)
 }
 
 
+enum CardProfilesFile RefreshCard_ProfilesFile(void)
+{
+	return sdata->profilesFile;
+}
+
+
+static void RefreshCard_FinishWrite(bool saved)
+{
+	if (sdata->mcScreenText == MC_SCREEN_SAVING && !sdata->ghostAction)
+	{
+		GAMEPROG_FinishCupProgress(saved);
+		if (saved)
+		{
+			sdata->profilesFile = CARD_PROFILES_LOADED;
+		}
+		else if (sdata->profilesFile == CARD_PROFILES_MISSING && MEMCARD_IsFile(0, data.s_BASCUS_94426_SLOTS) != MC_RETURN_NODATA)
+		{
+			sdata->profilesFile = CARD_PROFILES_UNKNOWN;
+		}
+	}
+}
+
+
+enum CardWriteStatus RefreshCard_WriteStatus(void)
+{
+	// The status still belongs to the previous write until this one is queued.
+	if (sdata->mcStart == 3)
+	{
+		return CARD_WRITE_PENDING;
+	}
+	if (sdata->unk8008d964 != 0)
+	{
+		return CARD_WRITE_DONE;
+	}
+	if (sdata->mcScreenText == MC_SCREEN_ERROR_FULL || sdata->mcScreenText == MC_SCREEN_ERROR_TIMEOUT)
+	{
+		return CARD_WRITE_FAILED;
+	}
+	return CARD_WRITE_PENDING;
+}
+
+
 void RefreshCard_SetScreenText(int screenText)
 {
 	// NOTE(aalhendi): The explicit store keeps the retail nop after jal.
@@ -311,6 +354,7 @@ void RefreshCard_Unknown2(void)
 {
 	if (sdata->boolAdvProfilesChecked == 0)
 	{
+		sdata->profilesFile = CARD_PROFILES_UNKNOWN;
 		GAMEPROG_InitFullMemcard(sdata->ptrToMemcardBuffer1);
 		sdata->boolAdvProfilesChecked = 1;
 	}
@@ -406,10 +450,17 @@ void RefreshCard_Unknown3(void)
 		break;
 
 	case MC_SCREEN_CHECKING:
-	case MC_SCREEN_ERROR_FULL:
 		keepPolling = true;
 		break;
 
+	case MC_SCREEN_ERROR_FULL:
+		if (sdata->mcStart != 3)
+		{
+			keepPolling = true;
+			break;
+		}
+		// Retry if the save folder is writable again.
+		// fallthrough
 	case MC_SCREEN_ERROR_TIMEOUT:
 	case MC_SCREEN_NULL:
 	case MC_SCREEN_ERROR_NODATA:
@@ -477,6 +528,7 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_FULL))
 	{
+		RefreshCard_FinishWrite(false);
 		RefreshCard_SetScreenAndPoll(MC_SCREEN_ERROR_FULL);
 		keepPolling = false;
 		goto done;
@@ -484,7 +536,12 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_TIMEOUT))
 	{
-		RefreshCard_Unknown2();
+		RefreshCard_FinishWrite(false);
+		// Clearing loaded profiles here would erase other slots on the next save.
+		if (sdata->mcScreenText != MC_SCREEN_SAVING && !sdata->ghostAction)
+		{
+			RefreshCard_Unknown2();
+		}
 		RefreshCard_SetScreenAndPoll(MC_SCREEN_ERROR_TIMEOUT);
 		keepPolling = false;
 		goto done;
@@ -492,8 +549,12 @@ void RefreshCard_Unknown3(void)
 
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_NODATA))
 	{
-		sdata->boolMemcardDataOutdated = 0;
-		RefreshCard_Unknown2();
+		if (!sdata->ghostAction)
+		{
+			sdata->boolMemcardDataOutdated = 0;
+			RefreshCard_Unknown2();
+			sdata->profilesFile = CARD_PROFILES_MISSING;
+		}
 		sdata->boolError = 1;
 
 		if ((sdata->memcardAction >= 0) && (sdata->memcardAction < 3))
@@ -535,6 +596,7 @@ void RefreshCard_Unknown3(void)
 
 	if (sdata->mcScreenText == MC_SCREEN_SAVING)
 	{
+		RefreshCard_FinishWrite(true);
 		if (sdata->mcStart == 6)
 		{
 			if (sdata->memcard.ghostProfile_rowSelect >= 0)
@@ -617,9 +679,14 @@ void RefreshCard_Unknown3(void)
 		sdata->unk8008d964 = 1;
 		RefreshCard_SetScreenText(MC_SCREEN_NULL);
 	}
+	else if (sdata->ghostAction)
+	{
+		RefreshCard_SetScreenText(MC_SCREEN_NULL);
+	}
 	else if (CTR_ReadU32LE(sdata->ptrToMemcardBuffer2) == 0x1600ffee)
 	{
 		sdata->boolMemcardDataOutdated = 0;
+		sdata->profilesFile = CARD_PROFILES_LOADED;
 		RefreshCard_GameProgressAndOptions();
 		LOAD_PrepareCharacterIcons();
 		RefreshCard_SetScreenText(MC_SCREEN_NULL);
@@ -667,6 +734,8 @@ void RefreshCard_Unknown4(void)
 			sdata->memcard.memcardUnk1 &= ~4;
 		}
 
+		// Ghost I/O can finish after the player leaves the ghost menu.
+		sdata->ghostAction = strcmp(sdata->memcard.ghostProfile_fileName, data.s_BASCUS_94426_SLOTS) != 0;
 		switch (sdata->memcard.frame1_memcardAction)
 		{
 		case MC_ACTION_GetInfo:
@@ -674,7 +743,8 @@ void RefreshCard_Unknown4(void)
 			break;
 		case MC_ACTION_Save:
 			result = MEMCARD_Save(sdata->memcard.frame1_memcardSlot, sdata->memcard.ghostProfile_fileName, sdata->memcard.ghostProfile_fileIconHeader,
-			                      (u8 *)sdata->memcard.ghostProfile_ptrGhostHeader, sdata->memcard.ghostProfile_size3E00, 0);
+			                      (u8 *)sdata->memcard.ghostProfile_ptrGhostHeader, sdata->memcard.ghostProfile_size3E00,
+			                      Autosave_IsWriting() ? MEMCARD_SAVE_IF_UNCHANGED : 0);
 			break;
 		case MC_ACTION_Load:
 			result = MEMCARD_Load(sdata->memcard.frame1_memcardSlot, sdata->memcard.ghostProfile_fileName, (u8 *)sdata->memcard.ghostProfile_ptrGhostHeader,

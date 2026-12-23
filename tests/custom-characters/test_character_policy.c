@@ -105,10 +105,17 @@ enum NativeMemcardResult NativeMemcard_ReadSaveData(const char *name, u8 *dst, i
 	memcpy(dst, s_card + offset, size);
 	return NATIVE_MEMCARD_OK;
 }
+enum NativeMemcardResult NativeMemcard_ReadFile(const char *name, u8 *dst, int capacity, int *size)
+{
+	*size = s_cardSize < capacity ? s_cardSize : capacity;
+	return NativeMemcard_ReadSaveData(name, dst, *size, 0);
+}
 static bool s_cardWriteFails;
-enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *name, const void *icon, int iconSize, const u8 *src, int size)
+enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *name, const void *icon, int iconSize, const u8 *src, int size,
+                                                   const u8 *expected, int expectedSize)
 {
 	(void)name;
+	if (expected && (s_cardSize != expectedSize || memcmp(s_card, expected, expectedSize))) { return NATIVE_MEMCARD_IO_ERROR; }
 	if (s_cardWriteFails) { return NATIVE_MEMCARD_IO_ERROR; }
 	if (iconSize + size > (int)sizeof(s_card)) { CtrTest_Bail("card fixture is too small"); }
 	memcpy(s_card, icon, iconSize);
@@ -116,6 +123,9 @@ enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *name, const voi
 	s_cardSize = iconSize + size;
 	return NATIVE_MEMCARD_OK;
 }
+enum NativeMemcardResult NativeMemcard_CreateSaveData(const char *name, const void *icon, int iconSize, const u8 *src, int size)
+{ return s_cardSize > 0 ? NATIVE_MEMCARD_IO_ERROR : NativeMemcard_WriteSaveData(name, icon, iconSize, src, size, NULL, 0); }
+enum CardProfilesFile RefreshCard_ProfilesFile(void) { return CARD_PROFILES_LOADED; }
 void MEMCARD_StringSet(char *dst, int slot, char *src) { snprintf(dst, 64, "bu%d:%s", slot, src); }
 #include <game/MEMCARD/MEMCARD_Checksum.c>
 #include <game/adventure-rules/AdventureRules.c>

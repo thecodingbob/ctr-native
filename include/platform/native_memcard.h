@@ -9,6 +9,10 @@ enum NativeMemcardResult
 	NATIVE_MEMCARD_IO_ERROR,
 };
 
+// Process-local adapter state for quick saves and replay checkpoints.
+void *NativeMemcard_State(void);
+int NativeMemcard_StateSize(void);
+
 enum NativeMemcardResult NativeMemcard_SetRoot(const char *root_path);
 const char *NativeMemcard_GetRoot(void);
 void NativeMemcard_ClearRoot(void);
@@ -22,6 +26,12 @@ int NativeMemcard_FindFirstFile(const char *pattern, char *dst_name, int dst_siz
 int NativeMemcard_FindNextFile(char *dst_name, int dst_size);
 enum NativeMemcardResult NativeMemcard_RemoveFile(const char *save_name);
 enum NativeMemcardResult NativeMemcard_ReadSaveData(const char *save_name, unsigned char *dst, int byte_count, int data_offset);
-enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count);
+// Read up to capacity bytes, including the icon and any native trailers.
+enum NativeMemcardResult NativeMemcard_ReadFile(const char *save_name, unsigned char *dst, int capacity, int *size);
+// A non-null expected image requires an exact match before replacement.
+enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count,
+                                                   const unsigned char *expected, int expectedSize);
+// Create the save only if the file is still absent.
+enum NativeMemcardResult NativeMemcard_CreateSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count);
 
 #endif

@@ -1,4 +1,5 @@
 #include <common.h>
+#include <game/Autosave.h>
 #include <game/Podium.h>
 #include <game/adventure-rules/AdventureSession.h>
 
@@ -395,14 +396,12 @@ void CS_Camera_ThTick_Podium(struct Thread *th)
 
 	if (((CS_PHASE != CS_CAMERA_PAN || CS_CAN_SKIP != 0) && ((GAME_TRACKER->gameMode2 & CUP_NEW_WIN) != 0)) && sdata->ptrActiveMenu == NULL)
 	{
-		s16 stringIndex = LNG_SAVE_YOUR_CUP_PROGRESS;
+		const bool newArena = (GAME_TRACKER->gameMode2 & CUP_NEW_BATTLE) != 0;
 
-		if ((GAME_TRACKER->gameMode2 & CUP_NEW_BATTLE) != 0)
+		if (!Autosave_CupProgress(newArena))
 		{
-			stringIndex = LNG_SAVE_YOUR_CUP_PROGRESS_NEW_BATTLE_ARENA_OPENED;
+			TakeCupProgress_Activate(newArena ? LNG_SAVE_YOUR_CUP_PROGRESS_NEW_BATTLE_ARENA_OPENED : LNG_SAVE_YOUR_CUP_PROGRESS);
 		}
-
-		TakeCupProgress_Activate(stringIndex);
 		{
 			// The save menu can replace the active tracker.
 			struct GameTracker *cupTracker;

@@ -7,6 +7,10 @@ Use this for bug reports in internal builds.
 - `F5`: save `debug/states/quick.ctrstates`
 - `F8`: load `debug/states/quick.ctrstates`
 
+Loading a quick state rewinds the game but leaves the memory card on disk alone.
+If the card has changed since the quick save, autosave refuses to replace it.
+Restart the game and load the newer save to continue from it.
+
 ## Record
 
 ```sh

@@ -157,6 +157,8 @@ int GAMEPROG_AdventureBossLosses(int losses);
 int GAMEPROG_AdventureBotDifficulty(int difficulty);
 int GAMEPROG_AdventureLossIndex(int losses);
 void GAMEPROG_SaveCupProgress(void);
+// Roll back newly marked cup wins if the write failed.
+void GAMEPROG_FinishCupProgress(bool saved);
 void GAMEPROG_SyncGameAndCard(struct GameProgress *memcardProg, struct GameProgress *currentProg);
 
 // ghost
@@ -568,6 +570,15 @@ b32 RefreshCard_GetResult(int result);
 void RefreshCard_NextMemcardAction(int slot, int action, char *fileName, char *fileIconHeader, struct GhostHeader *ptrGhostHeader, int fileSize);
 u32 RefreshCard_GhostEncodeByte(int currByte);
 void RefreshCard_StartMemcardAction(int action);
+enum CardWriteStatus
+{
+	CARD_WRITE_PENDING,
+	CARD_WRITE_DONE,
+	CARD_WRITE_FAILED,
+};
+// Status of the latest card write.
+enum CardWriteStatus RefreshCard_WriteStatus(void);
+enum CardProfilesFile RefreshCard_ProfilesFile(void);
 void RefreshCard_StopMemcardAction(void);
 void RefreshCard_SetScreenText(int screenText);
 void RefreshCard_Unknown2(void);
@@ -585,6 +596,18 @@ int SelectProfile_UI_ConvertY(int screenY, int scale);
 void SelectProfile_DrawAdvProfile(struct AdvProgress *adv, int posX, int posY, s16 isHighlighted, s16 slotIndex, b32 isChaos, s16 menuFlag);
 void SelectProfile_GetTrackID(void);
 void SelectProfile_ShowSaveMenu(b32 useGreenStyle);
+enum AutosaveStart
+{
+	// No changes or no safe destination.
+	AUTOSAVE_SKIPPED,
+	AUTOSAVE_STARTED,
+	AUTOSAVE_REFUSED,
+};
+void SelectProfile_DrawSaveCompleted(s16 x, s16 y);
+// Save to the active Adventure slot.
+enum AutosaveStart SelectProfile_AutosaveAdventure(void);
+// Save shared cups, unlocks and records.
+enum AutosaveStart SelectProfile_AutosaveCupProgress(void);
 void SelectProfile_Init(s16 flags);
 void SelectProfile_Destroy(void);
 void SelectProfile_Close(struct RectMenu *menu);

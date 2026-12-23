@@ -1054,16 +1054,20 @@ static b32 SelectProfile_LoadAdvProfile(int slot)
 	return true;
 }
 
+static void SelectProfile_StartCardSave(void)
+{
+	MEMCARD_SetIcon(0);
+	RefreshCard_StartMemcardAction(3);
+	sdata->unk_memcardRelated_8008d928 = 1;
+}
+
 // False, with nothing written, when the adventure's rules file cannot be written.
-static b32 SelectProfile_SaveAdvProfile(int slot)
+static b32 SelectProfile_WriteAdvProfile(int slot)
 {
 	struct MemcardProfile *memcard = SelectProfile_MemcardProfile();
 
-	s_adventureFailure.active = false;
 	if (!AdventureSlots_Save(slot))
 	{
-		SelectProfile_SetAdventureFailure(slot, LNG_EXPANDED_ADVENTURE_RULES_NOT_SAVED);
-		OtherFX_Play(5, 1);
 		return false;
 	}
 
@@ -1074,11 +1078,68 @@ static b32 SelectProfile_SaveAdvProfile(int slot)
 	CustomCharacter_SaveAdventure(slot);
 	SelectProfile_SaveChaosSettings(slot);
 	SelectProfile_MemcardData()->extension.difficulty[slot] = AdvDifficultySave_Encode(sdata->advDifficulty);
-	MEMCARD_SetIcon(0);
-	RefreshCard_StartMemcardAction(3);
-	sdata->unk_memcardRelated_8008d928 = 1;
+	SelectProfile_StartCardSave();
+	return true;
+}
+
+static b32 SelectProfile_SaveAdvProfile(int slot)
+{
+	s_adventureFailure.active = false;
+	if (!SelectProfile_WriteAdvProfile(slot))
+	{
+		SelectProfile_SetAdventureFailure(slot, LNG_EXPANDED_ADVENTURE_RULES_NOT_SAVED);
+		OtherFX_Play(5, 1);
+		return false;
+	}
 	*SelectProfile_AllProfiles_ActionActive() = 1;
 	return true;
+}
+
+// Only queue an autosave for a loaded or missing card. The writer rechecks the file.
+static b32 SelectProfile_CardReady(void)
+{
+	if (sdata->mcScreenText == MC_SCREEN_SAVING || sdata->mcScreenText == MC_SCREEN_LOADING)
+	{
+		return false;
+	}
+	switch (RefreshCard_ProfilesFile())
+	{
+	case CARD_PROFILES_LOADED: return true;
+	case CARD_PROFILES_MISSING: return MEMCARD_IsFile(0, data.s_BASCUS_94426_SLOTS) == MC_RETURN_NODATA;
+	case CARD_PROFILES_UNKNOWN: break;
+	}
+	return false;
+}
+
+enum AutosaveStart SelectProfile_AutosaveAdventure(void)
+{
+	const int slot = sdata->advProfileIndex;
+
+	// Never recreate a slot deleted during play.
+	if (slot < 0 || slot >= MEMCARD_ADV_PROFILE_COUNT || !SelectProfile_CardReady() || !SelectProfile_AdvProfileOccupied(slot))
+	{
+		return AUTOSAVE_SKIPPED;
+	}
+
+	const struct MemcardProfile *memcard = SelectProfile_MemcardProfile();
+	sdata->advProgress.HubLevYouSavedOn = sdata->gGT->levelID;
+	if (memcmp(&memcard->advProgress[slot], &sdata->advProgress, sizeof(sdata->advProgress)) == 0 &&
+	    memcmp(&memcard->gameSave.progress, &sdata->gameSave.progress, sizeof(sdata->gameSave.progress)) == 0 && !AdventureSlots_Changed(slot))
+	{
+		return AUTOSAVE_SKIPPED;
+	}
+	return SelectProfile_WriteAdvProfile(slot) ? AUTOSAVE_STARTED : AUTOSAVE_REFUSED;
+}
+
+enum AutosaveStart SelectProfile_AutosaveCupProgress(void)
+{
+	if (!SelectProfile_CardReady())
+	{
+		return AUTOSAVE_SKIPPED;
+	}
+	SelectProfile_CopyGameProgressToCard();
+	SelectProfile_StartCardSave();
+	return AUTOSAVE_STARTED;
 }
 
 static void SelectProfile_StartGhostSave(struct RectMenu *menu)
@@ -1585,6 +1646,12 @@ static void SelectProfile_DrawMemcardMessage(int screen, int color, int menuFlag
 	RECTMENU_DrawInnerRect((RECT *)&sdata->unk_BeforeTokenMenu[0], menuFlag, sdata->gGT->backBuffer->otMem.uiOT);
 }
 
+void SelectProfile_DrawSaveCompleted(s16 x, s16 y)
+{
+	const int color = (sdata->frameCounter & 4) == 0 ? ORANGE : WHITE;
+	DecalFont_DrawLine(sdata->lngStrings[LNG_SAVE_COMPLETED], x, y, FONT_BIG, JUSTIFY_CENTER | color);
+}
+
 static void SelectProfile_DrawAll(struct RectMenu *menu, int rowCount, int savedGhostCount, b32 canChooseEmptySlot, int color, b32 doSave)
 {
 	int screenOverride = sdata->mcScreenText;
@@ -1673,8 +1740,7 @@ static void SelectProfile_DrawAll(struct RectMenu *menu, int rowCount, int saved
 		if ((*SelectProfile_AllProfiles_ActionActive() != 0) && (sdata->unk8008d964 != 0) && (*SelectProfile_AllProfiles_ExitToPrevious() == 0) &&
 		    (*SelectProfile_AllProfiles_ActionDone() == 0) && (*SelectProfile_AllProfiles_TimerSaveComplete() != 0))
 		{
-			int saveColor = ((sdata->frameCounter & 4) == 0) ? (JUSTIFY_CENTER | ORANGE) : (JUSTIFY_CENTER | WHITE);
-			DecalFont_DrawLine(sdata->lngStrings[LNG_SAVE_COMPLETED], 0x108, 0x64, FONT_BIG, saveColor);
+			SelectProfile_DrawSaveCompleted(0x108, 0x64);
 		}
 		else
 		{
@@ -1746,7 +1812,14 @@ static void SelectProfile_FinalizeAdventure(struct RectMenu *menu)
 	{
 		if (*SelectProfile_AllProfiles_ExitToPrevious() == 0)
 		{
-			sdata->advProfileIndex = menu->rowSelected;
+			if (sdata->memcardAction != SELECT_PROFILE_ACTION_DELETE)
+			{
+				sdata->advProfileIndex = menu->rowSelected;
+			}
+			else if (sdata->advProfileIndex == menu->rowSelected)
+			{
+				sdata->advProfileIndex = -1;
+			}
 		}
 
 		if ((*SelectProfile_AllProfiles_ExitToPrevious() == 0) && (sdata->memcardAction == SELECT_PROFILE_ACTION_LOAD))

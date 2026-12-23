@@ -311,6 +311,14 @@ const ConfigEntry g_configEntries[] = {
         .valuePtr = &g_config.extraDifficultyLevels
     },
     {
+        .section = CONFIG_SECTION_GENERAL,
+        .key = "autosave",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_AUTOSAVE,
+        .type = CFG_BOOL,
+        .valuePtr = &g_config.autosave
+    },
+    {
         .section = CONFIG_SECTION_INTERFACE,
         .key = "remember_camera",
         .availableDuringPause = true,

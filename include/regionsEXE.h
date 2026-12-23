@@ -4121,6 +4121,19 @@ struct sData
 	const struct NativeCharacterMetadata *customCharacterVoicePreview;
 	int customCharacterVoiceDrivers[HOWL_VOICELINE_POOL_CAPACITY];
 
+	// Checkpoints must restore pending card writes with the progress they belong to.
+	enum CardProfilesFile profilesFile;
+	bool ghostAction;
+	u32 cupWinsBeingSaved[GAME_PROGRESS_UNLOCK_WORD_COUNT];
+	struct
+	{
+		bool enteredHub;
+		bool writing;
+		bool newArena;
+		bool failed;
+		int noticeTicks;
+	} autosave;
+
 	// after dataLibFiller is 8009AE58,
 	// where psyq allocates globals
 

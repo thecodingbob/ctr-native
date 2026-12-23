@@ -1,4 +1,5 @@
 #include <common.h>
+#include "../Autosave.h"
 #include <game/adventure-rules/AdventureSession.h>
 #include <platform/custom-tracks/native_track_library.h>
 #include <platform/graphics/native_draw_distance.h>
@@ -638,6 +639,8 @@ void MainInit_FinalizeInit(struct GameTracker *gGT)
 	DrawTires_SetStandIns(NULL);
 	if ((gGT->gameMode1 & ADVENTURE_ARENA) != 0)
 	{
+		Autosave_EnterHub();
+
 		// 0
 		if (gGT->podiumRewardID != NOFUNC)
 		{

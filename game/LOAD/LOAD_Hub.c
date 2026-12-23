@@ -1,4 +1,5 @@
 #include <common.h>
+#include "../Autosave.h"
 
 // packID will always be 3-gGT->activeMempackIndex
 void LOAD_Hub_ReadFile(struct BigHeader *bigfile, int levID, int packID)
@@ -95,6 +96,8 @@ void LOAD_Hub_SwapNow()
 
 	gGT->framesInThisLEV = 0;
 	gGT->msInThisLEV = 0;
+
+	Autosave_EnterHub();
 }
 
 // Mirrors retail rdata 0x80011180, which is not exposed here.

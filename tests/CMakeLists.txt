@@ -88,6 +88,13 @@ ctr_add_test_suite(test_lap_clock SOURCES test_lap_clock.c)
 ctr_add_test_suite(test_frame_clock SOURCES graphics/test_frame_clock.c)
 ctr_add_test_suite(test_final_lap SOURCES hud/test_final_lap.c)
 ctr_add_test_suite(test_end_tick SOURCES test_end_tick.c)
+ctr_add_test_suite(test_autosave SOURCES test_autosave.c)
+if(NOT WIN32)
+    # Windows linkers require the unused menu drawing symbols in this fixture.
+    ctr_add_test_suite(test_autosave_card SOURCES test_autosave_card.c LIBRARIES SDL3::SDL3)
+    target_compile_options(test_autosave_card PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(test_autosave_card PRIVATE -Wl,--gc-sections)
+endif()
 ctr_add_test_suite(test_native_libpad SOURCES config/test_native_libpad.c ${CMAKE_SOURCE_DIR}/platform/native_libpad.c)
 ctr_add_test_suite(test_gamepad SOURCES config/test_gamepad.c ${CMAKE_SOURCE_DIR}/platform/native_libpad.c)
 ctr_add_test_suite(test_character_model

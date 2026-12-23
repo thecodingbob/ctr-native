@@ -148,6 +148,29 @@ bool AdventureSlots_Record(int slot, struct AdventureSaveRecord *record)
 	return true;
 }
 
+bool AdventureSlots_Changed(int slot)
+{
+	struct AdventureSaveRecord saved;
+	const bool custom = AdventureSession_IsCustom();
+	if (AdventureSlots_Record(slot, &saved) != custom)
+	{
+		return true;
+	}
+	if (!custom)
+	{
+		return false;
+	}
+	struct AdventureSaveRecord current;
+	AdventureSession_ExportCustom(&current);
+	// Rules stay fixed during play. Only the writer computes their digest.
+	current.rulesDigest = saved.rulesDigest;
+	uint8_t savedBytes[ADV_SAVE_ENCODED_SIZE];
+	uint8_t currentBytes[ADV_SAVE_ENCODED_SIZE];
+	AdventureSave_Encode(&saved, savedBytes);
+	AdventureSave_Encode(&current, currentBytes);
+	return memcmp(savedBytes, currentBytes, sizeof(savedBytes)) != 0;
+}
+
 void AdventureSlots_Summary(int slot, const u32 *rewards, struct AdventureSummary *summary)
 {
 	if (!AdventureSession_ValidSlot(slot))
