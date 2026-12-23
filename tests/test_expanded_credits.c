@@ -43,6 +43,12 @@ int main(void)
 	CheckInvalid("");
 	CheckInvalid("role = []");
 	CheckInvalid("role = [1]");
+	CheckInvalid("role = ['@Bob']");
+	CheckInvalid("role = ['[Bob']");
+	CheckInvalid("role = ['Bob^']");
+	CheckInvalid("role = ['Bob*']");
+	CheckInvalid("role = ['~01Bob']");
+	CheckInvalid("'~01role' = ['Bob']");
 	CheckInvalid("role = [\"line\\nbreak\"]");
 	CTR_TEST_CHECK(CS_Credits_FadeAmount(0, CREDIT_FADE_MS, CREDIT_LOGO_MS) == 0 &&
 	               CS_Credits_FadeAmount(CREDIT_FADE_MS, CREDIT_FADE_MS, CREDIT_LOGO_MS) == 256 &&

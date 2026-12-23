@@ -8,7 +8,10 @@ static bool NativeCredits_ValidText(const char *text, int length)
 	// No embedded font commands or line breaks in a single scrolling row.
 	for (int i = 0; i < length; i++)
 	{
-		if ((unsigned char)text[i] < ' ' || (unsigned char)text[i] > '~')
+		unsigned char c = (unsigned char)text[i];
+		if (c < ' ' || c > '~' || strchr("@[^*", c) ||
+		    (c == '~' && i + 2 < length && text[i + 1] >= '0' && text[i + 1] <= '9' &&
+		     text[i + 2] >= '0' && text[i + 2] <= '9'))
 		{
 			return false;
 		}
