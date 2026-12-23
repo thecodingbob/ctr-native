@@ -162,7 +162,7 @@ bool AdventureSlots_Changed(int slot)
 	}
 	struct AdventureSaveRecord current;
 	AdventureSession_ExportCustom(&current);
-	// Only writing the rules file computes the digest, and rules in play do not change.
+	// Rules stay fixed during play. Only the writer computes their digest.
 	current.rulesDigest = saved.rulesDigest;
 	uint8_t savedBytes[ADV_SAVE_ENCODED_SIZE];
 	uint8_t currentBytes[ADV_SAVE_ENCODED_SIZE];

@@ -1,10 +1,9 @@
-// Autosave with the profile, card and file code behind it. Only opening and writing the
-// host file are replaced, so a test can make them fail on every platform.
+// Exercise the real card code with disposable saves and simulated I/O failures.
 #include <shared/ctr_test.h>
 #include <shared/ctr_test_scratch.h>
 #include <common.h>
 #include <errno.h>
-#include <platform/native_ini.h>
+#include <platform/native_external_file.h>
 #include <platform/native_memcard.h>
 
 static bool s_openFails;
@@ -20,16 +19,26 @@ static FILE *TestOpen(const char *path, const char *mode)
 	return fopen(path, mode);
 }
 
-static bool TestSave(const char *path, NativeIniWriter writer, const void *context)
+static bool s_restoreAfterStage;
+static void RestoreCard(void);
+
+static char *TestStage(const char *path, NativeExternalFileWriter writer, const void *context)
 {
-	return !s_writeFails && NativeIni_Save(path, writer, context);
+	if (s_writeFails) { return NULL; }
+	char *temporary = NativeExternalFile_Stage(path, writer, context);
+	if (temporary && s_restoreAfterStage)
+	{
+		s_restoreAfterStage = false;
+		RestoreCard();
+	}
+	return temporary;
 }
 
 #define fopen          TestOpen
-#define NativeIni_Save TestSave
+#define NativeExternalFile_Stage TestStage
 #include <platform/native_memcard.c>
 #undef fopen
-#undef NativeIni_Save
+#undef NativeExternalFile_Stage
 
 struct sData sdata_static;
 struct Data data;
@@ -46,7 +55,7 @@ NativeConfig g_config;
 #include <game/adventure-rules/AdventureSlots.c>
 #include <game/Autosave.c>
 
-// The adventure in play is a retail one, so nothing asks these for more.
+// These tests use retail adventures.
 bool AdventureSession_IsCustom(void) { return false; }
 void AdventureSession_ExportCustom(struct AdventureSaveRecord *record) { (void)record; }
 void AdventureSession_EndCustom(void) {}
@@ -71,7 +80,7 @@ const char *NativeCharacterLibrary_ModelPath(const struct NativeCharacterMetadat
 void LOAD_PrepareCharacterIcons(void) {}
 void RaceConfig_LoadGameOptions(void) {}
 
-// Leaving the profile menu for another one.
+// Stubs for menu transitions.
 struct RectMenu *QueueLoadTrack_GetMenuPtr(void) { return NULL; }
 struct RectMenu *MM_AdvNewLoad_GetMenuPtr(void) { return NULL; }
 void MM_JumpTo_Title_Returning(void) {}
@@ -101,7 +110,7 @@ static bool Bit(const u32 *unlocks, int bit)
 	return (unlocks[MEMCARD_BIT_WORD(bit)] & MEMCARD_BIT_MASK(bit)) != 0;
 }
 
-// What the file holds, read past the game's own buffer.
+// Read the file directly so a stale card buffer cannot hide a failed write.
 static struct MemcardData OnDisk(void)
 {
 	struct MemcardData file;
@@ -122,7 +131,7 @@ static void Run(void)
 	}
 }
 
-// Starts the game over with the card file as it is.
+// Reset game state and reload the existing file.
 static void Boot(void)
 {
 	memset(&s_autosave, 0, sizeof(s_autosave));
@@ -173,7 +182,7 @@ static bool WinCup(void)
 	return handled;
 }
 
-// Writes a card with an adventure in each of the first two slots.
+// Seed the first two Adventure slots.
 static void NewCard(void)
 {
 	GAMEPROG_InitFullMemcard(Card());
@@ -186,16 +195,24 @@ static void NewCard(void)
 	}
 }
 
-// Puts such a card back without the game's buffer or state noticing.
+static u8 s_backup[MEMCARD_PROFILE_BYTES];
+
+static void BackupCard(void)
+{
+	FILE *file = fopen(NativeMemcard_PathFromDeviceName("bu00:BASCUS-94426-SLOTS", 0), "rb");
+	if (!file) { CtrTest_Bail("cannot open the card for backup"); }
+	const size_t size = fread(s_backup, 1, sizeof(s_backup), file);
+	if (fclose(file) != 0 || size != sizeof(s_backup)) { CtrTest_Bail("cannot back up the card"); }
+}
+
+// Simulate restoring a backup outside the game.
 static void RestoreCard(void)
 {
-	static struct MemcardData file;
-	GAMEPROG_InitFullMemcard(&file);
-	file.profile.advProgress[PLAYED_SLOT].characterID = 3;
-	file.profile.advProgress[OTHER_SLOT].characterID = 5;
-	char name[] = "bu00:BASCUS-94426-SLOTS";
-	static const u8 icon[0x100];
-	if (NativeMemcard_WriteSaveData(name, icon, sizeof(icon), (const u8 *)&file, sizeof(file)) != NATIVE_MEMCARD_OK)
+	const char *path = NativeMemcard_PathFromDeviceName("bu00:BASCUS-94426-SLOTS", 1);
+	FILE *file = fopen(path, "wb");
+	if (!file) { CtrTest_Bail("cannot open the card for restore"); }
+	const size_t size = fwrite(s_backup, 1, sizeof(s_backup), file);
+	if (fclose(file) != 0 || size != sizeof(s_backup))
 	{
 		CtrTest_Bail("cannot put the card file back");
 	}
@@ -226,7 +243,7 @@ static union
 } s_ghost;
 static char s_ghostName[] = "BASCUS-94426G000000";
 
-// What the Time Trial menus start, and how they leave.
+// Follow the Time Trial menu's start and stop sequence.
 static bool SaveGhost(void)
 {
 	sdata->GhostRecording.ptrGhost = &s_ghost.header;
@@ -278,6 +295,7 @@ int main(void)
 
 	CTR_TEST_SECTION("A card file that cannot be opened");
 	NewCard();
+	BackupCard();
 	s_openFails = true;
 	Boot();
 	CTR_TEST_CHECK(!WinCup(), "a won cup asks the player");
@@ -367,6 +385,89 @@ int main(void)
 	sdata->advProgress.rewards[0] |= 0x100;
 	EnterHub();
 	CTR_TEST_CHECK(!Saved() && !Failed() && OnDisk().profile.advProgress[PLAYED_SLOT].characterID < 0, "deleting the one in play does not bring it back");
+
+	CTR_TEST_SECTION("A backup restored after the game loaded the card");
+	for (int cup = 0; cup <= 1; cup++)
+	{
+		RestoreCard();
+		Boot();
+		Play(PLAYED_SLOT);
+		Delete(OTHER_SLOT);
+		Boot();
+		Play(PLAYED_SLOT);
+		CTR_TEST_CHECK(!SelectProfile_AdvProfileOccupied(OTHER_SLOT), "the loaded card has an empty second slot");
+		RestoreCard();
+		if (cup)
+		{
+			CTR_TEST_CHECK(WinCup() && Failed(), "a cup autosave reports the conflict");
+			CTR_TEST_CHECK(!Bit(sdata->gameSave.progress.unlocks, CUP_SAVED), "the win can be saved later");
+		}
+		else
+		{
+			sdata->advProgress.rewards[0] |= 0x40;
+			EnterHub();
+			CTR_TEST_CHECK(Failed(), "a hub autosave reports the conflict");
+			EnterHub();
+			CTR_TEST_CHECK(Failed(), "a retry cannot overwrite the restored card either");
+		}
+		CTR_TEST_CHECK(BothAdventuresOnDisk(), "both restored adventures survive");
+		Boot();
+		CTR_TEST_CHECK_EQ(Card()->profile.advProgress[OTHER_SLOT].characterID, 5, "the restored slot loads after restart");
+	}
+
+	CTR_TEST_SECTION("Successive saves refresh the comparison");
+	Play(PLAYED_SLOT);
+	sdata->advProgress.rewards[0] |= 0x40;
+	EnterHub();
+	CTR_TEST_CHECK(Saved(), "the loaded card can be saved");
+	CTR_TEST_CHECK(WinCup() && Saved(), "the cup sees the last successful hub write");
+	Delete(OTHER_SLOT);
+	sdata->advProgress.rewards[0] |= 0x80;
+	EnterHub();
+	CTR_TEST_CHECK(Saved() && !BothAdventuresOnDisk(), "a manual deletion updates the card for the next autosave");
+
+	CTR_TEST_SECTION("A restore between staging and replacement");
+	s_restoreAfterStage = true;
+	CTR_TEST_CHECK(WinCup() && Failed() && !s_restoreAfterStage, "a late restore stops the write");
+	CTR_TEST_CHECK(BothAdventuresOnDisk(), "the late restore survives");
+	SelectProfile_StartCardSave();
+	Run();
+	CTR_TEST_CHECK(sdata->unk8008d964 && !BothAdventuresOnDisk(), "an explicit manual write can still replace the card");
+	CTR_TEST_CHECK(WinCup() && Saved(), "autosave follows the manual write");
+	RestoreCard();
+
+	CTR_TEST_SECTION("Only the native trailer changes");
+	Boot();
+	s_backup[sizeof(s_backup) - 1] ^= 1;
+	RestoreCard();
+	CTR_TEST_CHECK(WinCup() && Failed(), "matching retail data cannot hide a changed trailer");
+	s_backup[sizeof(s_backup) - 1] ^= 1;
+	RestoreCard();
+	CTR_TEST_CHECK(WinCup() && Saved(), "the original bytes allow a retry");
+
+	CTR_TEST_SECTION("The card grows without changing its prefix");
+	FILE *extra = fopen(NativeMemcard_PathFromDeviceName("bu00:BASCUS-94426-SLOTS", 0), "ab");
+	if (!extra) { CtrTest_Bail("cannot extend the card"); }
+	const int added = fputc(1, extra);
+	if (fclose(extra) != 0 || added == EOF) { CtrTest_Bail("cannot extend the card"); }
+	CTR_TEST_CHECK(WinCup() && Failed(), "an extra byte prevents replacement");
+	Boot();
+	CTR_TEST_CHECK(WinCup() && Failed(), "autosave preserves an unsupported longer card after reload");
+	RestoreCard();
+	Boot();
+
+	CTR_TEST_SECTION("The loaded card becomes unreadable");
+	s_openFails = true;
+	CTR_TEST_CHECK(WinCup() && Failed(), "a failed comparison blocks the save");
+	s_openFails = false;
+	CTR_TEST_CHECK(WinCup() && Saved(), "the comparison can be retried");
+
+	CTR_TEST_SECTION("The loaded card disappears");
+	NativeMemcard_RemoveFile("bu00:BASCUS-94426-SLOTS");
+	CTR_TEST_CHECK(WinCup() && Failed(), "autosave refuses to recreate a loaded file");
+	CTR_TEST_CHECK(!NativeMemcard_FileExists("bu00:BASCUS-94426-SLOTS"), "the file remains absent");
+	RestoreCard();
+	Boot();
 
 	CTR_TEST_SECTION("A folder that cannot be made");
 	char parent[300];

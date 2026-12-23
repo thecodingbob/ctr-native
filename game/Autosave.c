@@ -54,6 +54,11 @@ bool Autosave_CupProgress(bool newArena)
 	return start != AUTOSAVE_SKIPPED;
 }
 
+bool Autosave_IsWriting(void)
+{
+	return s_autosave.writing;
+}
+
 void Autosave_Update(struct GameTracker *gGT)
 {
 	if (s_autosave.writing)
@@ -70,7 +75,7 @@ void Autosave_Update(struct GameTracker *gGT)
 		return;
 	}
 	s_autosave.enteredHub = false;
-	// The podium of an arcade cup stands in a hub too.
+	// Arcade podiums also use the hub map.
 	const u32 adventureHub = ADVENTURE_MODE | ADVENTURE_ARENA;
 	if (g_config.autosave && (gGT->gameMode1 & adventureHub) == adventureHub)
 	{

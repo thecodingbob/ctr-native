@@ -1095,8 +1095,7 @@ static b32 SelectProfile_SaveAdvProfile(int slot)
 	return true;
 }
 
-// Whether the card buffer can be written without asking: it holds what is in the file, or
-// there is no file to lose.
+// Only queue an autosave for a loaded or missing card. The writer rechecks the file.
 static b32 SelectProfile_CardReady(void)
 {
 	if (sdata->mcScreenText == MC_SCREEN_SAVING || sdata->mcScreenText == MC_SCREEN_LOADING)
@@ -1106,7 +1105,6 @@ static b32 SelectProfile_CardReady(void)
 	switch (RefreshCard_ProfilesFile())
 	{
 	case CARD_PROFILES_LOADED: return true;
-	// The file may have come back since the game looked for it.
 	case CARD_PROFILES_MISSING: return MEMCARD_IsFile(0, data.s_BASCUS_94426_SLOTS) == MC_RETURN_NODATA;
 	case CARD_PROFILES_UNKNOWN: break;
 	}
@@ -1117,7 +1115,7 @@ enum AutosaveStart SelectProfile_AutosaveAdventure(void)
 {
 	const int slot = sdata->advProfileIndex;
 
-	// There is no slot once the player deleted the adventure while playing it.
+	// Never recreate a slot deleted during play.
 	if (slot < 0 || slot >= MEMCARD_ADV_PROFILE_COUNT || !SelectProfile_CardReady() || !SelectProfile_AdvProfileOccupied(slot))
 	{
 		return AUTOSAVE_SKIPPED;

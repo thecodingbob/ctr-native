@@ -427,7 +427,7 @@ void GAMEPROG_NewProfile_InsideAdv(struct AdvProgress *adv)
 }
 
 
-// The wins the save being written marks as beaten before.
+// Track only the cup flags this write can roll back.
 static u32 s_cupWinsBeingSaved[GAME_PROGRESS_UNLOCK_WORD_COUNT];
 
 void GAMEPROG_SaveCupProgress(void)
@@ -458,7 +458,7 @@ void GAMEPROG_FinishCupProgress(bool saved)
 {
 	if (!saved)
 	{
-		// Otherwise winning the cup again would not offer to save it.
+		// The next win must still count as new.
 		u32 *unlocks = GAME_PROGRESS.unlocks;
 		u32 *cardUnlocks = ((struct MemcardProfile *)sdata->ptrToMemcardBuffer1)->gameSave.progress.unlocks;
 		for (int i = 0; i < GAME_PROGRESS_UNLOCK_WORD_COUNT; i++)

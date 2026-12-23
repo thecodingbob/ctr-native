@@ -209,9 +209,8 @@ bool NativeExternalFile_PublishNew(char *temporary, const char *path)
 	return ok;
 }
 
-bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context)
+bool NativeExternalFile_Replace(char *temporary, const char *path)
 {
-	char *temporary = NativeExternalFile_Stage(path, write, context);
 	if (!temporary) { return false; }
 	if (!SDL_RenamePath(temporary, path))
 	{
@@ -220,6 +219,11 @@ bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter wr
 	}
 	free(temporary);
 	return true;
+}
+
+bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context)
+{
+	return NativeExternalFile_Replace(NativeExternalFile_Stage(path, write, context), path);
 }
 
 enum { NATIVE_EXTERNAL_FILE_PATH_BYTES = 1024 };

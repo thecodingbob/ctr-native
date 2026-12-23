@@ -1,4 +1,5 @@
 #include <common.h>
+#include "Autosave.h"
 #include <character_icon.h>
 #include <game/custom-characters/character_records.h>
 
@@ -307,8 +308,7 @@ enum CardProfilesFile RefreshCard_ProfilesFile(void)
 }
 
 
-// Whether the result at hand is a ghost's. Ghosts have their own files, which say nothing
-// about the profiles, and a result can arrive after the player left the ghost menu.
+// Ghost I/O can finish after the player leaves the ghost menu.
 static bool s_ghostAction;
 
 static void RefreshCard_FinishWrite(bool saved)
@@ -330,7 +330,7 @@ static void RefreshCard_FinishWrite(bool saved)
 
 enum CardWriteStatus RefreshCard_WriteStatus(void)
 {
-	// Until the write is queued, the screen still tells about an earlier one.
+	// The status still belongs to the previous write until this one is queued.
 	if (sdata->mcStart == 3)
 	{
 		return CARD_WRITE_PENDING;
@@ -464,7 +464,7 @@ void RefreshCard_Unknown3(void)
 			keepPolling = true;
 			break;
 		}
-		// The profiles can be saved again: the folder may be writable by now.
+		// Retry if the save folder is writable again.
 		// fallthrough
 	case MC_SCREEN_ERROR_TIMEOUT:
 	case MC_SCREEN_NULL:
@@ -542,8 +542,7 @@ void RefreshCard_Unknown3(void)
 	if (RefreshCard_GetResult(MC_RESULT_ERROR_TIMEOUT))
 	{
 		RefreshCard_FinishWrite(false);
-		// After a failed write, or a ghost's failure, the buffer still holds the profiles.
-		// Clearing them would make the next save erase the other slots.
+		// Clearing loaded profiles here would erase other slots on the next save.
 		if (sdata->mcScreenText != MC_SCREEN_SAVING && !s_ghostAction)
 		{
 			RefreshCard_Unknown2();
@@ -748,7 +747,8 @@ void RefreshCard_Unknown4(void)
 			break;
 		case MC_ACTION_Save:
 			result = MEMCARD_Save(sdata->memcard.frame1_memcardSlot, sdata->memcard.ghostProfile_fileName, sdata->memcard.ghostProfile_fileIconHeader,
-			                      (u8 *)sdata->memcard.ghostProfile_ptrGhostHeader, sdata->memcard.ghostProfile_size3E00, 0);
+			                      (u8 *)sdata->memcard.ghostProfile_ptrGhostHeader, sdata->memcard.ghostProfile_size3E00,
+			                      Autosave_IsWriting() ? MEMCARD_SAVE_IF_UNCHANGED : 0);
 			break;
 		case MC_ACTION_Load:
 			result = MEMCARD_Load(sdata->memcard.frame1_memcardSlot, sdata->memcard.ghostProfile_fileName, (u8 *)sdata->memcard.ghostProfile_ptrGhostHeader,
