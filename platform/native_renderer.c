@@ -760,6 +760,11 @@ internal void NativeRenderer_InitRenderTarget(struct NativeRenderTarget *target)
 	target->texture = (TextureID)-1;
 	glGenTextures(1, &target->texture);
 	glBindTexture(GL_TEXTURE_2D, target->texture);
+	if (target == &s_mainRenderTarget || target == &s_sampleTarget || target == &s_worldEffectTarget)
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	}
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
@@ -1871,9 +1876,15 @@ void NativeRenderer_ApplyWorldEffects(bool timeStop, bool fxaa)
 	}
 	else
 	{
-		glBindFramebuffer(GL_READ_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_worldEffectTarget.framebuffer);
-		glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		// Exchange only color attachments so a single effect can read the scene
+		// directly while the main framebuffer keeps its depth and stencil.
+		const TextureID scene = s_mainRenderTarget.texture;
+		s_mainRenderTarget.texture = s_worldEffectTarget.texture;
+		s_worldEffectTarget.texture = scene;
+		glBindFramebuffer(GL_FRAMEBUFFER, s_worldEffectTarget.framebuffer);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene, 0);
+		glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_mainRenderTarget.texture, 0);
 	}
 	NativeRenderer_DrawWorldEffect(fxaa ? s_fxaaShader : s_timeStopShader, s_worldEffectTarget.texture, s_mainRenderTarget.framebuffer);
 	glEnable(GL_STENCIL_TEST);
@@ -1970,10 +1981,6 @@ int NativeRenderer_InitialisePSX(void)
 	// to presentation.
 	NativeRenderer_InitRenderTarget(&s_mainRenderTarget);
 	NativeRenderer_InitRenderTarget(&s_worldEffectTarget);
-	glBindTexture(GL_TEXTURE_2D, s_worldEffectTarget.texture);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glBindTexture(GL_TEXTURE_2D, 0);
 	NativeRenderer_InitRenderTarget(&s_offscreenRenderTarget);
 
 	NativeRenderer_InitVramTarget(&s_vram.texture, &s_glVramFramebuffer);
