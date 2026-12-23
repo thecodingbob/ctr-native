@@ -1,4 +1,5 @@
 #include <common.h>
+#include "../Autosave.h"
 #include <platform.h>
 #include <platform/native_perf.h>
 #include <platform/native_pgxp.h>
@@ -121,6 +122,7 @@ void MainFrame_EndTick(struct GameTracker *game, struct GamepadSystem *pads)
 	if (game->gameMode1 & (ADVENTURE_ARENA | END_OF_RACE | MAIN_MENU))
 	{
 		NativePerf_BeginScope(NATIVE_PERF_BUCKET_MAINFRAME_REFRESHCARD);
+		Autosave_Update(game);
 		RefreshCard_Entry();
 		NativePerf_EndScope(NATIVE_PERF_BUCKET_MAINFRAME_REFRESHCARD);
 	}

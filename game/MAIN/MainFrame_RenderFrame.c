@@ -1,5 +1,6 @@
 #include "../RenderBucket/ScreenPanel.h"
 #include <common.h>
+#include "../Autosave.h"
 #include <platform/native_bench.h>
 #include "../UI/UI_FinalLap.h"
 #include "../UI/UI_CupStandings.h"
@@ -178,6 +179,7 @@ bool MainFrame_BuildScene(struct GameTracker *gGT, struct GamepadSystem *gGamepa
 	if ((gGT->gameMode1 & PAUSE_ALL) == 0 || !g_config.livePauseBackground)
 	{
 		RenderAllHUD(gGT);
+		Autosave_DrawNotice(gGT);
 		// HUD layout reserves the row before the timer advances.
 		const struct FinalLapFrame finalLap = UI_FinalLap_Advance(gGT);
 		renderCapture.screen.panelCount += UI_FinalLap_Draw(gGT, &finalLap, renderCapture.panels + renderCapture.screen.panelCount);

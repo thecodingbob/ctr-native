@@ -68,6 +68,7 @@ void NativePgxp_TrackWorldPhase(int active)
 	CTR_TEST_CHECK(!active, "world projection ends before the final UI pass");
 	Record("ui ");
 }
+void Autosave_Update(struct GameTracker *tracker) { (void)tracker; Record("autosave "); }
 void RefreshCard_Entry(void) { Record("card "); }
 void MainFrame_FinishScene(struct GameTracker *tracker, struct Level *current)
 {
@@ -131,13 +132,13 @@ int main(void)
 	game.boolDemoMode = 1;
 	CheckTick(0, START "bots laps ui " FINISH);
 	game.boolDemoMode = 0;
-	CheckTick(0, START "bots intro end laps ui card " FINISH);
+	CheckTick(0, START "bots intro end laps ui autosave card " FINISH);
 	level.cnt_restart_points = 0;
 	CheckTick(CRYSTAL_CHALLENGE, START "bots intro crystal ui " FINISH);
 	level.ptr_restart_points = NULL;
-	CheckTick(BATTLE_MODE, START "bots intro battle laps ui card " FINISH);
+	CheckTick(BATTLE_MODE, START "bots intro battle laps ui autosave card " FINISH);
 	sdata->boolDraw3D_AdvMask = 1;
-	CheckTick(ADVENTURE_ARENA, START "bots ui card " FINISH "hint ");
+	CheckTick(ADVENTURE_ARENA, START "bots ui autosave card " FINISH "hint ");
 	sdata->boolDraw3D_AdvMask = 0;
 
 	CTR_TEST_SECTION("the winning player is processed first");

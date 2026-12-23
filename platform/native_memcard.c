@@ -1,5 +1,5 @@
 #include <platform/native_memcard.h>
-#include <platform/native_ini.h>
+#include <platform/native_external_file.h>
 
 #include <macros.h>
 
@@ -769,7 +769,8 @@ int NativeMemcard_FileExists(const char *save_name)
 
 	if (file == NULL)
 	{
-		return 0;
+		// Treat unreadable saves as occupied.
+		return errno != ENOENT;
 	}
 
 	fclose(file);
@@ -790,7 +791,7 @@ enum NativeMemcardResult NativeMemcard_ReadSaveData(const char *save_name, unsig
 	FILE *file = fopen(path, "rb");
 	if (file == NULL)
 	{
-		return NATIVE_MEMCARD_NOT_FOUND;
+		return errno == ENOENT ? NATIVE_MEMCARD_NOT_FOUND : NATIVE_MEMCARD_OPEN_FAILED;
 	}
 
 	if (fseek(file, data_offset, SEEK_SET) != 0)
@@ -805,6 +806,43 @@ enum NativeMemcardResult NativeMemcard_ReadSaveData(const char *save_name, unsig
 	return read_bytes == (size_t)byte_count ? NATIVE_MEMCARD_OK : NATIVE_MEMCARD_IO_ERROR;
 }
 
+enum NativeMemcardResult NativeMemcard_ReadFile(const char *save_name, unsigned char *dst, int capacity, int *size)
+{
+	*size = 0;
+	FILE *file = fopen(NativeMemcard_PathFromDeviceName(save_name, 0), "rb");
+	if (!file)
+	{
+		return errno == ENOENT ? NATIVE_MEMCARD_NOT_FOUND : NATIVE_MEMCARD_OPEN_FAILED;
+	}
+	const int count = (int)fread(dst, 1, (size_t)capacity, file);
+	const bool ok = !ferror(file);
+	fclose(file);
+	if (!ok) { return NATIVE_MEMCARD_IO_ERROR; }
+	*size = count;
+	return NATIVE_MEMCARD_OK;
+}
+
+static bool NativeMemcard_Matches(const char *path, const unsigned char *expected, int size)
+{
+	FILE *file = fopen(path, "rb");
+	if (!file) { return false; }
+	unsigned char buffer[NATIVE_MEMCARD_COPY_BUFFER];
+	while (size > 0)
+	{
+		const size_t chunk = (size_t)size < sizeof(buffer) ? (size_t)size : sizeof(buffer);
+		if (fread(buffer, 1, chunk, file) != chunk || memcmp(buffer, expected, chunk) != 0)
+		{
+			fclose(file);
+			return false;
+		}
+		expected += chunk;
+		size -= (int)chunk;
+	}
+	const bool match = fgetc(file) == EOF && !ferror(file);
+	fclose(file);
+	return match;
+}
+
 struct NativeMemcardWrite
 {
 	const void *icon, *data;
@@ -817,7 +855,8 @@ static bool NativeMemcard_WriteContents(FILE *file, const void *context)
 	return fwrite(save->icon, 1, save->iconSize, file) == save->iconSize && fwrite(save->data, 1, save->dataSize, file) == save->dataSize;
 }
 
-enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count)
+enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count,
+                                                   const unsigned char *expected, int expectedSize)
 {
 	const char *path = NativeMemcard_PathFromDeviceName(save_name, 1);
 	if (!path[0])
@@ -825,5 +864,25 @@ enum NativeMemcardResult NativeMemcard_WriteSaveData(const char *save_name, cons
 		return NATIVE_MEMCARD_OPEN_FAILED;
 	}
 	const struct NativeMemcardWrite save = {icon, src, (size_t)icon_byte_count, (size_t)byte_count};
-	return NativeIni_Save(path, NativeMemcard_WriteContents, &save) ? NATIVE_MEMCARD_OK : NATIVE_MEMCARD_IO_ERROR;
+	char *temporary = NativeExternalFile_Stage(path, NativeMemcard_WriteContents, &save);
+	if (!temporary) { return NATIVE_MEMCARD_IO_ERROR; }
+	// A backup can be restored while the write is queued or staged.
+	if (expected && !NativeMemcard_Matches(path, expected, expectedSize))
+	{
+		NativeExternalFile_Discard(temporary);
+		return NATIVE_MEMCARD_IO_ERROR;
+	}
+	return NativeExternalFile_Replace(temporary, path) ? NATIVE_MEMCARD_OK : NATIVE_MEMCARD_IO_ERROR;
+}
+
+enum NativeMemcardResult NativeMemcard_CreateSaveData(const char *save_name, const void *icon, int icon_byte_count, const unsigned char *src, int byte_count)
+{
+	const char *path = NativeMemcard_PathFromDeviceName(save_name, 1);
+	if (!path[0])
+	{
+		return NATIVE_MEMCARD_OPEN_FAILED;
+	}
+	const struct NativeMemcardWrite save = {icon, src, (size_t)icon_byte_count, (size_t)byte_count};
+	char *temporary = NativeExternalFile_Stage(path, NativeMemcard_WriteContents, &save);
+	return NativeExternalFile_PublishNew(temporary, path) ? NATIVE_MEMCARD_OK : NATIVE_MEMCARD_IO_ERROR;
 }

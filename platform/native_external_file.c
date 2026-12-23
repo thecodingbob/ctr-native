@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -203,15 +206,22 @@ bool NativeExternalFile_PublishNew(char *temporary, const char *path)
 	if (ok) { free(temporary); }
 	else { NativeExternalFile_Discard(temporary); }
 #else
+#if defined(__linux__) && defined(RENAME_NOREPLACE)
+	// Removable drives may support exclusive rename but not hard links.
+	if (renameat2(AT_FDCWD, temporary, AT_FDCWD, path, RENAME_NOREPLACE) == 0)
+	{
+		free(temporary);
+		return true;
+	}
+#endif
 	bool ok = link(temporary, path) == 0;
 	NativeExternalFile_Discard(temporary);
 #endif
 	return ok;
 }
 
-bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context)
+bool NativeExternalFile_Replace(char *temporary, const char *path)
 {
-	char *temporary = NativeExternalFile_Stage(path, write, context);
 	if (!temporary) { return false; }
 	if (!SDL_RenamePath(temporary, path))
 	{
@@ -220,6 +230,11 @@ bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter wr
 	}
 	free(temporary);
 	return true;
+}
+
+bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context)
+{
+	return NativeExternalFile_Replace(NativeExternalFile_Stage(path, write, context), path);
 }
 
 enum { NATIVE_EXTERNAL_FILE_PATH_BYTES = 1024 };

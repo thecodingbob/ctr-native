@@ -35,6 +35,9 @@ const struct AdventureOrigin *AdventureSlots_Origin(int slot);
 // What the card file keeps of a slot: false when the slot is a retail adventure.
 bool AdventureSlots_Record(int slot, struct AdventureSaveRecord *record);
 
+// Compare custom Adventure data. The profile already covers retail progress.
+bool AdventureSlots_Changed(int slot);
+
 // A listed slot's counts and percent, given the reward bits of its profile.
 void AdventureSlots_Summary(int slot, const u32 *rewards, struct AdventureSummary *summary);
 void AdventureSlots_SetRecord(int slot, const struct AdventureSaveRecord *record);

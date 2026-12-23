@@ -1340,7 +1340,7 @@ static void TestAvailability(void)
 		"fxaa", "texture_filtering", "anisotropic_filtering", "renderer",
 		"allow_oxide_station", "allow_race_tracks_in_battle",
 		"extended", "bot_selection_mode", "mode",
-		"expanded_options", "save_anywhere", "all_characters", "nitros_oxide", "cup_difficulties", "turbo_track", "all_battle_arenas",
+		"expanded_options", "autosave", "save_anywhere", "all_characters", "nitros_oxide", "cup_difficulties", "turbo_track", "all_battle_arenas",
 		"disable_split_screen_lod",
 	};
 	for (int i = 0; i < g_numConfigEntries; i++)

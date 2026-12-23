@@ -645,7 +645,10 @@ int main(void)
 	AdventureSlots_Save(2);
 	AdventureSlots_FinishWrite(true);
 	CTR_TEST_CHECK(AdventureSlots_Record(2, &slotRecord) && slotRecord.rulesDigest == 77, "saving a custom adventure stores its record");
+	CTR_TEST_CHECK(!AdventureSlots_Changed(2), "a slot just saved has nothing new");
+	CTR_TEST_CHECK(AdventureSlots_Changed(1), "a slot holding another kind of adventure does");
 	AdventureSession_GrantPad(ADV_EVENT_TROPHY_RACE, TIGER_TEMPLE, 0);
+	CTR_TEST_CHECK(AdventureSlots_Changed(2), "so does a slot after a reward");
 	AdventureSlots_Save(2);
 	AdventureSlots_FinishWrite(true);
 	struct AdventureSummary listed;

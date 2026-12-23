@@ -17,11 +17,13 @@ FILE *NativeExternalFile_CreateExclusive(const char *path);
 
 // The writer borrows the temporary stream. Only a complete, closed file replaces the destination.
 typedef bool (*NativeExternalFileWriter)(FILE *file, const void *context);
-// Returns an owned temporary path, or NULL. Finish with PublishNew or Discard.
+// Returns an owned temporary path, or NULL. Finish with PublishNew, Replace or Discard.
 char *NativeExternalFile_Stage(const char *path, NativeExternalFileWriter write, const void *context);
 void NativeExternalFile_Discard(char *temporary);
 // Consumes the temporary even on failure. Never replaces an existing destination.
 bool NativeExternalFile_PublishNew(char *temporary, const char *path);
+// Consumes the temporary even if the rename fails.
+bool NativeExternalFile_Replace(char *temporary, const char *path);
 bool NativeExternalFile_SaveAtomic(const char *path, NativeExternalFileWriter write, const void *context);
 
 // Normalizes separators and trailing slashes before comparing; rejects "." and "..".
