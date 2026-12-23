@@ -1,0 +1,26 @@
+# Sections scroll in file order. Each entry is one line.
+"Project Lead and Development" = ["TheCodingBob"]
+"Original PC Port" = ["CTR-tools / ctr-native"]
+"Reverse Engineering" = ["CTR-ModSDK"]
+"Technology and Libraries" = [
+    "PsyCross",
+    "SDL3",
+    "xdelta3",
+    "Joshua MacDonald and Contributors",
+]
+"Additional Projects" = [
+    "ctr-native-ap",
+    "dowlle",
+    "",
+    "Crash Team Racing: Turbocharged",
+    "CameronRedmore",
+    "",
+    "CTR-tools",
+    "DCxDemo and Contributors",
+    "",
+    "OxideFix",
+    "CTR-ModSDK",
+]
+"Logo Design" = ["PootisDaMan"]
+"Quality Assurance and Bug Reporting" = ["PootisDaMan", "Comicsanswich"]
+"Special Thanks" = ["The CTR Modding Community"]

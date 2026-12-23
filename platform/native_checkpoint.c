@@ -1,6 +1,7 @@
 #include "platform/native_checkpoint.h"
 
 #include <common.h>
+#include <game/233/ExpandedCredits.h>
 #include <game/adventure-rules/AdventureSession.h>
 #include <game/adventure-rules/AdventureSlots.h>
 #include <custom-characters/character_resources.h>
@@ -2343,6 +2344,7 @@ int NativeCheckpoint_Restore(const void *src, int srcSize)
 	LANG_Refresh(g_config.textLanguage);
 	// The restored timers and cooldowns no longer match the published file.
 	Chaos_MarkExternalEffectsDirty();
+	CS_ExpandedCredits_RestoreResources();
 	if (sdata->gGT != NULL)
 	{
 		if ((sdata->gGT->gameMode1 & MAIN_MENU) != 0)

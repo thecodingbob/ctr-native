@@ -296,14 +296,13 @@ internal int NativeRenderer_InitialiseGLContext(char *windowName, int fullscreen
 {
 	SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 
-	if (fullscreen)
-	{
-		windowFlags |= SDL_WINDOW_FULLSCREEN;
-	}
-
 	if (s_hiddenWindow)
 	{
 		windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN;
+	}
+	else if (fullscreen)
+	{
+		windowFlags |= SDL_WINDOW_FULLSCREEN;
 	}
 
 	g_window = SDL_CreateWindow(windowName, g_windowWidth, g_windowHeight, windowFlags);
@@ -390,10 +389,32 @@ int NativeRenderer_InitialiseRender(char *windowName, int width, int height, int
 		return 0;
 	}
 
+	// The boot image can be presented before the first fullscreen resize event.
+	int pixelWidth, pixelHeight;
+	if (SDL_GetWindowSizeInPixels(g_window, &pixelWidth, &pixelHeight) && pixelWidth > 0 && pixelHeight > 0)
+	{
+		g_windowWidth = pixelWidth;
+		g_windowHeight = pixelHeight;
+	}
+
 	if (!NativeRenderer_InitialiseGLExt())
 	{
 		NATIVE_RENDERER_ERROR("%s\n", "Failed to Intialise GL extensions");
 		return 0;
+	}
+
+	if (fullscreen && !s_hiddenWindow && !g_config.skipIntro)
+	{
+		// The driver can switch presentation modes on the fourth fullscreen swap.
+		// Let that happen on black before the first title card is visible.
+		enum { FULLSCREEN_WARMUP_FRAMES = 4 };
+		const GLfloat black[] = {0, 0, 0, 1};
+		NativeRenderer_UpdateSwapIntervalState(g_config.vsync ? 1 : 0);
+		for (int frame = 0; frame < FULLSCREEN_WARMUP_FRAMES; frame++)
+		{
+			glClearBufferfv(GL_COLOR, 0, black);
+			NativeRenderer_SwapWindow(0);
+		}
 	}
 
 	return 1;
@@ -1671,6 +1692,34 @@ SDL_Surface *NativeRenderer_TakeFrameCapture(int width, int height)
 	return scaled;
 }
 
+static TextureID NativeRenderer_UploadUITexture(TextureID texture, const u8 *rgba, int width, int height, bool smooth)
+{
+	if (!texture)
+	{
+		glGenTextures(1, &texture);
+	}
+	// DR_PSYX_TEX stores the host texture handle in 24 bits.
+	if (!texture || texture > 0xffffff)
+	{
+		NativeRenderer_DestroyTexture(texture);
+		return 0;
+	}
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, smooth ? GL_LINEAR : GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smooth ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	if (smooth)
+	{
+		glGenerateMipmap(GL_TEXTURE_2D);
+	}
+	s_lastBoundTexture = (TextureID)-1;
+	return texture;
+}
+
 unsigned int NativeRenderer_UploadTrackPreview(const unsigned char *rgb, int pitch, int width, int height)
 {
 	if (rgb == NULL || width <= 0 || height <= 0)
@@ -1678,37 +1727,13 @@ unsigned int NativeRenderer_UploadTrackPreview(const unsigned char *rgb, int pit
 		return 0;
 	}
 	u8 *rgba = SDL_malloc((size_t)width * height * 4);
-	if (rgba == NULL)
-	{
-		return 0;
-	}
-	if (!SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_RGB24, rgb, pitch, SDL_PIXELFORMAT_RGBA32, rgba, width * 4))
+	if (!rgba || !SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_RGB24, rgb, pitch, SDL_PIXELFORMAT_RGBA32, rgba, width * 4))
 	{
 		SDL_free(rgba);
 		return 0;
 	}
-	if (s_trackPreviewTexture == 0)
-	{
-		glGenTextures(1, &s_trackPreviewTexture);
-	}
-	// DR_PSYX_TEX stores the host texture handle in 24 bits.
-	if (s_trackPreviewTexture == 0 || s_trackPreviewTexture > 0xffffff)
-	{
-		SDL_free(rgba);
-		return 0;
-	}
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, s_trackPreviewTexture);
-	// Mipmaps keep the image smooth when the menu box is smaller than the file.
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-	glGenerateMipmap(GL_TEXTURE_2D);
+	s_trackPreviewTexture = NativeRenderer_UploadUITexture(s_trackPreviewTexture, rgba, width, height, true);
 	SDL_free(rgba);
-	s_lastBoundTexture = (TextureID)-1;
 	return s_trackPreviewTexture;
 }
 
@@ -3086,6 +3111,83 @@ void NativeRenderer_UpdateVRAM(void)
 	s_lastBoundTexture = (TextureID)-1;
 
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_RENDERER_UPDATE_VRAM);
+}
+
+#include "graphics/native_intro.c"
+
+static struct
+{
+	GLuint texture, framebuffer;
+	int width, height;
+	int sourceWidth, sourceHeight;
+} s_introImage;
+
+void NativeRenderer_ReleaseIntroImage(void)
+{
+	glDeleteFramebuffers(1, &s_introImage.framebuffer);
+	glDeleteTextures(1, &s_introImage.texture);
+	s_introImage.framebuffer = 0;
+	s_introImage.texture = 0;
+}
+
+bool NativeRenderer_LoadIntroImage(SDL_Surface *source)
+{
+	int width, height;
+	NativeRenderer_MainTargetLogicalDims(&width, &height);
+	SDL_Surface *image = NativeIntro_PrepareImage(source, width, height, NativeRenderer_ActiveScaleMode());
+	if (!image)
+	{
+		return false;
+	}
+	s_introImage.sourceWidth = source->w;
+	s_introImage.sourceHeight = source->h;
+	s_introImage.width = image->w;
+	s_introImage.height = image->h;
+	GLint previousTexture;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+	glGenTextures(1, &s_introImage.texture);
+	glBindTexture(GL_TEXTURE_2D, s_introImage.texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, image->pitch / 4);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image->w, image->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image->pixels);
+	SDL_DestroySurface(image);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glBindTexture(GL_TEXTURE_2D, previousTexture);
+	glGenFramebuffers(1, &s_introImage.framebuffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_introImage.framebuffer);
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_introImage.texture, 0);
+	bool ready = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	if (!ready)
+	{
+		NativeRenderer_ReleaseIntroImage();
+	}
+	return ready;
+}
+
+bool NativeRenderer_PresentIntroImage(void)
+{
+	if (!s_introImage.framebuffer)
+	{
+		return false;
+	}
+	NativeRenderer_UpdatePresentationViewport();
+	const SDL_Rect viewport = s_presentViewport;
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_introImage.framebuffer);
+	// The PSX raster has non-square pixels. Fit the original artwork to the window.
+	const double scale = SDL_min((double)viewport.w / s_introImage.sourceWidth, (double)viewport.h / s_introImage.sourceHeight);
+	const int w = (int)(s_introImage.sourceWidth * scale + 0.5);
+	const int h = (int)(s_introImage.sourceHeight * scale + 0.5);
+	const int x = viewport.x + (viewport.w - w) / 2;
+	const int y = viewport.y + (viewport.h - h) / 2;
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+	NativeRenderer_SetScissorState(0);
+	const GLfloat black[] = {0, 0, 0, 1};
+	glClearBufferfv(GL_COLOR, 0, black);
+	// SDL surfaces start at the top, GL framebuffers at the bottom.
+	glBlitFramebuffer(0, s_introImage.height, s_introImage.width, 0, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	return true;
 }
 
 void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, int displayH)

@@ -330,6 +330,10 @@ ctr_add_test_suite(test_config_menu
 )
 
 ctr_add_test_suite(test_scene SOURCES graphics/test_scene.c)
+ctr_add_test_suite(test_expanded_credits SOURCES test_expanded_credits.c LIBRARIES tomlc17)
+target_compile_definitions(test_expanded_credits PRIVATE CTR_CREDIT_FILE="${CMAKE_SOURCE_DIR}/resources/credits/expanded.toml")
+ctr_add_test_suite(test_intro_scale SOURCES graphics/test_intro_scale.c LIBRARIES SDL3::SDL3)
+target_compile_definitions(test_intro_scale PRIVATE CTR_INTRO_DIR="${CMAKE_SOURCE_DIR}/resources/intro")
 ctr_add_test_suite(test_render_scale
     SOURCES graphics/test_render_scale.c
 )

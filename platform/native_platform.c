@@ -430,6 +430,47 @@ void Platform_EndFrame(void)
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_PLATFORM_END_FRAME);
 }
 
+bool Platform_TryPresentIntro(enum PlatformIntroPage page)
+{
+	const char *file = page == INTRO_COPYRIGHT ? "copyright.png" : "presents.png";
+	const char *base = SDL_GetBasePath();
+	char *path = NULL;
+	if (!base || SDL_asprintf(&path, "%sresources/intro/%s", base, file) < 0)
+	{
+		return false;
+	}
+	SDL_Surface *image = SDL_LoadPNG(path);
+	SDL_free(path);
+	if (!image)
+	{
+		return false;
+	}
+	bool loaded = NativeRenderer_LoadIntroImage(image);
+	SDL_DestroySurface(image);
+	if (loaded)
+	{
+		Platform_RepeatIntro();
+	}
+	return loaded;
+}
+
+void Platform_RepeatIntro(void)
+{
+	if (NativeRenderer_PresentIntroImage())
+	{
+		NativeRenderer_SwapWindow(0);
+	}
+	else
+	{
+		Platform_PresentVRAMDisplay();
+	}
+}
+
+void Platform_EndIntro(void)
+{
+	NativeRenderer_ReleaseIntroImage();
+}
+
 void Platform_PresentVRAMDisplay(void)
 {
 	Platform_PinVRAMDisplayFrames(1);

@@ -1,4 +1,8 @@
-# Crash Team Racing Expanded
+<h1 align="center">
+  <img src="resources/logo-readme.png" alt="Crash Team Racing Expanded" width="260">
+</h1>
+
+<div align="center">
 
 [![Latest release](https://img.shields.io/github/v/release/thecodingbob/ctr-expanded?label=release&color=orange)](https://github.com/thecodingbob/ctr-expanded/releases/latest)
 [![Total downloads](https://img.shields.io/github/downloads/thecodingbob/ctr-expanded/total)](https://github.com/thecodingbob/ctr-expanded/releases)
@@ -11,6 +15,8 @@
 [Download for Windows or Linux](https://github.com/thecodingbob/ctr-expanded/releases/latest) ·
 [Installation](#installation) · [Features](#features) · [Guides](#guides) ·
 [Report a bug](https://github.com/thecodingbob/ctr-expanded/issues/new)
+
+</div>
 
 Crash Team Racing Expanded is a native PC port of the 1999 PlayStation game, built on
 [CTR-tools/ctr-native](https://github.com/CTR-tools/ctr-native). Its goal is to keep the
@@ -128,6 +134,7 @@ for prerequisites, build commands, tests, architecture and AI usage.
   fork's renderer and primitive-memory layout
 - [OxideFix](https://github.com/CTR-tools/CTR-ModSDK/tree/main/mods/Modules/OxideFix) from CTR-ModSDK — Nitros Oxide
   character-select implementation and menu model
+- PootisDaMan for creating the Crash Team Racing Expanded logo
 - PootisDaMan and Comicsanswich for the extensive QA and bug reporting
 - Crash Team Racing is a trademark of Sony Computer Entertainment / Naughty Dog
 
