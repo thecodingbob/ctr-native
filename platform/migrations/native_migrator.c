@@ -77,7 +77,7 @@ static bool Earlier(struct Version a, struct Version b)
 	return false;
 }
 
-static bool ReadVersion(FILE *file, struct Version *version)
+static bool ReadVersion(FILE *file, struct Version *version, struct Version latest)
 {
 	char buffer[2048];
 	struct NativeIniLine line;
@@ -92,6 +92,8 @@ static bool ReadVersion(FILE *file, struct Version *version)
 		else if (meta && line.type == NATIVE_INI_VALUE && !strcmp(line.key, "version"))
 		{
 			if (found || !ParseVersion(line.value, version)) { return false; }
+			// Only a pending migration needs to rule out duplicate markers before writing.
+			if (!Earlier(*version, latest)) { return true; }
 			found = true;
 		}
 	}
@@ -119,13 +121,13 @@ static bool BackupConfig(const char *base, const char *config)
 	       NativeExternalFile_PublishNew(NativeExternalFile_Stage(backup, CopyConfig, config), backup);
 }
 
-static bool DetectInstall(const char *base, const char *path, struct Version *saved, bool *exists)
+static bool DetectInstall(const char *base, const char *path, struct Version latest, struct Version *saved, bool *exists)
 {
 	FILE *file = fopen(path, "rb");
 	*exists = file != NULL;
 	if (file)
 	{
-		bool valid = ReadVersion(file, saved);
+		bool valid = ReadVersion(file, saved, latest);
 		return fclose(file) == 0 && valid;
 	}
 	if (errno != ENOENT) { return false; }
@@ -147,20 +149,30 @@ bool Migration_RunSteps(const char *base, const char *assets, const char *releas
 {
 	future = false;
 	pendingConfig[0] = '\0';
-	struct Version saved = {0}, current;
+	struct Version saved = {0}, current, latest = {0};
 	char path[sizeof(pendingConfig)];
 	bool exists;
+	if (!ParseVersion(release, &current)) { return false; }
+	// Steps are ordered. Releases without a step share the previous migration threshold.
+	while (count)
+	{
+		if (!ParseVersion(steps[count - 1]->release, &latest)) { return false; }
+		if (!Earlier(current, latest)) { break; }
+		count--;
+	}
+	if (!count) { latest = (struct Version){0}; }
 	if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(base), NATIVE_STR8_LIT("config.ini")) ||
-	    !ParseVersion(release, &current) || !DetectInstall(base, path, &saved, &exists)) { return false; }
+	    !DetectInstall(base, path, latest, &saved, &exists)) { return false; }
 	if (pendingConfig[0]) { return true; }
 
 	future = Earlier(current, saved);
+	if (!Earlier(saved, latest)) { return true; }
 	for (size_t i = 0; i < count; i++)
 	{
 		struct Version target;
 		const struct Migration *step = steps[i];
 		if (!ParseVersion(step->release, &target)) { return false; }
-		if (!Earlier(saved, target) || Earlier(current, target)) { continue; }
+		if (!Earlier(saved, target)) { continue; }
 		if (exists && !BackupConfig(base, path)) { return false; }
 		if (!Migration_Apply(step, exists ? path : NULL, assets)) { return false; }
 		if (!exists && !CreateConfig(path, step->release)) { return false; }

@@ -471,25 +471,40 @@ internal int NativeAssets_SetBaseDir(NativeStr8 baseDir)
 	return 1;
 }
 
-static int NativeAssets_InstallationRank(const char *assets)
+enum NativeInstallationRank
 {
-	enum { EMPTY_ASSETS = 1, EMPTY_LIBRARY, EXTRACTED, LEGACY_DISC, LIBRARY };
+	ASSETS_EMPTY = 1, ASSETS_EMPTY_LIBRARY, ASSETS_EXTRACTED, ASSETS_LEGACY_DISC, ASSETS_LIBRARY
+};
+
+static SDL_EnumerationResult SDLCALL NativeAssets_FindBin(void *context, const char *dir, const char *name)
+{
+	const char *extension = strrchr(name, '.');
+	if (!extension || SDL_strcasecmp(extension, ".bin")) { return SDL_ENUM_CONTINUE; }
+	char path[NATIVE_ASSETS_PATH_MAX];
+	SDL_PathInfo info;
+	if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(dir), NativeStr8_FromCString(name)) ||
+	    !SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) { return SDL_ENUM_CONTINUE; }
+	*(bool *)context = true;
+	return SDL_ENUM_SUCCESS;
+}
+
+static enum NativeInstallationRank NativeAssets_InstallationRank(const char *assets)
+{
 	char path[NATIVE_ASSETS_PATH_MAX];
 	NativeStr8 root = NativeStr8_FromCString(assets);
 	bool library = NativePath_Join(path, sizeof(path), root, NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY)) &&
 	               NativeAssets_DirectoryExistsHost(path);
 	if (library)
 	{
-		int count = 0;
-		char **bins = SDL_GlobDirectory(path, "*.bin", SDL_GLOB_CASEINSENSITIVE, &count);
-		SDL_free(bins);
-		if (count > 0) { return LIBRARY; }
+		bool found = false;
+		SDL_EnumerateDirectory(path, NativeAssets_FindBin, &found);
+		if (found) { return ASSETS_LIBRARY; }
 	}
 	if (NativeAssets_FindHostChildCaseInsensitive(root, NATIVE_STR8_LIT("ctr-u.bin"), path, sizeof(path)) &&
-	    NativeAssets_FileExistsHost(path)) { return LEGACY_DISC; }
+	    NativeAssets_FileExistsHost(path)) { return ASSETS_LEGACY_DISC; }
 	if (NativeAssets_FindHostChildCaseInsensitive(root, NATIVE_STR8_LIT(NATIVE_ASSETS_BIGFILE_PATH), path, sizeof(path)) &&
-	    NativeAssets_FileExistsHost(path)) { return EXTRACTED; }
-	return library ? EMPTY_LIBRARY : EMPTY_ASSETS;
+	    NativeAssets_FileExistsHost(path)) { return ASSETS_EXTRACTED; }
+	return library ? ASSETS_EMPTY_LIBRARY : ASSETS_EMPTY;
 }
 
 int NativeAssets_Init(const char *executableBasePath)
@@ -510,14 +525,15 @@ int NativeAssets_Init(const char *executableBasePath)
 
 	// Prefer a ROM library over an empty assets folder in a build directory.
 	NativeStr8 fallback = {0};
-	int bestRank = 0;
+	enum NativeInstallationRank bestRank = 0;
 	NativeStr8 candidate = exeDir;
 	for (int level = 0; level < SEARCH_LEVELS; level++)
 	{
 		char assets[NATIVE_ASSETS_PATH_MAX];
 		if (NativeAssets_FindAssetsDir(candidate, assets, sizeof(assets)) && NativeAssets_DirectoryExistsHost(assets))
 		{
-			int rank = NativeAssets_InstallationRank(assets);
+			enum NativeInstallationRank rank = NativeAssets_InstallationRank(assets);
+			if (rank == ASSETS_LIBRARY) { return NativeAssets_SetBaseDir(candidate); }
 			if (rank > bestRank)
 			{
 				bestRank = rank;

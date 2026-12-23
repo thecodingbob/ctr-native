@@ -56,6 +56,26 @@ static void TestDetection(void)
 	}
 }
 
+static void TestVersionFastPath(void)
+{
+	Reset();
+	// A line beyond the metadata reader's limit exposes any unnecessary reads.
+	char tail[4096];
+	memset(tail, 'x', sizeof(tail) - 1);
+	tail[sizeof(tail) - 1] = '\0';
+	char ini[sizeof(tail) + 128];
+	snprintf(ini, sizeof(ini), "[Meta]\nversion = 4.0.0\n[Extra]\ntext = %s\n", tail);
+	Write("config.ini", ini);
+	Write("assets/ctr-u.bin", "leave in place");
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && !Exists("config.ini.bak") && Exists("assets/ctr-u.bin"),
+	               "a current version ends metadata reads immediately");
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && !NativeMigrator_IsFuture(), "repeat startup remains current");
+	snprintf(ini, sizeof(ini), "[Meta]\nversion = 4.10\n[Extra]\ntext = %s\n", tail);
+	Write("config.ini", ini);
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && NativeMigrator_IsFuture(),
+	               "a newer release also skips the body without losing future-save protection");
+}
+
 static void TestOptions(void)
 {
 	const struct { const char *legacy, *expected; } pgxp[] = {
@@ -162,6 +182,7 @@ int main(void)
 	CtrTestScratch_Open(root, sizeof(root), "migration-tests", NULL);
 	snprintf(assets, sizeof(assets), "%sassets", root);
 	TestDetection();
+	TestVersionFastPath();
 	TestOptions();
 	TestReusableRules();
 	TestDiscs();

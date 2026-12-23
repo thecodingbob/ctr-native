@@ -86,7 +86,12 @@ static void TestStartup_Paths(void)
 	SDL_CreateDirectory(path);
 	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/project/assets"),
 	               "an empty build library cannot hide a legacy installation");
-	snprintf(path, sizeof(path), "%sproject/build/assets/ROMS/installed.bin", s_root);
+	snprintf(path, sizeof(path), "%sproject/build/assets/ROMS/folder.bin", s_root);
+	SDL_CreateDirectory(path);
+	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/project/assets"),
+	               "a directory ending in .bin is not an installed disc");
+	SDL_RemovePath(path);
+	snprintf(path, sizeof(path), "%sproject/build/assets/ROMS/installed.BIN", s_root);
 	if (!SDL_SaveFile(path, "installed", 9)) { CtrTest_Bail("cannot create installed library"); }
 	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/build/assets"),
 	               "an installed library wins over a different parent's legacy files");
