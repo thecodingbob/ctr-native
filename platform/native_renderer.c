@@ -303,12 +303,6 @@ internal int NativeRenderer_InitialiseGLContext(char *windowName, int fullscreen
 	else if (fullscreen)
 	{
 		windowFlags |= SDL_WINDOW_FULLSCREEN;
-		SDL_Rect bounds;
-		if (SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &bounds))
-		{
-			g_windowWidth = bounds.w;
-			g_windowHeight = bounds.h;
-		}
 	}
 
 	g_window = SDL_CreateWindow(windowName, g_windowWidth, g_windowHeight, windowFlags);
