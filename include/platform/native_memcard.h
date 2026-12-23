@@ -9,6 +9,10 @@ enum NativeMemcardResult
 	NATIVE_MEMCARD_IO_ERROR,
 };
 
+// Process-local adapter state for quick saves and replay checkpoints.
+void *NativeMemcard_State(void);
+int NativeMemcard_StateSize(void);
+
 enum NativeMemcardResult NativeMemcard_SetRoot(const char *root_path);
 const char *NativeMemcard_GetRoot(void);
 void NativeMemcard_ClearRoot(void);

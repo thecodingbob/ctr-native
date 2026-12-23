@@ -19,13 +19,22 @@ static FILE *TestOpen(const char *path, const char *mode)
 	return fopen(path, mode);
 }
 
+static bool s_interruptCreation;
 static bool s_restoreAfterStage;
 static void RestoreCard(void);
+
+static bool InterruptedWrite(FILE *file, const void *context)
+{
+	(void)context;
+	CTR_TEST_CHECK(fputc(1, file) != EOF && fflush(file) == 0, "part of the file reached disk");
+	CTR_TEST_CHECK(!NativeMemcard_FileExists("bu00:BASCUS-94426-SLOTS"), "the incomplete card is not visible");
+	return false;
+}
 
 static char *TestStage(const char *path, NativeExternalFileWriter writer, const void *context)
 {
 	if (s_writeFails) { return NULL; }
-	char *temporary = NativeExternalFile_Stage(path, writer, context);
+	char *temporary = NativeExternalFile_Stage(path, s_interruptCreation ? InterruptedWrite : writer, context);
 	if (temporary && s_restoreAfterStage)
 	{
 		s_restoreAfterStage = false;
@@ -134,8 +143,8 @@ static void Run(void)
 // Reset game state and reload the existing file.
 static void Boot(void)
 {
-	memset(&s_autosave, 0, sizeof(s_autosave));
-	memset(s_memcardNativeInfoSeen, 0, sizeof(s_memcardNativeInfoSeen));
+	memset(&sdata->autosave, 0, sizeof(sdata->autosave));
+	memset(NativeMemcard_State(), 0, NativeMemcard_StateSize());
 	memset(&sdata->memcard, 0, sizeof(sdata->memcard));
 	memset(&sdata->gameSave, 0, sizeof(sdata->gameSave));
 	memset(&sdata->advProgress, 0, sizeof(sdata->advProgress));
@@ -158,24 +167,24 @@ static void Play(int slot)
 
 static void EnterHub(void)
 {
-	s_autosave.noticeTicks = 0;
+	sdata->autosave.noticeTicks = 0;
 	Autosave_EnterHub();
 	Run();
 }
 
 static bool Saved(void)
 {
-	return s_autosave.noticeTicks != 0 && !s_autosave.failed;
+	return sdata->autosave.noticeTicks != 0 && !sdata->autosave.failed;
 }
 
 static bool Failed(void)
 {
-	return s_autosave.noticeTicks != 0 && s_autosave.failed;
+	return sdata->autosave.noticeTicks != 0 && sdata->autosave.failed;
 }
 
 static bool WinCup(void)
 {
-	s_autosave.noticeTicks = 0;
+	sdata->autosave.noticeTicks = 0;
 	sdata->gameSave.progress.unlocks[MEMCARD_BIT_WORD(CUP)] |= MEMCARD_BIT_MASK(CUP);
 	const bool handled = Autosave_CupProgress(false);
 	Run();
@@ -290,12 +299,23 @@ int main(void)
 
 	CTR_TEST_SECTION("No card file yet");
 	Boot();
+	s_interruptCreation = true;
+	CTR_TEST_CHECK(WinCup() && Failed(), "an interrupted first save is reported");
+	CTR_TEST_CHECK(!NativeMemcard_FileExists("bu00:BASCUS-94426-SLOTS"), "the destination stays absent");
+	s_interruptCreation = false;
 	CTR_TEST_CHECK(WinCup() && Saved(), "a won cup makes the file without asking");
 	CTR_TEST_CHECK(Bit(OnDisk().profile.gameSave.progress.unlocks, CUP_SAVED), "and the file has the cup");
 
-	CTR_TEST_SECTION("A card file that cannot be opened");
 	NewCard();
 	BackupCard();
+	CTR_TEST_SECTION("A card appears while its first save is staged");
+	NativeMemcard_RemoveFile("bu00:BASCUS-94426-SLOTS");
+	Boot();
+	s_restoreAfterStage = true;
+	CTR_TEST_CHECK(WinCup() && Failed() && !s_restoreAfterStage, "publication refuses the new destination");
+	CTR_TEST_CHECK(BothAdventuresOnDisk(), "the other card survives");
+
+	CTR_TEST_SECTION("A card file that cannot be opened");
 	s_openFails = true;
 	Boot();
 	CTR_TEST_CHECK(!WinCup(), "a won cup asks the player");
@@ -415,6 +435,43 @@ int main(void)
 		CTR_TEST_CHECK_EQ(Card()->profile.advProgress[OTHER_SLOT].characterID, 5, "the restored slot loads after restart");
 	}
 
+	CTR_TEST_SECTION("Restoring a quick state after an autosave");
+	for (int cup = 0; cup <= 1; cup++)
+	{
+		RestoreCard();
+		Boot();
+		Play(PLAYED_SLOT);
+		if (cup)
+		{
+			sdata->gameSave.progress.unlocks[MEMCARD_BIT_WORD(CUP)] |= MEMCARD_BIT_MASK(CUP);
+			CTR_TEST_CHECK(Autosave_CupProgress(false), "a cup save is pending at capture");
+		}
+
+		// Copy the same two regions as the checkpoint, leaving the disk alone.
+		static struct sData gameState;
+		static u8 cardState[sizeof(s_nativeCard)];
+		gameState = *sdata;
+		memcpy(cardState, NativeMemcard_State(), NativeMemcard_StateSize());
+		Run();
+		sdata->advProgress.rewards[0] |= 0x40;
+		EnterHub();
+		CTR_TEST_CHECK(Saved(), "the newer Adventure is saved");
+
+		*sdata = gameState;
+		memcpy(NativeMemcard_State(), cardState, NativeMemcard_StateSize());
+		if (cup)
+		{
+			Run();
+			CTR_TEST_CHECK(Failed() && !Bit(sdata->gameSave.progress.unlocks, CUP_SAVED), "the restored cup write is guarded and rolled back");
+		}
+		sdata->advProgress.rewards[0] |= 0x80;
+		EnterHub();
+		CTR_TEST_CHECK(Failed(), "a hub after restoring the old Adventure reports a conflict");
+		CTR_TEST_CHECK((OnDisk().profile.advProgress[PLAYED_SLOT].rewards[0] & 0xc0) == 0x40, "the newer progress survives");
+	}
+	RestoreCard();
+	Boot();
+
 	CTR_TEST_SECTION("Successive saves refresh the comparison");
 	Play(PLAYED_SLOT);
 	sdata->advProgress.rewards[0] |= 0x40;
@@ -490,7 +547,7 @@ int main(void)
 
 	NativeMemcard_RemoveFile(slots);
 	Boot();
-	s_autosave.noticeTicks = 0;
+	sdata->autosave.noticeTicks = 0;
 	sdata->gameSave.progress.unlocks[MEMCARD_BIT_WORD(CUP)] |= MEMCARD_BIT_MASK(CUP);
 	CTR_TEST_CHECK(Autosave_CupProgress(false), "a won cup starts a new file");
 	RestoreCard();

@@ -427,9 +427,6 @@ void GAMEPROG_NewProfile_InsideAdv(struct AdvProgress *adv)
 }
 
 
-// Track only the cup flags this write can roll back.
-static u32 s_cupWinsBeingSaved[GAME_PROGRESS_UNLOCK_WORD_COUNT];
-
 void GAMEPROG_SaveCupProgress(void)
 {
 	s16 i = 0;
@@ -447,7 +444,8 @@ void GAMEPROG_SaveCupProgress(void)
 			// set if cup was "previously" beaten
 			s32 bitIndex2 = bitIndex1 + GAME_PROGRESS_CUP_PREVIOUS_WIN_OFFSET;
 			const u32 known = progress->unlocks[bitIndex2 >> 5] | cardUnlocks[bitIndex2 >> 5];
-			s_cupWinsBeingSaved[bitIndex2 >> 5] |= MEMCARD_BIT_MASK(bitIndex2) & ~known;
+			// Only roll back flags added by this write.
+			sdata->cupWinsBeingSaved[bitIndex2 >> 5] |= MEMCARD_BIT_MASK(bitIndex2) & ~known;
 			*(MEMCARD_BIT_WORD(bitIndex2) + progress->unlocks) |= MEMCARD_BIT_MASK(bitIndex2);
 		}
 	}
@@ -463,11 +461,11 @@ void GAMEPROG_FinishCupProgress(bool saved)
 		u32 *cardUnlocks = ((struct MemcardProfile *)sdata->ptrToMemcardBuffer1)->gameSave.progress.unlocks;
 		for (int i = 0; i < GAME_PROGRESS_UNLOCK_WORD_COUNT; i++)
 		{
-			unlocks[i] &= ~s_cupWinsBeingSaved[i];
-			cardUnlocks[i] &= ~s_cupWinsBeingSaved[i];
+			unlocks[i] &= ~sdata->cupWinsBeingSaved[i];
+			cardUnlocks[i] &= ~sdata->cupWinsBeingSaved[i];
 		}
 	}
-	memset(s_cupWinsBeingSaved, 0, sizeof(s_cupWinsBeingSaved));
+	memset(sdata->cupWinsBeingSaved, 0, sizeof(sdata->cupWinsBeingSaved));
 }
 
 

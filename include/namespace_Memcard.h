@@ -3,6 +3,15 @@
 
 #include <chaos/chaos_effect.h>
 
+// Track the profile file independently of Time Trial ghosts.
+enum CardProfilesFile
+{
+	// Unread or invalid. Autosave must wait.
+	CARD_PROFILES_UNKNOWN,
+	CARD_PROFILES_LOADED,
+	CARD_PROFILES_MISSING,
+};
+
 // Modified from original game
 enum MC_STAGE
 {

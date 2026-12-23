@@ -2,8 +2,6 @@
 #include <platform/native_memcard.h>
 #include <game/adventure-rules/AdventureSlots.h>
 
-static u8 s_memcardNativeInfoSeen[2];
-
 // Keep the retail payload and its checksum unchanged. Native identities travel
 // in the same SLOTS file, so card cloning and replay isolation include them too.
 // Version 1 holds the Adventure identities; version 2 adds the records' identities.
@@ -58,14 +56,28 @@ enum
 	MEMCARD_PROFILE_BYTES = MEMCARD_ICON_BYTES + MEMCARD_FILE_DATA_SIZE + sizeof(struct NativeMemcardCharacterTrailer) + sizeof(struct NativeMemcardAdventureTrailer),
 };
 
-// Keep the bytes we actually loaded. One extra byte detects unsupported longer files.
-static u8 s_profileImage[MEMCARD_PROFILE_BYTES + 1];
-static int s_profileSize;
+// Compare against the card the restored game saw, even after a later save.
+static struct
+{
+	u8 infoSeen[2];
+	u8 image[MEMCARD_PROFILE_BYTES + 1]; // Detect unsupported longer files.
+	int size;
+} s_nativeCard;
+
+void *NativeMemcard_State(void)
+{
+	return &s_nativeCard;
+}
+
+int NativeMemcard_StateSize(void)
+{
+	return (int)sizeof(s_nativeCard);
+}
 
 static bool MEMCARD_NativeReadTrailer(int dataOffset, u8 *trailer, int size, const u8 tag[MEMCARD_TAG_SIZE], u8 version)
 {
-	if (dataOffset + size > s_profileSize) { return false; }
-	memcpy(trailer, s_profileImage + dataOffset, size);
+	if (dataOffset + size > s_nativeCard.size) { return false; }
+	memcpy(trailer, s_nativeCard.image + dataOffset, size);
 	if (memcmp(trailer, tag, MEMCARD_TAG_VERSION_BYTE) != 0 ||
 	    trailer[MEMCARD_TAG_VERSION_BYTE] != version)
 	{
@@ -223,9 +235,9 @@ s32 MEMCARD_GetInfo(int slotIdx)
 
 	// NOTE(aalhendi): Report the host directory as a new card once; repeated
 	// NEWCARD results make RefreshCard reload the profile forever.
-	if (s_memcardNativeInfoSeen[slotIdx & 1] == 0)
+	if (s_nativeCard.infoSeen[slotIdx & 1] == 0)
 	{
-		s_memcardNativeInfoSeen[slotIdx & 1] = 1;
+		s_nativeCard.infoSeen[slotIdx & 1] = 1;
 		return MC_RETURN_NEWCARD;
 	}
 
@@ -314,7 +326,7 @@ s32 MEMCARD_Load(int slotIdx, char *name, u8 *ptrMemcard, int memcardFileSize, u
 	MEMCARD_StringSet(nativeName, slotIdx, name);
 	const bool mainProfile = MEMCARD_NativeIsMainProfile(ptrMemcard, memcardFileSize);
 	enum NativeMemcardResult nativeResult = mainProfile
-	    ? NativeMemcard_ReadFile(nativeName, s_profileImage, sizeof(s_profileImage), &s_profileSize)
+	    ? NativeMemcard_ReadFile(nativeName, s_nativeCard.image, sizeof(s_nativeCard.image), &s_nativeCard.size)
 	    : NativeMemcard_ReadSaveData(nativeName, ptrMemcard, memcardFileSize, MEMCARD_ICON_BYTES);
 	if (nativeResult == NATIVE_MEMCARD_NOT_FOUND)
 	{
@@ -328,8 +340,8 @@ s32 MEMCARD_Load(int slotIdx, char *name, u8 *ptrMemcard, int memcardFileSize, u
 
 	if (mainProfile)
 	{
-		if (s_profileSize < MEMCARD_ICON_BYTES + memcardFileSize) { return MC_RETURN_TIMEOUT; }
-		memcpy(ptrMemcard, s_profileImage + MEMCARD_ICON_BYTES, memcardFileSize);
+		if (s_nativeCard.size < MEMCARD_ICON_BYTES + memcardFileSize) { return MC_RETURN_TIMEOUT; }
+		memcpy(ptrMemcard, s_nativeCard.image + MEMCARD_ICON_BYTES, memcardFileSize);
 	}
 
 	sdata->crc16_checkpoint_byteIndex = 0;
@@ -383,22 +395,22 @@ s32 MEMCARD_Save(int slotIdx, char *name, char *icon, u8 *ptrMemcard, int memcar
 	{
 		nativeResult = NativeMemcard_CreateSaveData(nativeName, cardIcon, MEMCARD_ICON_BYTES, bytes, byteCount);
 	}
-	else if (guarded && (RefreshCard_ProfilesFile() != CARD_PROFILES_LOADED || s_profileSize <= 0 || s_profileSize > MEMCARD_PROFILE_BYTES))
+	else if (guarded && (RefreshCard_ProfilesFile() != CARD_PROFILES_LOADED || s_nativeCard.size <= 0 || s_nativeCard.size > MEMCARD_PROFILE_BYTES))
 	{
 		nativeResult = NATIVE_MEMCARD_IO_ERROR;
 	}
 	else
 	{
 		nativeResult = NativeMemcard_WriteSaveData(nativeName, cardIcon, MEMCARD_ICON_BYTES, bytes, byteCount,
-		                                        guarded ? s_profileImage : NULL, guarded ? s_profileSize : 0);
+		                                        guarded ? s_nativeCard.image : NULL, guarded ? s_nativeCard.size : 0);
 	}
 	if (mainProfile)
 	{
 		if (nativeResult == NATIVE_MEMCARD_OK)
 		{
-			memcpy(s_profileImage, cardIcon, MEMCARD_ICON_BYTES);
-			memcpy(s_profileImage + MEMCARD_ICON_BYTES, bytes, byteCount);
-			s_profileSize = MEMCARD_ICON_BYTES + byteCount;
+			memcpy(s_nativeCard.image, cardIcon, MEMCARD_ICON_BYTES);
+			memcpy(s_nativeCard.image + MEMCARD_ICON_BYTES, bytes, byteCount);
+			s_nativeCard.size = MEMCARD_ICON_BYTES + byteCount;
 		}
 		AdventureSlots_FinishWrite(nativeResult == NATIVE_MEMCARD_OK);
 	}

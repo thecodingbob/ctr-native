@@ -1646,6 +1646,12 @@ static void SelectProfile_DrawMemcardMessage(int screen, int color, int menuFlag
 	RECTMENU_DrawInnerRect((RECT *)&sdata->unk_BeforeTokenMenu[0], menuFlag, sdata->gGT->backBuffer->otMem.uiOT);
 }
 
+void SelectProfile_DrawSaveCompleted(s16 x, s16 y)
+{
+	const int color = (sdata->frameCounter & 4) == 0 ? ORANGE : WHITE;
+	DecalFont_DrawLine(sdata->lngStrings[LNG_SAVE_COMPLETED], x, y, FONT_BIG, JUSTIFY_CENTER | color);
+}
+
 static void SelectProfile_DrawAll(struct RectMenu *menu, int rowCount, int savedGhostCount, b32 canChooseEmptySlot, int color, b32 doSave)
 {
 	int screenOverride = sdata->mcScreenText;
@@ -1734,8 +1740,7 @@ static void SelectProfile_DrawAll(struct RectMenu *menu, int rowCount, int saved
 		if ((*SelectProfile_AllProfiles_ActionActive() != 0) && (sdata->unk8008d964 != 0) && (*SelectProfile_AllProfiles_ExitToPrevious() == 0) &&
 		    (*SelectProfile_AllProfiles_ActionDone() == 0) && (*SelectProfile_AllProfiles_TimerSaveComplete() != 0))
 		{
-			int saveColor = ((sdata->frameCounter & 4) == 0) ? (JUSTIFY_CENTER | ORANGE) : (JUSTIFY_CENTER | WHITE);
-			DecalFont_DrawLine(sdata->lngStrings[LNG_SAVE_COMPLETED], 0x108, 0x64, FONT_BIG, saveColor);
+			SelectProfile_DrawSaveCompleted(0x108, 0x64);
 		}
 		else
 		{

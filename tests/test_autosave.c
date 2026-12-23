@@ -10,6 +10,7 @@ static int adventureSaves;
 static int cupSaves;
 static int lines;
 static int lastMessage;
+static int arenaX;
 static bool flagOffScreen = true;
 
 enum AutosaveStart SelectProfile_AutosaveAdventure(void) { adventureSaves++; return start; }
@@ -24,11 +25,20 @@ const char *LANG_GetString(int id)
 	}
 	return "";
 }
-void UI_Feed_DrawRow(const char *text, int row, u16 color)
+void SelectProfile_DrawSaveCompleted(s16 x, s16 y)
+{
+	(void)x;
+	(void)y;
+	lastMessage = LNG_SAVE_COMPLETED;
+	lines++;
+}
+void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 {
 	(void)text;
-	(void)color;
-	CTR_TEST_CHECK_EQ(row, lines, "the notice fills the feed from the top");
+	arenaX = x;
+	(void)y;
+	(void)font;
+	(void)flags;
 	lines++;
 }
 
@@ -82,9 +92,12 @@ int main(void)
 	flagOffScreen = false;
 	CTR_TEST_CHECK(Draw() == 0, "the notice waits until the flag is gone");
 	flagOffScreen = true;
+	sdata->ptrActiveMenu = &menu;
+	CTR_TEST_CHECK(Draw() == 0, "the notice waits behind a menu");
+	sdata->ptrActiveMenu = NULL;
 	int shown = 0;
 	while (Draw() != 0) { shown++; }
-	CTR_TEST_CHECK(shown == AUTOSAVE_NOTICE_TICKS && adventureSaves == 1, "and then shows for its full time");
+	CTR_TEST_CHECK(shown == AUTOSAVE_NOTICE_TICKS && adventureSaves == 1 && lastMessage == LNG_SAVE_COMPLETED, "and then shows for its full time");
 
 	CTR_TEST_SECTION("Nothing to save, and failures");
 	start = AUTOSAVE_SKIPPED;
@@ -114,8 +127,16 @@ int main(void)
 	status = CARD_WRITE_DONE;
 	CTR_TEST_CHECK(Autosave_CupProgress(true) && cupSaves == 1, "a won cup saves without asking");
 	Autosave_Update(&game);
-	CTR_TEST_CHECK(Draw() == 2 && lastMessage == LNG_EXPANDED_AUTOSAVE_DONE, "and still announces a new battle arena");
+	CTR_TEST_CHECK(Draw() == 2 && lastMessage == LNG_SAVE_COMPLETED, "and still announces a new battle arena");
+	game.levelID = MAIN_MENU_LEVEL;
+	sdata->ptrActiveMenu = &menu;
+	flagOffScreen = false;
+	// The longest arena translations use 33 small glyphs at 13 pixels each.
+	CTR_TEST_CHECK(Draw() == 2 && 2 * arenaX >= 33 * 13, "the title leaves room for both lines at 4:3");
 	ClearNotice();
+	flagOffScreen = true;
+	sdata->ptrActiveMenu = NULL;
+	CTR_TEST_CHECK(Draw() == 0, "the notice expires before the next race");
 	start = AUTOSAVE_SKIPPED;
 	CTR_TEST_CHECK(!Autosave_CupProgress(true) && Draw() == 0, "without a usable card the player is asked");
 	return CtrTest_Summary();

@@ -3,24 +3,15 @@
 
 enum
 {
-	AUTOSAVE_NOTICE_TICKS = 75,
+	AUTOSAVE_NOTICE_TICKS = 60,
 	AUTOSAVE_FADE_FINISHED = 0x1000,
 };
 
-static struct
-{
-	bool enteredHub;
-	bool writing;
-	bool newArena;
-	bool failed;
-	int noticeTicks;
-} s_autosave;
-
 static void Autosave_Finish(bool failed)
 {
-	s_autosave.writing = false;
-	s_autosave.failed = failed;
-	s_autosave.noticeTicks = AUTOSAVE_NOTICE_TICKS;
+	sdata->autosave.writing = false;
+	sdata->autosave.failed = failed;
+	sdata->autosave.noticeTicks = AUTOSAVE_NOTICE_TICKS;
 }
 
 static void Autosave_Begin(enum AutosaveStart start, bool newArena)
@@ -29,9 +20,9 @@ static void Autosave_Begin(enum AutosaveStart start, bool newArena)
 	{
 		return;
 	}
-	s_autosave.newArena = newArena;
-	s_autosave.noticeTicks = 0;
-	s_autosave.writing = true;
+	sdata->autosave.newArena = newArena;
+	sdata->autosave.noticeTicks = 0;
+	sdata->autosave.writing = true;
 	if (start == AUTOSAVE_REFUSED)
 	{
 		Autosave_Finish(true);
@@ -40,12 +31,12 @@ static void Autosave_Begin(enum AutosaveStart start, bool newArena)
 
 void Autosave_EnterHub(void)
 {
-	s_autosave.enteredHub = true;
+	sdata->autosave.enteredHub = true;
 }
 
 bool Autosave_CupProgress(bool newArena)
 {
-	if (!g_config.autosave || s_autosave.writing)
+	if (!g_config.autosave || sdata->autosave.writing)
 	{
 		return false;
 	}
@@ -56,12 +47,12 @@ bool Autosave_CupProgress(bool newArena)
 
 bool Autosave_IsWriting(void)
 {
-	return s_autosave.writing;
+	return sdata->autosave.writing;
 }
 
 void Autosave_Update(struct GameTracker *gGT)
 {
-	if (s_autosave.writing)
+	if (sdata->autosave.writing)
 	{
 		const enum CardWriteStatus status = RefreshCard_WriteStatus();
 		if (status != CARD_WRITE_PENDING)
@@ -70,11 +61,11 @@ void Autosave_Update(struct GameTracker *gGT)
 		}
 		return;
 	}
-	if (!s_autosave.enteredHub || sdata->Loading.stage != LOAD_IDLE || sdata->ptrActiveMenu != NULL)
+	if (!sdata->autosave.enteredHub || sdata->Loading.stage != LOAD_IDLE || sdata->ptrActiveMenu != NULL)
 	{
 		return;
 	}
-	s_autosave.enteredHub = false;
+	sdata->autosave.enteredHub = false;
 	// Arcade podiums also use the hub map.
 	const u32 adventureHub = ADVENTURE_MODE | ADVENTURE_ARENA;
 	if (g_config.autosave && (gGT->gameMode1 & adventureHub) == adventureHub)
@@ -85,16 +76,27 @@ void Autosave_Update(struct GameTracker *gGT)
 
 void Autosave_DrawNotice(struct GameTracker *gGT)
 {
-	if (s_autosave.noticeTicks == 0 || sdata->Loading.stage != LOAD_IDLE || !RaceFlag_IsFullyOffScreen() ||
-	    gGT->pushBuffer_UI.fadeFromBlack_currentValue < AUTOSAVE_FADE_FINISHED)
+	// After a skipped podium the flag stays on screen as the title backdrop.
+	const bool atTitle = gGT->levelID == MAIN_MENU_LEVEL;
+	if (sdata->autosave.noticeTicks == 0 || sdata->Loading.stage != LOAD_IDLE || (gGT->gameMode1 & PAUSE_ALL) != 0 ||
+	    (!atTitle && (sdata->ptrActiveMenu != NULL || !RaceFlag_IsFullyOffScreen() ||
+	                  gGT->pushBuffer_UI.fadeFromBlack_currentValue < AUTOSAVE_FADE_FINISHED)))
 	{
 		return;
 	}
-	s_autosave.noticeTicks--;
-	const int message = s_autosave.failed ? LNG_EXPANDED_AUTOSAVE_FAILED : LNG_EXPANDED_AUTOSAVE_DONE;
-	UI_Feed_DrawRow(LANG_GetString(message), 0, s_autosave.failed ? RED : ORANGE);
-	if (s_autosave.newArena)
+	sdata->autosave.noticeTicks--;
+	const s16 x = atTitle ? 0xe0 : 0x108;
+	const s16 y = (gGT->gameMode1 & ADVENTURE_MODE) != 0 ? 0x64 : 0x04;
+	if (sdata->autosave.failed)
 	{
-		UI_Feed_DrawRow(LANG_GetString(LNG_EXPANDED_NEW_BATTLE_ARENA), 1, ORANGE);
+		DecalFont_DrawLine((char *)LANG_GetString(LNG_EXPANDED_AUTOSAVE_FAILED), x, y, FONT_SMALL, JUSTIFY_CENTER | RED);
+	}
+	else
+	{
+		SelectProfile_DrawSaveCompleted(x, y);
+	}
+	if (sdata->autosave.newArena)
+	{
+		DecalFont_DrawLine((char *)LANG_GetString(LNG_EXPANDED_NEW_BATTLE_ARENA), x, y + 0x1c, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
 	}
 }

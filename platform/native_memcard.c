@@ -882,17 +882,7 @@ enum NativeMemcardResult NativeMemcard_CreateSaveData(const char *save_name, con
 	{
 		return NATIVE_MEMCARD_OPEN_FAILED;
 	}
-	FILE *file = NativeExternalFile_CreateExclusive(path);
-	if (file == NULL)
-	{
-		return NATIVE_MEMCARD_IO_ERROR;
-	}
 	const struct NativeMemcardWrite save = {icon, src, (size_t)icon_byte_count, (size_t)byte_count};
-	const bool written = NativeMemcard_WriteContents(file, &save);
-	if (fclose(file) != 0 || !written)
-	{
-		remove(path);
-		return NATIVE_MEMCARD_IO_ERROR;
-	}
-	return NATIVE_MEMCARD_OK;
+	char *temporary = NativeExternalFile_Stage(path, NativeMemcard_WriteContents, &save);
+	return NativeExternalFile_PublishNew(temporary, path) ? NATIVE_MEMCARD_OK : NATIVE_MEMCARD_IO_ERROR;
 }

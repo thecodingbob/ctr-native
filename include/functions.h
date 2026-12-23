@@ -576,14 +576,6 @@ enum CardWriteStatus
 };
 // Status of the latest card write.
 enum CardWriteStatus RefreshCard_WriteStatus(void);
-// Track the profile file independently of Time Trial ghosts.
-enum CardProfilesFile
-{
-	// Unread or invalid. Autosave must wait.
-	CARD_PROFILES_UNKNOWN,
-	CARD_PROFILES_LOADED,
-	CARD_PROFILES_MISSING,
-};
 enum CardProfilesFile RefreshCard_ProfilesFile(void);
 void RefreshCard_StopMemcardAction(void);
 void RefreshCard_SetScreenText(int screenText);
@@ -609,6 +601,7 @@ enum AutosaveStart
 	AUTOSAVE_STARTED,
 	AUTOSAVE_REFUSED,
 };
+void SelectProfile_DrawSaveCompleted(s16 x, s16 y);
 // Save to the active Adventure slot.
 enum AutosaveStart SelectProfile_AutosaveAdventure(void);
 // Save shared cups, unlocks and records.
@@ -784,8 +777,6 @@ void UI_DrawDriverIcon(struct Icon *icon, s16 posX, s16 posY, struct PrimMem *pr
 int DecalHUD_BeginIcon(struct Icon *icon, struct PrimMem *primMem, u32 *ot, size_t primitiveBytes, u32 *texture);
 void DecalHUD_EndIcon(struct Icon *icon, u32 texture, struct PrimMem *primMem, u32 *ot);
 void UI_RenderFrame_AdvHub(void);
-// Draw a notice in the right-hand feed while the Chaos list is hidden.
-void UI_Feed_DrawRow(const char *text, int row, u16 color);
 void UI_RenderFrame_Racing(void);
 void UI_DrawWrongWay(const struct Driver *driver);
 void UI_RenderFrame_Wumpa3D_2P3P4P(struct GameTracker *gGT);
