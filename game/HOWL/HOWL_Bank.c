@@ -167,6 +167,7 @@ int Bank_AssignSpuAddrs()
 		}
 
 		// === Assign SpuEntry for all "new" samples ===
+		Smart_EnterCriticalSection();
 
 		for (i = 0; i < sdata->ptrSampleBlock1->numSamples; i++)
 		{
@@ -179,6 +180,7 @@ int Bank_AssignSpuAddrs()
 			}
 			audioAllocPtr += CTR_SPU_SIZE_UNITS(sae->spuSize);
 		}
+		Smart_ExitCriticalSection();
 
 		sdata->bankLoadStage++;
 
@@ -280,6 +282,7 @@ void Bank_ClearInRange(u16 min, u16 max)
 	upper = (u16)sum;
 	loopHeader = header;
 	sae = GAME_HOWL_SPU_ADDRS;
+	Smart_EnterCriticalSection();
 	do
 	{
 		if (sae->spuAddr >= lower && sae->spuAddr < upper)
@@ -292,6 +295,7 @@ void Bank_ClearInRange(u16 min, u16 max)
 		i++;
 		sae++;
 	} while (i < count);
+	Smart_ExitCriticalSection();
 }
 
 int Bank_Load(int bankID, struct Bank *ptrBank)

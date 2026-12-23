@@ -1,4 +1,5 @@
 #include <common.h>
+#include <platform/native_audio.h>
 
 void Smart_EnterCriticalSection(void)
 {
@@ -8,7 +9,7 @@ void Smart_EnterCriticalSection(void)
 
 	if (count == 0)
 	{
-		EnterCriticalSection();
+		NativeAudio_LockOutput();
 	}
 }
 
@@ -26,7 +27,7 @@ void Smart_ExitCriticalSection(void)
 
 	if (count == 0)
 	{
-		ExitCriticalSection();
+		NativeAudio_UnlockOutput();
 	}
 }
 
@@ -105,7 +106,7 @@ struct ChannelStats *Channel_AllocSlot_AntiSpam(u16 soundID, u8 boolUseAntiSpam,
 		}
 	}
 
-	return Channel_AllocSlot(flags, attr);
+	return Channel_AllocSlot(HOWL_CHANNEL_TYPE_OTHER_FX, flags, attr);
 }
 
 void Channel_DestroySelf(struct ChannelStats *stats)
@@ -122,7 +123,7 @@ void Channel_DestroySelf(struct ChannelStats *stats)
 	LIST_AddBack(&sdata->channelFree, (struct Item *)stats);
 }
 
-struct ChannelStats *Channel_AllocSlot(int flags, struct ChannelAttr *attr)
+struct ChannelStats *Channel_AllocSlot(int type, int flags, struct ChannelAttr *attr)
 {
 	struct ChannelAttr *newAttr;
 	struct ChannelStats *stats;
@@ -151,6 +152,7 @@ struct ChannelStats *Channel_AllocSlot(int flags, struct ChannelAttr *attr)
 	*newAttr = *attr;
 
 	stats->flags = 1;
+	stats->type = type;
 	Chaos_TagAudioChannel(stats);
 
 	return stats;
@@ -292,7 +294,7 @@ void Channel_DestroyAll_LowLevel(int opt1, b32 boolKeepMusic, u8 type)
 	}
 }
 
-void Channel_ParseSongToChannels()
+void Channel_ParseSongToChannels(const bool *frozen)
 {
 	struct Song *song;
 	struct SongSeq *seq;
@@ -326,7 +328,7 @@ void Channel_ParseSongToChannels()
 		}
 
 		// if paused, skip
-		if ((song->flags & 2) != 0 || (Chaos_IsTimeStopped() && !Chaos_IsMenuPreviewSong(song)))
+		if ((song->flags & 2) != 0 || frozen[song - sdata->songPool])
 		{
 			continue;
 		}

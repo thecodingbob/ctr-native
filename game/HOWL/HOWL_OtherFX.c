@@ -130,7 +130,6 @@ int OtherFX_Play_LowLevel(u32 soundID, u8 boolAntiSpam, u32 flags)
 		channel->flags |= 4;
 	}
 
-	channel->type = HOWL_CHANNEL_TYPE_OTHER_FX;
 	if (doubleGain)
 	{
 		channel->flags |= HOWL_CHANNEL_GAIN_DOUBLE;

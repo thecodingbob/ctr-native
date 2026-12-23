@@ -561,12 +561,14 @@ void MusicPreview_Update(void)
 
 void Music_SetDefaults(void)
 {
+	Smart_EnterCriticalSection();
 	// no music playing
 	sdata->cseqBoolPlay = false;
 	sdata->cseqHighestIndex = -1;
 	sdata->cseqTempo = 0;
 	// NOTE(aalhendi): Retail leaves the return delay slot empty after these stores.
 	CTR_PSX_MEMORY_BARRIER();
+	Smart_ExitCriticalSection();
 }
 
 // param_1 - SongID (playing)
@@ -575,6 +577,7 @@ void Music_SetDefaults(void)
 // param_4 - songSetActiveBits
 void Music_Adjust(u32 songID, int newTempo, struct SongSet *set, u32 songSetActiveBits)
 {
+	Smart_EnterCriticalSection();
 	songID &= 0xffff;
 
 	// if cseq music can play
@@ -607,11 +610,13 @@ void Music_Adjust(u32 songID, int newTempo, struct SongSet *set, u32 songSetActi
 		sdata->cseqHighestIndex = songID;
 		sdata->cseqTempo = newTempo;
 	}
+	Smart_ExitCriticalSection();
 }
 
 // happens during "FINAL LAP!"
 void Music_LowerVolume(void)
 {
+	Smart_EnterCriticalSection();
 	u32 setVolume;
 
 	if (sdata->cseqBoolPlay != 0)
@@ -627,11 +632,13 @@ void Music_LowerVolume(void)
 
 		CseqMusic_ChangeVolume(sdata->cseqHighestIndex & 0xffff, setVolume, 8);
 	}
+	Smart_ExitCriticalSection();
 }
 
 // after "FINAL LAP!" is done
 void Music_RaiseVolume(void)
 {
+	Smart_EnterCriticalSection();
 	u32 setVolume;
 
 	if (sdata->cseqBoolPlay != 0)
@@ -647,39 +654,41 @@ void Music_RaiseVolume(void)
 
 		CseqMusic_ChangeVolume(sdata->cseqHighestIndex & 0xffff, setVolume, 8);
 	}
+	Smart_ExitCriticalSection();
 }
 
 void Music_Restart(void)
 {
+	Smart_EnterCriticalSection();
 	// if cseq music is playing
 	if (sdata->cseqBoolPlay != 0)
 	{
 		CseqMusic_Restart(sdata->cseqHighestIndex, 8);
 	}
+	Smart_ExitCriticalSection();
 }
 
 void Music_Stop(void)
 {
-	// quit if no music is playing
-	if (sdata->cseqBoolPlay == 0)
+	Smart_EnterCriticalSection();
+	if (sdata->cseqBoolPlay != 0)
 	{
-		return;
+		CseqMusic_Stop(sdata->cseqHighestIndex & 0xffff);
+		Music_End();
 	}
-
-	CseqMusic_Stop(sdata->cseqHighestIndex & 0xffff);
-
-	sdata->cseqBoolPlay = 0;
-	sdata->cseqHighestIndex = -1;
+	Smart_ExitCriticalSection();
 }
 
 void Music_Start(u32 songID)
 {
+	Smart_EnterCriticalSection();
 	sdata->cseqBoolPlay = true;
 
 	// set highest song index
 	sdata->cseqHighestIndex = songID & 0xffff;
 	// NOTE(aalhendi): Keep the final store before retail's empty return delay slot.
 	CTR_PSX_MEMORY_BARRIER();
+	Smart_ExitCriticalSection();
 }
 
 void Music_End(void)
@@ -701,5 +710,25 @@ u32 Music_GetHighestSongPlayIndex(void)
 	// "could" be 2 from [2] (menu aku),
 	// but the game never sets it
 
-	return sdata->cseqHighestIndex;
+	Smart_EnterCriticalSection();
+	u32 index = sdata->cseqHighestIndex;
+	Smart_ExitCriticalSection();
+	return index;
+}
+
+bool Music_IsPlaying(void)
+{
+	Smart_EnterCriticalSection();
+	bool playing = sdata->cseqBoolPlay != 0;
+	Smart_ExitCriticalSection();
+	return playing;
+}
+
+bool Music_IsBeforeIntroTime(int time)
+{
+	Smart_EnterCriticalSection();
+	const struct Song *song = &sdata->songPool[0];
+	bool waiting = (song->flags & 3) == 1 && song->timeSpentPlaying < time;
+	Smart_ExitCriticalSection();
+	return waiting;
 }

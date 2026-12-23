@@ -278,8 +278,9 @@ int howl_LoadSong()
 
 void howl_ErasePtrCseqHeader()
 {
-	// NOTE(aalhendi): Retail clears this pointer before the return delay slot.
-	*(struct CseqHeader *volatile *)&sdata->ptrCseqHeader = 0;
+	// Drain any in-flight tick before the loader reuses the sequence buffer.
+	NativeAudio_SyncMusic(NULL);
+	sdata->ptrCseqHeader = NULL;
 }
 
 u8 *howl_GetNextNote(u8 *currNote, int *noteLen)

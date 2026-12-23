@@ -99,7 +99,7 @@ static void LOAD_NativeAudio_SetStateAfterBankReload(u32 state)
 	int isSameLatchedState = sdata->audioState == (s16)state;
 	int isStoppedSong0State = (state == AUDIO_STOP_ALL) || (state == AUDIO_ADV_HUB) || (state == AUDIO_GARAGE_ENTRY);
 
-	if ((sdata->cseqBoolPlay == 0) && isSameLatchedState && isStoppedSong0State)
+	if (!Music_IsPlaying() && isSameLatchedState && isStoppedSong0State)
 	{
 		// NOTE(aalhendi): Native can arrive here after LOAD_TenStages
 		// stopped song-0 CSEQ music for a bank reload while the retail
@@ -194,8 +194,7 @@ int LOAD_TenStages(struct GameTracker *gGT, int loadingStage, struct BigHeader *
 				}
 
 				// Keep both swapchain images on the copyright page until the ND crate cue.
-				while ((sdata->songPool[0].flags & 3) == 1 &&
-				       sdata->songPool[0].timeSpentPlaying < LOAD_NATIVE_NDBOX_INTRO_SONG_SYNC_TIME)
+				while (Music_IsBeforeIntroTime(LOAD_NATIVE_NDBOX_INTRO_SONG_SYNC_TIME))
 				{
 					VSync(0);
 					Platform_RepeatIntro();

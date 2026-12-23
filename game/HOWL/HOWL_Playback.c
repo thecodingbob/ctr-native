@@ -1,4 +1,5 @@
 #include <common.h>
+#include <platform/native_audio.h>
 #include <platform/native_spu_memory.h>
 
 void Cutscene_VolumeBackup(void)
@@ -43,12 +44,23 @@ void Cutscene_VolumeRestore(void)
 	return;
 }
 
+// Only the game thread reads Chaos and menu state. SDL consumes this snapshot
+// under the same stream lock as the song pool and channel lists.
+static bool s_frozenSongs[len(sdata->songPool)];
+
+static void howl_TickMusic(void)
+{
+	Channel_ParseSongToChannels(s_frozenSongs);
+	Channel_UpdateChannels();
+}
+
 void howl_PlayAudio_Update()
 {
 	u32 *ptrFlag;
 	struct ChannelStats *curr, *backupNext;
 	u8 statFlags;
 
+	Smart_EnterCriticalSection();
 	if (sdata->boolAudioEnabled != 0)
 	{
 		// if copy exists, make audio fade slowly
@@ -60,9 +72,7 @@ void howl_PlayAudio_Update()
 				sdata->currentVolume = 0;
 			}
 
-			sdata->criticalSectionCount = 1;
 			howl_VolumeSet(0, sdata->currentVolume);
-			sdata->criticalSectionCount = 0;
 		}
 
 		for (curr = (struct ChannelStats *)sdata->channelTaken.first; curr != NULL; curr = backupNext)
@@ -96,11 +106,20 @@ void howl_PlayAudio_Update()
 			LIST_RemoveMember(&sdata->channelTaken, (struct Item *)curr);
 			LIST_AddBack(&sdata->channelFree, (struct Item *)curr);
 		}
-
-		Channel_ParseSongToChannels();
 	}
 
+	const bool active = sdata->boolAudioEnabled && sdata->ptrCseqHeader;
+	const bool stopped = active && Chaos_IsTimeStopped();
+	for (size_t i = 0; i < len(s_frozenSongs); i++)
+	{
+		s_frozenSongs[i] = stopped && !Chaos_IsMenuPreviewSong(&sdata->songPool[i]);
+	}
+	if (NativeAudio_SyncMusic(active ? howl_TickMusic : NULL) && active)
+	{
+		Channel_ParseSongToChannels(s_frozenSongs);
+	}
 	Channel_UpdateChannels();
+	Smart_ExitCriticalSection();
 }
 
 void howl_InitChannelAttr_EngineFX(struct EngineFX *engineFX, struct ChannelAttr *attr, int vol, int LR, int distort)

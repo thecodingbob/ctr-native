@@ -624,6 +624,8 @@ static void CaptureLaunchVelocity(struct Driver *driver, Vec3 *velocity)
 #include <game/231/RB_Warpball_Path.c>
 #include <game/231/RB_Hazard.c>
 #include <game/231/chaos/RB_ChaosOwnership.c>
+void Smart_EnterCriticalSection(void) {}
+void Smart_ExitCriticalSection(void) {}
 #include <game/231/chaos/RB_ChaosAudio.c>
 #include <game/231/chaos/RB_ChaosTimeStop.c>
 #include <game/231/chaos/RB_ChaosCamera.c>

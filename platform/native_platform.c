@@ -591,8 +591,6 @@ int NikoGetEnterKey(void)
 // cycles/scanline. With the NTSC GPU clock used here, this is ~59.817Hz, making
 // VSync(2) roughly 29.909 FPS. This affects host wall pacing; game state still
 // advances from emitted VBlank counts and retail RCNT1 ticks.
-#define NATIVE_VBLANK_GPU_CYCLES 897619ull // 3413 * 263
-#define NATIVE_GPU_CLOCK_HZ      53693175ull
 #define NATIVE_VSYNC_CATCHUP_MAX 8
 // NOTE(aalhendi): SDL_DelayPrecise handles most of the wait; the final window
 // spins against SDL's performance counter so pacing follows the VBlank target.
@@ -948,8 +946,7 @@ static int Native_VSync(int mode, struct GameTracker *game, int remaining, Platf
 		Native_TryPresent(game, remaining, draw);
 	}
 
-	// HOWL advances once per VBlank while SDL plays continuously. Check
-	// after drawing too: the first window swaps can block inside the driver.
+	// Check after drawing too: the first window swaps can block inside the driver.
 	if (pacedFlip && (game->gameMode1 & MAIN_MENU))
 	{
 		NativeFrameClock_AlignLateFlip(&s_vblankClock, SDL_GetPerformanceCounter());

@@ -191,8 +191,45 @@ static void TestVoiceRefresh(void)
 	               "mount after an empty slot restores cached playback");
 }
 
+static int musicTicks;
+
+static void CountMusicTick(void)
+{
+	musicTicks++;
+}
+
+static void TestMusicClock(void)
+{
+	CTR_TEST_SECTION("music clock");
+	CTR_TEST_CHECK(NativeAudio_SyncMusic(CountMusicTick), "without a device HOWL follows VBlank");
+	const SDL_AudioSpec spec = {SDL_AUDIO_S16, NATIVE_AUDIO_CHANNELS, NATIVE_AUDIO_SAMPLE_RATE};
+	// An unbound stream lets the test supply exact callback requests.
+	s_audio.output.stream = SDL_CreateAudioStream(&spec, &spec);
+	if (!s_audio.output.stream)
+	{
+		CtrTest_Bail("create test stream");
+	}
+	CTR_TEST_CHECK(!NativeAudio_SyncMusic(CountMusicTick), "only SDL drives live music");
+	const int bytes = NATIVE_AUDIO_CHANNELS * sizeof(s16);
+	NativeAudio_StreamCallback(NULL, s_audio.output.stream, NATIVE_AUDIO_SAMPLE_RATE * bytes, 0);
+	CTR_TEST_CHECK_EQ(musicTicks, 60, "the first sample and 59 NTSC boundaries advance the song");
+	CTR_TEST_CHECK(!NativeAudio_SyncMusic(CountMusicTick), "VBlank cannot double-tick live music");
+	NativeAudio_StreamCallback(NULL, s_audio.output.stream, NATIVE_AUDIO_VBLANK_FRAMES * bytes, 0);
+	CTR_TEST_CHECK_EQ(musicTicks, 61, "the next callback preserves fractional carry");
+	NativeAudio_SyncMusic(NULL);
+	NativeAudio_StreamCallback(NULL, s_audio.output.stream, NATIVE_AUDIO_SAMPLE_RATE * bytes, 0);
+	CTR_TEST_CHECK_EQ(musicTicks, 61, "unregistering stops all ticks before song storage is reused");
+	NativeAudio_SetDeterministicRenderMode(1);
+	CTR_TEST_CHECK(NativeAudio_SyncMusic(CountMusicTick) && NativeAudio_SyncMusic(CountMusicTick),
+	               "replay advances exactly once per VBlank without device requests");
+	NativeAudio_SetDeterministicRenderMode(0);
+	SDL_DestroyAudioStream(s_audio.output.stream);
+	s_audio.output.stream = NULL;
+}
+
 int main(void)
 {
+	TestMusicClock();
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	g_config.voiceLanguage = NATIVE_LANGUAGE_ENGLISH;
 	CTR_TEST_CHECK(!NativeLanguageDisc_HasVoice(NATIVE_LANGUAGE_ITALIAN), "missing PAL is cached before import");
