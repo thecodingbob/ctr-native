@@ -1154,11 +1154,11 @@ GLint u_viewPaletteLoc;
 	    "			// Keep nearest magnification even on drivers that smooth magnification with AF.\n"                                                    \
 	    "			ivec2 pixel = ivec2(clamp(floor(P), vec2(0.0), size - 1.0));\n"                                                                        \
 	    "			color = texelFetch(atlas, ivec3(pixel, int(layer)), 0);\n"                                                                             \
-	    "			sampledStp = texelFetch(atlas, ivec3(pixel, int(layer) + 1), 0).r;\n"                                                                  \
+	    "			sampledStp = v_page_clut.z == 1.0 ? texelFetch(atlas, ivec3(pixel, int(layer) + 1), 0).r : (v_page_clut.z == 2.0 ? color.a : 0.0);\n" \
 	    "		} else {\n"                                                                                                                             \
 	    "			vec2 uv = (P + (bilinearFilter != 0 ? 0.5 : 0.0)) / size;\n"                                                                           \
 	    "			color = textureGrad(atlas, vec3(uv, layer), dx / size, dy / size);\n"                                                                  \
-	    "			sampledStp = textureGrad(atlas, vec3(uv, layer + 1.0), dx / size, dy / size).r;\n"                                                     \
+	    "			sampledStp = v_page_clut.z == 1.0 ? textureGrad(atlas, vec3(uv, layer + 1.0), dx / size, dy / size).r : (v_page_clut.z == 2.0 ? color.a : 0.0);\n" \
 	    "		}\n"                                                                                                                                    \
 	    "		sampledVisible = color.a;\n"                                                                                                            \
 	    "		sampledNonStp = max(0.0, sampledVisible - sampledStp);\n"                                                                                \
@@ -1349,7 +1349,7 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
 	"		v_page_clut.w = floor(pageClut.y / 64.0) / 1024.0;\n"                                                    \
 	"		v_page_clut.xy += c_UVFudge;\n"                                                                             \
 	"		v_page_clut.zw += c_UVFudge;\n" \
-	"		if (v_format < 0.0) v_page_clut.xy = pageClut;\n" GTE_PERSPECTIVE_CORRECTION \
+	"		if (v_format < 0.0) v_page_clut.xyz = vec3(pageClut.x, mod(pageClut.y, 256.0), floor(pageClut.y / 256.0));\n" GTE_PERSPECTIVE_CORRECTION \
 	"	}\n"
 
 internal int NativeRenderer_Shader_CheckShaderStatus(GLuint shader)

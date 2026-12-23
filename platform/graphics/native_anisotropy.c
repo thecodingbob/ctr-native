@@ -21,6 +21,9 @@ enum
 
 typedef struct NativeLevelTexture FilterRegion;
 
+_Static_assert(NATIVE_CLUT_OPAQUE == 0 && NATIVE_CLUT_MIXED == 1 && NATIVE_CLUT_BLENDED == 2,
+               "Decoded texture classes must match sampleLayer in the PSX shader");
+
 typedef struct
 {
 	FilterRegion region;
@@ -519,8 +522,9 @@ internal enum NativeClutBlend NativeFilter_Prepare(GrVertex *vertices, struct Na
 		{
 			blend = NATIVE_CLUT_MIXED;
 		}
-		// Once decoded, page/CLUT carry the layer and array instead. No
-		// extra vertex attributes or draw calls for mixed texture formats.
+		// The high byte tells the shader whether STP is zero, equals
+		// coverage, or needs its own filtered lookup for this rectangle.
+		const u16 sampler = (u16)(bank | (current << 8));
 		for (int j = i; j < end; j++)
 		{
 			if (commands)
@@ -528,7 +532,7 @@ internal enum NativeClutBlend NativeFilter_Prepare(GrVertex *vertices, struct Na
 				struct NativeLevelTriangle *t = &commands[j];
 				t->format = FILTER_DECODED;
 				t->page = (u16)(slot * 2);
-				t->clut = (u16)bank;
+				t->clut = sampler;
 				for (int k = 0; k < 3; k++)
 				{
 					t->uv[k] -= r.left + (r.top << 8);
@@ -537,7 +541,7 @@ internal enum NativeClutBlend NativeFilter_Prepare(GrVertex *vertices, struct Na
 			}
 			vertices[j].format = baseOnly ? FILTER_BASE_ONLY : FILTER_DECODED;
 			vertices[j].page = (u16)(slot * 2);
-			vertices[j].clut = (u16)bank;
+			vertices[j].clut = sampler;
 			vertices[j].u -= r.left;
 			vertices[j].v -= r.top;
 		}
