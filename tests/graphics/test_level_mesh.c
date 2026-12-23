@@ -674,6 +674,15 @@ int main(void)
 	window.draw_order_high = 0x04040404;
 	LevelFaces_ApplyPriority(&panel, &window);
 	CTR_TEST_CHECK(panel.corners[1] == 24, "a neutral low LOD does not push the supporting wall back");
+	struct QuadBlock road = {.quadFlags = QUADBLOCK_FLAG_GROUND, .draw_order_high = 0xfefefefeu};
+	struct NativeLevelCommand surface = {.corners = {NATIVE_LEVEL_GENERATED, 4}};
+	LevelFaces_ApplyPriority(&surface, &road);
+	CTR_TEST_CHECK(surface.corners[0] == NATIVE_LEVEL_GENERATED && surface.corners[1] == 4,
+	               "detail order alone cannot pull the driving surface in front of a kart");
+	road.draw_order_low = 0xfe;
+	LevelFaces_ApplyPriority(&surface, &road);
+	CTR_TEST_CHECK(surface.corners[1] == (4 | (2 << NATIVE_LEVEL_PRIORITY_SHIFT)),
+	               "matching explicit orders still apply to ground");
 	CTR_TEST_SECTION("Hub tunnel backdrops stay behind the masonry");
 	static struct GameTracker game;
 	sdata->gGT = &game;

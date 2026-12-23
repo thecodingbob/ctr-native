@@ -77,8 +77,9 @@ static inline bool LevelFaces_BehindOverlay(const struct QuadBlock *block)
 static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, const struct QuadBlock *block)
 {
 	int order = (s8)block->draw_order_low;
-	// Coplanar overlays can specify foreground priority only on the detailed faces.
-	if (!order && (s8)block->draw_order_high < 0)
+	// Overlays can specify foreground priority only on detailed faces.
+	// Keep neutral ground at its geometric depth against vehicles.
+	if (!order && !(block->quadFlags & QUADBLOCK_FLAG_GROUND) && (s8)block->draw_order_high < 0)
 	{
 		order = (s8)block->draw_order_high;
 	}
