@@ -74,8 +74,14 @@ static inline bool LevelFaces_BehindOverlay(const struct QuadBlock *block)
 	return drawingMesh && LevelFaces_Block(block, &number) && residentMesh.surfaces[number].behindOverlay;
 }
 
-static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, const struct QuadBlock *block)
+struct LevelPriority
 {
+	u8 background, bias;
+};
+
+static inline struct LevelPriority LevelFaces_Priority(const struct QuadBlock *block)
+{
+	struct LevelPriority priority = {0};
 	int order = (s8)block->draw_order_low;
 	// Overlays can specify foreground priority only on detailed faces.
 	// Keep neutral ground at its geometric depth against vehicles.
@@ -98,7 +104,7 @@ static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, cons
 			}
 			if (value <= 0)
 			{
-				return;
+				return priority;
 			}
 			if (value < bias)
 			{
@@ -111,24 +117,36 @@ static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, cons
 		{
 			bias = 6;
 		}
-		cmd->corners[0] |= NATIVE_LEVEL_BACKGROUND;
+		priority.background = NATIVE_LEVEL_BACKGROUND;
 	}
 	else if (order > 0)
 	{
 		if (!LevelFaces_BehindOverlay(block))
 		{
-			return;
+			return priority;
 		}
 		// Use the smallest separation for coplanar overlays.
 		bias = 1;
-		cmd->corners[0] |= NATIVE_LEVEL_BACKGROUND;
+		priority.background = NATIVE_LEVEL_BACKGROUND;
 	}
 	else if (order >= 0 || block->draw_order_high != (u8)order * 0x01010101u)
 	{
-		return;
+		return priority;
 	}
 	const int maximum = UINT8_MAX >> NATIVE_LEVEL_PRIORITY_SHIFT;
-	cmd->corners[1] |= (bias > maximum ? maximum : bias) << NATIVE_LEVEL_PRIORITY_SHIFT;
+	priority.bias = (bias > maximum ? maximum : bias) << NATIVE_LEVEL_PRIORITY_SHIFT;
+	return priority;
+}
+
+static inline void LevelFaces_SetPriority(struct NativeLevelCommand *cmd, struct LevelPriority priority)
+{
+	cmd->corners[0] |= priority.background;
+	cmd->corners[1] |= priority.bias;
+}
+
+static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, const struct QuadBlock *block)
+{
+	LevelFaces_SetPriority(cmd, LevelFaces_Priority(block));
 }
 
 static inline void LevelFaces_Average(struct NativeLevelPoint *out, const struct NativeLevelPoint *a, const struct NativeLevelPoint *b)

@@ -4387,6 +4387,7 @@ static bool DrawLevelOvr1P_SubmitTiles(struct PrimMem *memory, u32 *ot, const st
 	residentMesh.tileGrids++;
 #endif
 	struct NativeLevelCommand *cmd = memory->cursor;
+	const struct LevelPriority priority = LevelFaces_Priority(block);
 	for (int tile = 0; tile < LEVEL_TILE_SIDE * LEVEL_TILE_SIDE; tile++, cmd++)
 	{
 		const int corner = tile + tile / LEVEL_TILE_SIDE;
@@ -4397,7 +4398,7 @@ static bool DrawLevelOvr1P_SubmitTiles(struct PrimMem *memory, u32 *ot, const st
 		cmd->corners[1] = corner + 1;
 		cmd->corners[2] = corner + LEVEL_TILE_STRIDE + 1;
 		cmd->corners[3] = corner + LEVEL_TILE_STRIDE;
-		LevelFaces_ApplyPriority(cmd, block);
+		LevelFaces_SetPriority(cmd, priority);
 		DrawLevelOvr1P_AddRawPrimToOt(memory, cmd, NativeCommand_Header(NATIVE_LEVEL_WORDS), ot);
 	}
 	memory->cursor = cmd;
@@ -8571,7 +8572,11 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 #if defined(CTR_DIAGNOSTICS)
 	residentMesh.animatedTextures += surface->animatedTexture;
 #endif
-	const bool both = surface->doubleSided || LevelOrder_Exterior(block, surface->structuralWall);
+	CTR_STATIC_ASSERT((int)DRAW_LEVEL_OVR1P_MAX_OT_INDEX < SCENE_VIEW_WORDS);
+	const bool extended = LevelOrder_Extended(block);
+	u32 *slots = extended ? levelOrder[nativeLevelFaces.currentView].slots : pb->ptrOT;
+	const bool both = surface->doubleSided || (extended && surface->structuralWall);
+	const struct LevelPriority priority = LevelFaces_Priority(block);
 	for (int face = 0; face < 4; face++)
 	{
 		const int *corners = sDrawLevelOvr1PGridFaceIndices[face];
@@ -8608,14 +8613,14 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 		const struct TextureLayout *texture = mid + LevelSurface_MidLod(lod, farthest, inlineDetail);
 		struct NativeLevelCommand *cmd = memory->cursor;
 		LevelFaces_GridCommand(cmd, base, corners, texture, first, second, mirror, DrawLevelOvr1P_SurfaceBlend(texture));
-		LevelFaces_ApplyPriority(cmd, block);
+		LevelFaces_SetPriority(cmd, priority);
 		if (animated)
 		{
 			cmd->corners[0] |= NATIVE_LEVEL_GENERATED;
 		}
 		const int orderDepth = LevelSurface_GridOrderDepth(block, texture->tpage, depth, farthest, &nearest);
 		const int slot = DrawLevelOvr1P_GetProjectedOtIndex(block, NULL, orderDepth, face);
-		DrawLevelOvr1P_AddRawPrimToOt(memory, cmd, NativeCommand_Header(NATIVE_LEVEL_WORDS), LevelOrder_Slot(pb, block, slot));
+		DrawLevelOvr1P_AddRawPrimToOt(memory, cmd, NativeCommand_Header(NATIVE_LEVEL_WORDS), &slots[slot]);
 		memory->cursor = cmd + 1;
 #if defined(CTR_DIAGNOSTICS)
 		residentMesh.gridDraws++;
