@@ -68,6 +68,12 @@ CTR_STATIC_ASSERT(LEVEL_TILE_POINTS <= NATIVE_LEVEL_CORNER_MASK + 1);
 
 // Hub tunnels layer both one-sided masonry and double-sided backdrops.
 // Only bias a whole block when all four faces agree on the direction.
+static inline bool LevelFaces_BehindOverlay(const struct QuadBlock *block)
+{
+	size_t number;
+	return drawingMesh && LevelFaces_Block(block, &number) && residentMesh.surfaces[number].behindOverlay;
+}
+
 static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, const struct QuadBlock *block)
 {
 	int order = (s8)block->draw_order_low;
@@ -84,6 +90,11 @@ static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, cons
 		for (int face = 0; face < 4; face++)
 		{
 			const int value = (s8)(block->draw_order_high >> (8 * face));
+			// A neutral tile under a warp pad inherits the surrounding floor order.
+			if (!value && block->draw_order_high && (block->quadFlags & QUADBLOCK_FLAG_GROUND) && LevelFaces_BehindOverlay(block))
+			{
+				continue;
+			}
 			if (value <= 0)
 			{
 				return;
@@ -95,10 +106,9 @@ static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, cons
 		}
 		cmd->corners[0] |= NATIVE_LEVEL_BACKGROUND;
 	}
-	else if (order > 0 && drawingMesh)
+	else if (order > 0)
 	{
-		size_t number;
-		if (!LevelFaces_Block(block, &number) || !residentMesh.surfaces[number].behindOverlay)
+		if (!LevelFaces_BehindOverlay(block))
 		{
 			return;
 		}

@@ -92,8 +92,19 @@ static inline void LevelMesh_MarkPadGround(struct LevelMesh *mesh, const struct 
 	}
 }
 
-static inline void LevelMesh_FindPads(struct LevelMesh *mesh, const struct mesh_info *source)
+static inline void LevelMesh_FindPads(struct LevelMesh *mesh, const struct mesh_info *source, const struct Level *level)
 {
+	// Hub warp pads are instances. Their origin can sit on a shared floor corner.
+	for (u32 i = 0; i < level->numInstances; i++)
+	{
+		const struct InstDef *def = &level->ptrInstDefs[i];
+		if (def->modelID == STATIC_WARPPAD)
+		{
+			const SVec3 p = def->pos;
+			const struct LevelSurface origin = {.bounds = {{p.x, p.y, p.z}, {p.x, p.y, p.z}}};
+			LevelMesh_MarkPadGround(mesh, source, &origin);
+		}
+	}
 	for (int i = 0; i < source->numQuadBlock; i++)
 	{
 		const struct QuadBlock *trigger = &source->ptrQuadBlockArray[i];
@@ -158,7 +169,8 @@ static inline void LevelMesh_FindWallOverlays(struct LevelMesh *mesh, const stru
 
 static inline bool LevelMesh_Build(struct LevelMesh *mesh, const struct Level *level, const struct mesh_info *source)
 {
-	if (!source->ptrVertexArray || !source->ptrQuadBlockArray || source->numVertex <= 0 || source->numQuadBlock <= 0 ||
+	if ((level->numInstances && !level->ptrInstDefs) || !source->ptrVertexArray || !source->ptrQuadBlockArray ||
+	    source->numVertex <= 0 || source->numQuadBlock <= 0 ||
 	    (size_t)source->numVertex > INT_MAX / sizeof(struct LevVertex) ||
 	    (size_t)source->numQuadBlock > INT_MAX / sizeof(struct QuadBlock))
 	{
@@ -204,7 +216,7 @@ static inline bool LevelMesh_Build(struct LevelMesh *mesh, const struct Level *l
 		LevelMesh_Free(&result);
 		return false;
 	}
-	LevelMesh_FindPads(&result, source);
+	LevelMesh_FindPads(&result, source, level);
 	LevelMesh_FindWallOverlays(&result, source);
 	*mesh = result;
 	return true;

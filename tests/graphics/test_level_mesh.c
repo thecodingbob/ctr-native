@@ -431,6 +431,52 @@ static void TestProjectedFaces(void)
 	gCTRNativeScratchpadBase = NULL;
 }
 
+static void TestWarpPadGround(void)
+{
+	CTR_TEST_SECTION("Lost Ruins warp pad spans four floor blocks");
+	static struct GameTracker game = {.gameMode1 = ADVENTURE_MODE | ADVENTURE_ARENA};
+	sdata->gGT = &game;
+	struct InstDef pad = {.modelID = STATIC_WARPPAD, .pos = {1, 0, 1}};
+	struct Level level = {.numInstances = 1, .ptrInstDefs = &pad};
+	struct LevVertex vertices[9] = {0};
+	for (int i = 0; i < 9; i++)
+	{
+		vertices[i].pos = (SVec3){i % 3, 0, i / 3};
+	}
+	struct QuadBlock blocks[] = {
+	    {.index = {0, 1, 3, 4}, .draw_order_high = 0x05050500},
+	    {.index = {1, 2, 4, 5, 1, 1, 1, 1, 1}, .draw_order_high = 0x05050005},
+	    {.index = {3, 4, 6, 7, 3, 3, 3, 3, 3}, .draw_order_high = 0x05050505},
+	    {.index = {4, 5, 7, 8, 4, 4, 4, 4, 4}, .draw_order_high = 0x00050505},
+	    {.draw_order_high = 0x00050505},
+	};
+	for (size_t i = 0; i < len(blocks); i++)
+	{
+		blocks[i].quadFlags = QUADBLOCK_FLAG_GROUND;
+		blocks[i].draw_order_low = 5;
+	}
+	struct mesh_info source = {.ptrQuadBlockArray = blocks, .numQuadBlock = len(blocks),
+	                           .ptrVertexArray = vertices, .numVertex = len(vertices)};
+	CTR_TEST_CHECK(LevelMesh_Build(&residentMesh, &level, &source), "build warp pad fixture");
+	drawingMesh = &source;
+	for (size_t i = 0; i < len(blocks); i++)
+	{
+		struct NativeLevelCommand cmd = {0};
+		LevelFaces_ApplyPriority(&cmd, blocks + i);
+		CTR_TEST_CHECK(i < 4 ? cmd.corners[0] == NATIVE_LEVEL_BACKGROUND && cmd.corners[1] == (5 << NATIVE_LEVEL_PRIORITY_SHIFT)
+		                     : !cmd.corners[0] && !cmd.corners[1], "only floor tiles touching the pad share its background order");
+	}
+	struct NativeLevelCommand neutral = {0};
+	blocks[0].draw_order_high = 0;
+	LevelFaces_ApplyPriority(&neutral, blocks);
+	CTR_TEST_CHECK(!neutral.corners[0] && !neutral.corners[1], "an entirely neutral floor stays at its original depth");
+	blocks[0].draw_order_high = 0x0500ff05;
+	LevelFaces_ApplyPriority(&neutral, blocks);
+	CTR_TEST_CHECK(!neutral.corners[0] && !neutral.corners[1], "explicit foreground priority prevents a backward shift");
+	drawingMesh = NULL;
+	LevelMesh_Free(&residentMesh);
+}
+
 static void TestPadOverlay(void)
 {
 	CTR_TEST_SECTION("Turbo overlays change depth only");
@@ -540,6 +586,7 @@ int main(void)
 {
 	TestWallOverlays();
 	TestPadOverlay();
+	TestWarpPadGround();
 	CTR_TEST_SECTION("Foreground signs keep their authored priority across LODs");
 	struct QuadBlock sign = {.draw_order_low = 0xfc, .draw_order_high = 0xfcfcfcfc};
 	struct NativeLevelCommand panel = {.corners = {0, 24, 2, 3}};
