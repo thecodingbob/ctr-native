@@ -1698,6 +1698,34 @@ SDL_Surface *NativeRenderer_TakeFrameCapture(int width, int height)
 	return scaled;
 }
 
+static TextureID NativeRenderer_UploadUITexture(TextureID texture, const u8 *rgba, int width, int height, bool smooth)
+{
+	if (!texture)
+	{
+		glGenTextures(1, &texture);
+	}
+	// DR_PSYX_TEX stores the host texture handle in 24 bits.
+	if (!texture || texture > 0xffffff)
+	{
+		NativeRenderer_DestroyTexture(texture);
+		return 0;
+	}
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, smooth ? GL_LINEAR : GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smooth ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	if (smooth)
+	{
+		glGenerateMipmap(GL_TEXTURE_2D);
+	}
+	s_lastBoundTexture = (TextureID)-1;
+	return texture;
+}
+
 unsigned int NativeRenderer_UploadTrackPreview(const unsigned char *rgb, int pitch, int width, int height)
 {
 	if (rgb == NULL || width <= 0 || height <= 0)
@@ -1705,37 +1733,13 @@ unsigned int NativeRenderer_UploadTrackPreview(const unsigned char *rgb, int pit
 		return 0;
 	}
 	u8 *rgba = SDL_malloc((size_t)width * height * 4);
-	if (rgba == NULL)
-	{
-		return 0;
-	}
-	if (!SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_RGB24, rgb, pitch, SDL_PIXELFORMAT_RGBA32, rgba, width * 4))
+	if (!rgba || !SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_RGB24, rgb, pitch, SDL_PIXELFORMAT_RGBA32, rgba, width * 4))
 	{
 		SDL_free(rgba);
 		return 0;
 	}
-	if (s_trackPreviewTexture == 0)
-	{
-		glGenTextures(1, &s_trackPreviewTexture);
-	}
-	// DR_PSYX_TEX stores the host texture handle in 24 bits.
-	if (s_trackPreviewTexture == 0 || s_trackPreviewTexture > 0xffffff)
-	{
-		SDL_free(rgba);
-		return 0;
-	}
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, s_trackPreviewTexture);
-	// Mipmaps keep the image smooth when the menu box is smaller than the file.
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-	glGenerateMipmap(GL_TEXTURE_2D);
+	s_trackPreviewTexture = NativeRenderer_UploadUITexture(s_trackPreviewTexture, rgba, width, height, true);
 	SDL_free(rgba);
-	s_lastBoundTexture = (TextureID)-1;
 	return s_trackPreviewTexture;
 }
 

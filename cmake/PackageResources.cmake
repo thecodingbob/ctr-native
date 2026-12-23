@@ -9,6 +9,8 @@ if(PLATFORM STREQUAL "linux")
 endif()
 file(COPY "${SOURCE}/resources/intro/presents.png" "${SOURCE}/resources/intro/copyright.png"
     DESTINATION "${DESTINATION}/resources/intro")
+file(COPY "${SOURCE}/resources/logo.png" DESTINATION "${DESTINATION}/resources")
+file(COPY "${SOURCE}/resources/credits/expanded.toml" DESTINATION "${DESTINATION}/resources/credits")
 file(COPY "${SOURCE}/LICENSE" "${SOURCE}/THIRD_PARTY_NOTICES.md"
     DESTINATION "${DESTINATION}")
 file(COPY "${SOURCE}/resources/presets/vanilla.ini" "${SOURCE}/resources/presets/expanded.ini"

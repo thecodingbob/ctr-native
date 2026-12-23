@@ -1,5 +1,7 @@
 #include <common.h>
 
+static bool CS_ExpandedCredits_Start(void);
+
 static void CS_InitBoxPanel(s32 modelID, const char *name, struct CsThreadInitData *initData)
 {
 	struct Thread *panel = CS_Thread_Init(modelID, name, initData, 0, 0);
@@ -10,8 +12,7 @@ static void CS_InitBoxPanel(s32 modelID, const char *name, struct CsThreadInitDa
 	}
 }
 
-// for oxide intro and ND box
-void CS_Cutscene_Start(void)
+static void CS_Cutscene_StartRetail(void)
 {
 	struct CsThreadInitData initData;
 	// NOTE(aalhendi): Retail reserves 32 unused bytes in this call frame.
@@ -69,4 +70,14 @@ void CS_Cutscene_Start(void)
 	CS_Thread_Init(NDI_KART3, CS_INTRO_NAME(s_kart3), &initData, 0, 0);
 	CS_Thread_Init(NDI_KART6, CS_INTRO_NAME(s_kart6), &initData, 0, 0);
 	CS_Thread_Init(NDI_KART7, CS_INTRO_NAME(s_kart7), &initData, 0, 0);
+}
+
+void CS_Cutscene_Start(void)
+{
+	if (GAME_TRACKER->levelID == CREDITS_CRASH && (GAME_TRACKER->gameMode2 & CREDITS) &&
+	    CS_ExpandedCredits_Start())
+	{
+		return;
+	}
+	CS_Cutscene_StartRetail();
 }

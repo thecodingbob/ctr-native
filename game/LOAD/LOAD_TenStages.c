@@ -834,11 +834,11 @@ int LOAD_TenStages(struct GameTracker *gGT, int loadingStage, struct BigHeader *
 			goto LAB_800346b0;
 		}
 
-		// credits
+		// Start the looping credits theme once for both sections.
 		if (currentLevelID == CREDITS_CRASH)
 		{
-			audioState = AUDIO_STOP_ALL;
-			goto LAB_800346b0;
+			LOAD_NativeAudio_SetStateAfterBankReload(AUDIO_STOP_ALL);
+			return loadingStage + 1;
 		}
 
 		// Naughty Dog Box

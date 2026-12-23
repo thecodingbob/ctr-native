@@ -139,6 +139,8 @@ else()
 endif()
 configure_file(resources/intro/presents.png resources/intro/presents.png COPYONLY)
 configure_file(resources/intro/copyright.png resources/intro/copyright.png COPYONLY)
+configure_file(resources/logo.png resources/logo.png COPYONLY)
+configure_file(resources/credits/expanded.toml resources/credits/expanded.toml COPYONLY)
 file(GLOB_RECURSE CTR_SHIPPED_TEXT_CATALOGS CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/resources/text/*/expanded.toml"
     "${CMAKE_SOURCE_DIR}/resources/text/*/retail.toml"

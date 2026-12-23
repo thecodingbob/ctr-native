@@ -9,6 +9,7 @@
 #include "CS_BoxScene.c"
 #include "CS_Cutscene.c"
 #include "CS_Credits.c"
+#include "CS_ExpandedCredits.c"
 #include "CS_Garage.c"
 #include "R233.c"
 #include "D233.c"
