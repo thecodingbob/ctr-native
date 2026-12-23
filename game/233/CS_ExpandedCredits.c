@@ -11,22 +11,14 @@ static struct
 
 static void CS_ExpandedCredits_Line(const char *text, int y, int color, int intensity)
 {
-	if (!text || !*text || intensity <= 0)
+	if (!text || !*text)
 	{
 		return;
 	}
-	if (intensity < 256)
+	color = CS_Credits_FadedColor(color, intensity);
+	if (color < 0)
 	{
-		const u8 *src = (const u8 *)CS_COLOR_POINTERS[color];
-		for (int i = 0; i < 4; i++)
-		{
-			u8 *dst = (u8 *)&CS_CREDITS_FADE_PALETTE[i];
-			for (int channel = 0; channel < 3; channel++)
-			{
-				dst[channel] = src[i * 4 + channel] * intensity >> 8;
-			}
-		}
-		color = CREDITS_FADE;
+		return;
 	}
 	const int maxWidth = 460;
 	int width = DecalFont_GetLineWidth((char *)text, FONT_CREDITS);
@@ -53,17 +45,19 @@ static void CS_ExpandedCredits_Logo(int intensity)
 	CS_ExpandedCredits_Line("2026", 178, ORANGE, intensity);
 }
 
-static void CS_ExpandedCredits_Scroll(int elapsed)
+static void CS_ExpandedCredits_Scroll(struct ExpandedCreditsScroll *scroll)
 {
 	const struct NativeCredits *page = s_expandedCredits.page;
-	int offset = elapsed * CREDIT_ROW_HEIGHT / CREDIT_ROW_MS;
-	int first = offset > CREDIT_SCREEN_HEIGHT ? (offset - CREDIT_SCREEN_HEIGHT) / CREDIT_ROW_HEIGHT : 0;
-	for (int i = first; i < page->count && i < first + CREDIT_VISIBLE_ROWS; i++)
+	if (CreditsScroll_Advance(&scroll->top))
 	{
-		int y = CREDIT_SCREEN_HEIGHT + i * CREDIT_ROW_HEIGHT - offset;
-		int fade = CS_Credits_FadeAmount(y, CREDIT_ROW_HEIGHT, CREDIT_SCREEN_HEIGHT);
+		scroll->first++;
+	}
+	int y = scroll->top;
+	for (int i = scroll->first; i < page->count && y < CREDIT_SCREEN_HEIGHT; i++, y += CS_CREDITS_LINE_HEIGHT)
+	{
+		int fade = CS_Credits_FadeAmount(y, CS_CREDITS_LINE_HEIGHT, CREDIT_SCREEN_HEIGHT);
 		const struct NativeCreditLine *line = &page->lines[i];
-		CS_ExpandedCredits_Line(line->text, y, line->heading ? ORANGE : WHITE, fade * 256 / CREDIT_ROW_HEIGHT);
+		CS_ExpandedCredits_Line(line->text, y, line->heading ? ORANGE : WHITE, fade);
 	}
 }
 
@@ -79,9 +73,9 @@ static void CS_ExpandedCredits_Tick(struct Thread *thread)
 {
 	int elapsed = GAME_TRACKER->msInThisLEV;
 	const struct NativeCredits *page = s_expandedCredits.page;
-	int scroll = page ? ExpandedCredits_ScrollMS(page->count) : 0;
-	int handoff = elapsed - CREDIT_LOGO_MS - scroll;
-	if (!page || handoff >= CREDIT_HANDOFF_MS || (GAMEPADS->gamepad[0].buttonsTapped & BTN_START))
+	struct ExpandedCreditsScroll *scroll = thread->object;
+	int handoff = elapsed - scroll->handoffStart;
+	if (!page || (scroll->first >= page->count && handoff >= CREDIT_HANDOFF_MS) || (GAMEPADS->gamepad[0].buttonsTapped & BTN_START))
 	{
 		thread->flags |= THREAD_FLAG_DEAD;
 		CS_Cutscene_StartRetail();
@@ -89,15 +83,19 @@ static void CS_ExpandedCredits_Tick(struct Thread *thread)
 	}
 	if (elapsed < CREDIT_LOGO_MS)
 	{
-		CS_ExpandedCredits_Logo(ExpandedCredits_Fade(elapsed, CREDIT_LOGO_MS));
+		CS_ExpandedCredits_Logo(CS_Credits_FadeAmount(elapsed, CREDIT_FADE_MS, CREDIT_LOGO_MS));
 	}
-	else if (handoff < 0)
+	else if (scroll->first < page->count)
 	{
-		CS_ExpandedCredits_Scroll(elapsed - CREDIT_LOGO_MS);
+		CS_ExpandedCredits_Scroll(scroll);
+		if (scroll->first == page->count)
+		{
+			scroll->handoffStart = elapsed;
+		}
 	}
 	else
 	{
-		int fade = ExpandedCredits_Fade(handoff, CREDIT_HANDOFF_MS);
+		int fade = CS_Credits_FadeAmount(handoff, CREDIT_FADE_MS, CREDIT_HANDOFF_MS);
 		CS_ExpandedCredits_Line("Crash Team Racing", 72, ORANGE, fade);
 		CS_ExpandedCredits_Line("Original Credits", 100, WHITE, fade);
 		CS_ExpandedCredits_Line("1999", 128, WHITE, fade);
@@ -112,13 +110,16 @@ static bool CS_ExpandedCredits_Start(void)
 		return false;
 	}
 	// The retail camera joins this same bucket on the next tick, after Start is consumed.
-	struct Thread *thread = PROC_BirthWithObject(SMALL | CAMERA, CS_ExpandedCredits_Tick, "Expanded Credits", NULL);
+	struct Thread *thread = PROC_BirthWithObject(SIZE_RELATIVE_POOL_BUCKET(sizeof(struct ExpandedCreditsScroll), NONE, SMALL, CAMERA),
+	                                             CS_ExpandedCredits_Tick, "Expanded Credits", NULL);
 	if (!thread)
 	{
 		NativeCredits_Release();
 		return false;
 	}
 	thread->funcThDestroy = CS_ExpandedCredits_Destroy;
+	struct ExpandedCreditsScroll *scroll = thread->object;
+	*scroll = (struct ExpandedCreditsScroll){.top = CREDIT_SCREEN_HEIGHT};
 	s_expandedCredits.page = page;
 	// Logical PSX pixels are narrower than square pixels on a 4:3 screen.
 	struct Icon *logo = &s_expandedCredits.logo;

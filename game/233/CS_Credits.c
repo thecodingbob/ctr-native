@@ -1,5 +1,6 @@
 #include <common.h>
 #include <game/adventure-rules/AdventureSession.h>
+#include "CreditsScroll.h"
 
 enum CreditsRuntimeConstants
 {
@@ -8,7 +9,6 @@ enum CreditsRuntimeConstants
 	CS_CREDITS_CONFETTI_PARTICLE_COUNT = 250,
 	CS_CREDITS_COUNTDOWN_FRAMES = 360,
 	CS_CREDITS_TEXT_START_STRING_INDEX = 0x14,
-	CS_CREDITS_LINE_HEIGHT = 20,
 	CS_CREDITS_NAME_START_Y = 340,
 	CS_CREDITS_NAME_END_Y = 0x114,
 	CS_CREDITS_NAME_FADE_END_START_Y = 0x83,
@@ -274,13 +274,27 @@ void CS_Credits_End(void)
 }
 
 // Both credits streams fade over one line at either end of their window.
-static inline s32 CS_Credits_FadeAmount(s32 position, s32 width, u16 end)
+static s16 CS_Credits_FadedColor(s16 color, int intensity)
 {
-	if (position >= end - width + 1)
-		return end - position;
-	if (position < width)
-		return position;
-	return width;
+	if (intensity <= 0)
+	{
+		return -1;
+	}
+	if (intensity >= CS_CREDITS_FULL_INTENSITY)
+	{
+		return color;
+	}
+
+	const u8 *src = (const u8 *)CS_COLOR_POINTERS[color];
+	for (int i = 0; i < 4; i++)
+	{
+		u8 *dst = (u8 *)&CS_CREDITS_FADE_PALETTE[i];
+		for (int channel = 0; channel < 3; channel++)
+		{
+			dst[channel] = src[i * 4 + channel] * intensity / CS_CREDITS_FULL_INTENSITY;
+		}
+	}
+	return CREDITS_FADE;
 }
 
 void CS_Credits_DrawNames(struct CreditsObj *co)
@@ -290,11 +304,9 @@ void CS_Credits_DrawNames(struct CreditsObj *co)
 	s16 charId = 0;
 	if (co->creditsTopString == NULL)
 		return;
-	co->creditsPosY--;
-	if (co->creditsPosY < -CS_CREDITS_LINE_HEIGHT)
+	if (CreditsScroll_Advance(&co->creditsPosY))
 	{
 		co->creditsTopString = CS_Credits_GetNextString(co->creditsTopString);
-		co->creditsPosY += CS_CREDITS_LINE_HEIGHT;
 	}
 	posY = co->creditsPosY;
 	str = co->creditsTopString;
@@ -308,8 +320,6 @@ void CS_Credits_DrawNames(struct CreditsObj *co)
 	{
 		char *nextStr;
 		s32 strLen;
-		s32 fadeAmount;
-		s16 colorSlot;
 		u8 marker = (u8)*str;
 		u16 textFlags = 0;
 		if (marker == '~')
@@ -344,33 +354,11 @@ void CS_Credits_DrawNames(struct CreditsObj *co)
 			strLen = nextStr - str - 1;
 		else
 			strLen = strlen(str);
-		fadeAmount = CS_Credits_FadeAmount(posY, CS_CREDITS_LINE_HEIGHT, CS_CREDITS_NAME_FADE_BOTTOM_Y);
-		if (fadeAmount >= CS_CREDITS_LINE_HEIGHT || !CS_CREDITS_ALL_BLUE)
-			colorSlot = charId;
-		else
+		s16 colorSlot = charId;
+		if (CS_CREDITS_ALL_BLUE)
 		{
-			if (fadeAmount <= 0)
-				colorSlot = -1;
-			else
-			{
-				s16 i;
-				fadeAmount = (fadeAmount << 8) / CS_CREDITS_LINE_HEIGHT;
-				colorSlot = CREDITS_FADE;
-				for (i = 0; i < 4; i++)
-				{
-					u8 *dst = (u8 *)&CS_CREDITS_FADE_PALETTE[i];
-					u8 *src;
-					src = (u8 *)CS_COLOR_POINTERS[charId];
-					src += i * 4;
-					dst[0] = src[0] * fadeAmount >> 8;
-					src = (u8 *)CS_COLOR_POINTERS[charId];
-					src += i * 4;
-					dst[1] = src[1] * fadeAmount >> 8;
-					src = (u8 *)CS_COLOR_POINTERS[charId];
-					src += i * 4;
-					dst[2] = src[2] * fadeAmount >> 8;
-				}
-			}
+			int intensity = CS_Credits_FadeAmount(posY, CS_CREDITS_LINE_HEIGHT, CS_CREDITS_NAME_FADE_BOTTOM_Y);
+			colorSlot = CS_Credits_FadedColor(charId, intensity);
 		}
 
 		if (colorSlot >= 0)
@@ -384,8 +372,6 @@ void CS_Credits_DrawNames(struct CreditsObj *co)
 
 void CS_Credits_DrawEpilogue(struct CreditsObj *co)
 {
-	s32 fadeAmount;
-	s16 colorSlot;
 	if (co->epilogueTopString == NULL)
 		return;
 	co->epilogueFramesLeft--;
@@ -397,34 +383,8 @@ void CS_Credits_DrawEpilogue(struct CreditsObj *co)
 	}
 	if (co->epilogueTopString == NULL)
 		return;
-	fadeAmount = CS_Credits_FadeAmount(co->epilogueFramesLeft, CS_CREDITS_LINE_HEIGHT, CS_CREDITS_EPILOGUE_DURATION_FRAMES);
-	colorSlot = WHITE;
-	if (fadeAmount < CS_CREDITS_LINE_HEIGHT)
-	{
-		if (fadeAmount <= 0)
-			colorSlot = -1;
-		else
-		{
-			s16 i;
-			fadeAmount = (fadeAmount << 8) / CS_CREDITS_LINE_HEIGHT;
-			colorSlot = CREDITS_FADE;
-
-			for (i = 0; i < 4; i++)
-			{
-				u8 *dst = (u8 *)&CS_CREDITS_FADE_PALETTE[i];
-				u8 *src;
-				src = (u8 *)CS_COLOR_POINTERS[WHITE];
-				src += i * 4;
-				dst[0] = src[0] * fadeAmount >> 8;
-				src = (u8 *)CS_COLOR_POINTERS[WHITE];
-				src += i * 4;
-				dst[1] = src[1] * fadeAmount >> 8;
-				src = (u8 *)CS_COLOR_POINTERS[WHITE];
-				src += i * 4;
-				dst[2] = src[2] * fadeAmount >> 8;
-			}
-		}
-	}
+	int intensity = CS_Credits_FadeAmount(co->epilogueFramesLeft, CS_CREDITS_LINE_HEIGHT, CS_CREDITS_EPILOGUE_DURATION_FRAMES);
+	s16 colorSlot = CS_Credits_FadedColor(WHITE, intensity);
 	if ((colorSlot >= 0) && CS_CREDITS_ALL_BLUE)
 	{
 		s32 strLen;
