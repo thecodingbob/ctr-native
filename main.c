@@ -49,6 +49,7 @@
 #include "platform/native_rom_catalog.c"
 #include "platform/native_rom_startup.c"
 #include "platform/text/native_language_disc.c"
+#include <platform/migrations/native_migrator.h>
 #include "platform/native_assets.c"
 #include "platform/text/native_text_catalog.c"
 #include "platform/text/native_text_runtime.c"
@@ -206,6 +207,10 @@ int main(int argc, char *argv[])
 
 	printf(NATIVE_LOG_PREFIX "Version: %s (%s)\n", NativeBuildInfo_GetVersion(), NativeBuildInfo_GetBuildId());
 	printf(NATIVE_LOG_PREFIX "Built with: " CC "\n");
+	if (!capturingPreview && !NativeMigrator_Run(NativeAssets_GetBaseDir(), NativeAssets_GetAssetDir()))
+	{
+		return NativeConsole_Return(1);
+	}
 	printf(NATIVE_LOG_PREFIX "Base: %s\n", NativeAssets_GetBaseDir());
 	printf(NATIVE_LOG_PREFIX "Assets: %s\n", NativeAssets_GetAssetDir());
 	fflush(stdout);

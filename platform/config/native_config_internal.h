@@ -19,6 +19,9 @@ ConfigLoadResult NativeConfig_ReadFile(const char *path, void *context, ConfigDe
                                       const ConfigEntry *entries, int entryCount, ConfigParseMode mode,
                                       ConfigParseOverride parseOverride, bool *entryRead);
 const char *NativeConfig_EnumName(const ConfigEntry *entry, int value);
+enum { CONFIG_NUMBER_BYTES = 16 };
+const char *NativeConfig_FormatValue(const ConfigEntry *entry, const void *value,
+                                     ConfigEnumNameOverride nameOverride, char *numberText);
 bool NativeConfig_WriteValue(FILE *file, const ConfigEntry *entry, const void *value,
                              ConfigEnumNameOverride nameOverride);
 

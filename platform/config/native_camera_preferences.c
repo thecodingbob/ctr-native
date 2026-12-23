@@ -4,6 +4,7 @@
 #include <platform/native_assets.h>
 #include <platform/native_path.h>
 #include <platform/native_ini.h>
+#include <platform/migrations/native_migrator.h>
 
 enum { CAMERA_PREFERENCE_PLAYERS = 4 };
 static int g_cameraZoom[CAMERA_PREFERENCE_PLAYERS];
@@ -68,7 +69,7 @@ void NativeCameraPreferences_SetZoom(int player, int zoom)
     g_cameraZoom[player] = zoom == 1;
     char path[512];
     if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(NativeAssets_GetBaseDir()), NATIVE_STR8_LIT("camera.ini")) ||
-        !NativeIni_Save(path, NativeCameraPreferences_WriteIni, g_cameraZoom))
+        !NativeMigrator_EnsureVersion() || !NativeIni_Save(path, NativeCameraPreferences_WriteIni, g_cameraZoom))
     {
         fprintf(stderr, "[Camera] Could not save camera.ini\n");
     }

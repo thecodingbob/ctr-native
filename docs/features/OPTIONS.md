@@ -14,6 +14,31 @@ the pause menu.
 Configuration changes apply at runtime and are saved when leaving Options.
 They are persisted in `config.ini` in the asset base directory.
 
+## Upgrading from 3.12
+
+Install the new executable and its matching `resources/` folder together.
+Keep your settings in place. If any of `config.ini`, `profile.ini`, `controls.ini`
+or `camera.ini` exists, the first launch of 4.0 checks `[Meta]` in `config.ini`.
+An absent version means all pending updates apply. With no settings files,
+the game starts fresh and uses the normal disc picker.
+
+- Look for the original settings in `config.ini.bak` beside `config.ini`.
+  Existing backups are kept with numbered filenames. To retry with the old
+  settings, close the game and copy the backup over `config.ini`.
+- Renamed settings keep their values. An existing setting under the new
+  name takes priority. The old `pgxp` setting selects **Classic** for
+  `Off` or `0` and **Native** for `Geometry`, `Perspective`, `1` or `2`. New
+  settings such as frame rate and autosave follow the active profile.
+- The game moves `assets/ctr-u.bin` and `assets/ctr-e.bin` and their matching
+  CUE files directly into `assets/ROMS/`. If a destination already exists,
+  the original pair stays in place. Check both files before resolving a
+  conflict manually. Extracted files alone still require an NTSC-U image.
+
+The version marker prevents repeat moves. Releases without migration steps
+can be skipped. A newer settings version is accepted and kept on save.
+Memory card saves remain in place. Quick states and replay checkpoints from
+3.12 use an incompatible format and must be recorded again.
+
 ## ROMs
 
 Open **Options → ROMs** from the main menu or while paused. The required NTSC-U

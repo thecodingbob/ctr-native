@@ -471,6 +471,27 @@ internal int NativeAssets_SetBaseDir(NativeStr8 baseDir)
 	return 1;
 }
 
+static int NativeAssets_InstallationRank(const char *assets)
+{
+	enum { EMPTY_ASSETS = 1, EMPTY_LIBRARY, EXTRACTED, LEGACY_DISC, LIBRARY };
+	char path[NATIVE_ASSETS_PATH_MAX];
+	NativeStr8 root = NativeStr8_FromCString(assets);
+	bool library = NativePath_Join(path, sizeof(path), root, NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY)) &&
+	               NativeAssets_DirectoryExistsHost(path);
+	if (library)
+	{
+		int count = 0;
+		char **bins = SDL_GlobDirectory(path, "*.bin", SDL_GLOB_CASEINSENSITIVE, &count);
+		SDL_free(bins);
+		if (count > 0) { return LIBRARY; }
+	}
+	if (NativeAssets_FindHostChildCaseInsensitive(root, NATIVE_STR8_LIT("ctr-u.bin"), path, sizeof(path)) &&
+	    NativeAssets_FileExistsHost(path)) { return LEGACY_DISC; }
+	if (NativeAssets_FindHostChildCaseInsensitive(root, NATIVE_STR8_LIT(NATIVE_ASSETS_BIGFILE_PATH), path, sizeof(path)) &&
+	    NativeAssets_FileExistsHost(path)) { return EXTRACTED; }
+	return library ? EMPTY_LIBRARY : EMPTY_ASSETS;
+}
+
 int NativeAssets_Init(const char *executableBasePath)
 {
 	enum { SEARCH_LEVELS = 3 };
@@ -489,17 +510,18 @@ int NativeAssets_Init(const char *executableBasePath)
 
 	// Prefer a ROM library over an empty assets folder in a build directory.
 	NativeStr8 fallback = {0};
+	int bestRank = 0;
 	NativeStr8 candidate = exeDir;
 	for (int level = 0; level < SEARCH_LEVELS; level++)
 	{
-		char assets[NATIVE_ASSETS_PATH_MAX], roms[NATIVE_ASSETS_PATH_MAX];
+		char assets[NATIVE_ASSETS_PATH_MAX];
 		if (NativeAssets_FindAssetsDir(candidate, assets, sizeof(assets)) && NativeAssets_DirectoryExistsHost(assets))
 		{
-			if (!fallback.len) { fallback = candidate; }
-			if (NativePath_Join(roms, sizeof(roms), NativeStr8_FromCString(assets), NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY)) &&
-			    NativeAssets_DirectoryExistsHost(roms))
+			int rank = NativeAssets_InstallationRank(assets);
+			if (rank > bestRank)
 			{
-				return NativeAssets_SetBaseDir(candidate);
+				bestRank = rank;
+				fallback = candidate;
 			}
 		}
 		if (level + 1 == SEARCH_LEVELS || !NativePath_Parent(parents[level], sizeof(parents[level]), candidate)) { break; }

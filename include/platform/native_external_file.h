@@ -20,6 +20,8 @@ typedef bool (*NativeExternalFileWriter)(FILE *file, const void *context);
 // Returns an owned temporary path, or NULL. Finish with PublishNew, Replace or Discard.
 char *NativeExternalFile_Stage(const char *path, NativeExternalFileWriter write, const void *context);
 void NativeExternalFile_Discard(char *temporary);
+// Move an existing file without replacing a destination or discarding the source on failure.
+bool NativeExternalFile_MoveNew(const char *source, const char *path);
 // Consumes the temporary even on failure. Never replaces an existing destination.
 bool NativeExternalFile_PublishNew(char *temporary, const char *path);
 // Consumes the temporary even if the rename fails.

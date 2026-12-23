@@ -764,6 +764,26 @@ static void TestSharedIni(void)
 	remove(path);
 }
 
+static void TestVersionedSettings(void)
+{
+	char path[512];
+	NativePath_Join(path, sizeof(path), NativeStr8_FromCString(s_testBaseDir), NATIVE_STR8_LIT("config.ini"));
+	const char metadata[] = "[Meta]\nversion = 4.0.0\n";
+	CTR_TEST_CHECK(SDL_SaveFile(path, metadata, strlen(metadata)) && NativeConfig_Load() == CONFIG_LOAD_NOT_FOUND &&
+	               !g_config.audioSaved, "metadata alone keeps first-run profile and audio behavior");
+	const char newer[] = "[Meta]\nversion = 4.10.0\n[Graphics]\nrenderer = Future\n[Unknown]\nextra = keep\n[General]\nskip_intro = false\n";
+	CTR_TEST_CHECK(SDL_SaveFile(path, newer, strlen(newer)) && NativeMigrator_Run(s_testBaseDir, s_testBaseDir) &&
+	               NativeMigrator_IsFuture() && NativeConfig_Load() == CONFIG_LOAD_OK, "a newer release opens normally");
+	g_config.skipIntro = true;
+	NativeConfig_Save();
+	char *saved = SDL_LoadFile(path, NULL);
+	CTR_TEST_CHECK(saved && strstr(saved, "version = 4.10.0") && strstr(saved, "extra = keep") &&
+	               strstr(saved, "renderer = Future") && strstr(saved, "skip_intro = true") && !strstr(saved, "frame_rate"),
+	               "changing one option preserves future metadata and unsupported values");
+	SDL_free(saved);
+	SDL_RemovePath(path);
+}
+
 int main(void)
 {
 	CtrTestScratch_Open(s_testBaseDir, sizeof(s_testBaseDir), "config-tests", NULL);
@@ -785,6 +805,7 @@ int main(void)
 	TestShippedPresets();
 	TestPresetExecutableDirectory();
 	TestAdventureOptionsWithoutLegacyMigration();
+	TestVersionedSettings();
 	CtrTestScratch_Remove("config-tests", NULL);
 	return CtrTest_Summary();
 }
