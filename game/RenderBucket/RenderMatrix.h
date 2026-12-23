@@ -27,21 +27,23 @@ static inline float RenderMatrix_ModelDepthScale(int viewDepth, const struct Ins
 	}
 	switch (inst->model->id)
 	{
+	case DYNAMIC_SEAL:
+		// One slot clears the animated flippers while limiting overlap with walls.
+		bias = -1;
+		break;
 	case PU_FRUIT_CRATE:
 	case PU_RANDOM_CRATE:
 	case STATIC_TIME_CRATE_01:
 	case STATIC_TIME_CRATE_02:
 	case STATIC_TIME_CRATE_03:
-	{
-		// Track crates can extend below the road. Bound their OT priority
-		// at close range and leave the projected position and size alone.
-		const float maxShift = 0.25f;
-		const float shift = -bias * (float)(1 << MODEL_OT_SHIFT) / viewDepth;
-		return scale * (1.0f - (shift < maxShift ? shift : maxShift));
-	}
+		break;
 	default:
 		return scale;
 	}
+	// Bound OT priority at close range without changing projected size or position.
+	const float maxShift = 0.25f;
+	const float shift = -bias * (float)(1 << MODEL_OT_SHIFT) / viewDepth;
+	return scale * (1.0f - (shift < maxShift ? shift : maxShift));
 }
 
 static inline int RenderMatrix_ModelTranslation(int value, int shift, u32 flags)

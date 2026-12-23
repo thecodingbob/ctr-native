@@ -185,7 +185,7 @@ static void TestSceneRenderer(void)
 	}
 }
 
-static void TestCrateDepth(void)
+static void TestTrackModelDepth(void)
 {
 	CTR_TEST_SECTION("Track pickup crates retain bounded foreground priority");
 	struct InstDef definition = {0};
@@ -200,6 +200,11 @@ static void TestCrateDepth(void)
 	}
 	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, 0, 0) == RenderMatrix_DepthScale(400, 0), "neutral priority is preserved");
 	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(0, &inst, -2, 0) == RenderMatrix_DepthScale(0, 0), "no division at the camera plane");
+	CTR_TEST_SECTION("Seal animation clears the road with limited foreground priority");
+	model.id = DYNAMIC_SEAL;
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(512, &inst, -2, 0) * 2048 == 448, "seal advances only one OT slot");
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(128, &inst, -2, 0) * 512 == 96, "close seal respects the depth cap");
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(512, &inst, 0, 0) == RenderMatrix_DepthScale(512, 0), "neutral seal priority is preserved");
 	model.id = PU_WUMPA_FRUIT;
 	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) == RenderMatrix_DepthScale(400, 0), "loose fruit keeps world depth");
 	model.id = PU_RANDOM_CRATE;
@@ -905,7 +910,7 @@ int main(void)
 	TestFrameSelection();
 	TestVertexSampling();
 	TestSceneRenderer();
-	TestCrateDepth();
+	TestTrackModelDepth();
 	TestPoseCache();
 	TestModelFace();
 	TestFaceOrder();
