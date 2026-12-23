@@ -12,6 +12,7 @@ enum
 	GL_MAX_TEXTURE_MAX_ANISOTROPY = 0x84ff,
 	FILTER_MAX_LEVEL = 16,
 	FILTER_WAYS = 8,
+	FILTER_HINTS = 1024,
 	FILTER_PAGE_SIZE = 256,
 	FILTER_FIRST_UNIT = 2,
 	FILTER_DECODED = -1,
@@ -33,16 +34,17 @@ typedef struct
 	int size, capacity;
 	GLuint texture;
 	FilterEntry *entries;
+	u16 recent[FILTER_HINTS];
 } FilterAtlas;
 
 // One pair of layers per cache entry. Keep the common small rectangles
 // separate from full pages so they do not pay for 256x256 storage.
 global_variable FilterAtlas s_atlases[] = {
-	{16, 1024, 0, NULL},
-	{32, 1024, 0, NULL},
-	{64, 1024, 0, NULL},
-	{128, 128, 0, NULL},
-	{FILTER_PAGE_SIZE, 32, 0, NULL},
+	{.size = 16, .capacity = 1024},
+	{.size = 32, .capacity = 1024},
+	{.size = 64, .capacity = 1024},
+	{.size = 128, .capacity = 128},
+	{.size = FILTER_PAGE_SIZE, .capacity = 32},
 };
 global_variable u64 s_filterClock, s_filterBatchStart;
 #if defined(CTR_DIAGNOSTICS)
@@ -165,8 +167,9 @@ internal FilterRegion NativeFilter_CommandRegion(const struct NativeLevelTriangl
 
 internal bool NativeFilter_Same(FilterRegion a, FilterRegion b)
 {
-	return a.page == b.page && a.clut == b.clut && a.format == b.format &&
-	       a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+	// Compare the packed fields without reading the trailing padding byte.
+	CTR_STATIC_ASSERT(offsetof(FilterRegion, bottom) == 8);
+	return !memcmp(&a, &b, offsetof(FilterRegion, bottom)) && a.bottom == b.bottom;
 }
 
 internal bool NativeFilter_Overlaps(RECT16 a, RECT16 b)
@@ -403,6 +406,15 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 	}
 	const u32 uv = r.left | (r.top << 8) | (r.right << 16) | ((u32)r.bottom << 24);
 	const u32 hash = (uv ^ (r.clut << 6) ^ r.page ^ (r.format << 22)) * 2654435761u;
+	// Only remember slot numbers. Invalidation, eviction and atlas rebuilds
+	// all go through the same live-entry check before a hint can be reused.
+	u16 *hint = &atlas->recent[(hash >> 22) % FILTER_HINTS];
+	const int recent = *hint;
+	if (recent < atlas->capacity && atlas->entries[recent].used && NativeFilter_Same(atlas->entries[recent].region, r))
+	{
+		atlas->entries[recent].used = ++s_filterClock;
+		return recent;
+	}
 	const int start = ((hash >> 16) % (atlas->capacity / FILTER_WAYS)) * FILTER_WAYS;
 	// A previous batch may have spilled into the next set. Prefer a primary
 	// victim on misses, but check both sets for hits before uploading.
@@ -418,6 +430,7 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 			if (entry->used && NativeFilter_Same(entry->region, r))
 			{
 				entry->used = ++s_filterClock;
+				*hint = i;
 				return i;
 			}
 			if (entry->used < atlas->entries[oldest].used)
@@ -440,6 +453,7 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 		return -1;
 	}
 	atlas->entries[victim].used = ++s_filterClock;
+	*hint = victim;
 	return victim;
 }
 
