@@ -20,7 +20,7 @@ struct SceneBuffers
 	struct GameTracker game;
 	struct VisMem visibility;
 	struct PushBuffer fruit;
-	struct Driver shadowDrivers[len(((struct GameTracker *)0)->drivers)];
+	struct Driver groundDrivers[len(((struct GameTracker *)0)->drivers)];
 	u32 scratch[RENDER_BUCKET_SCRATCH_END / sizeof(u32)];
 	struct QuadBlock *rendered[len(((struct GameTracker *)0)->pushBuffer)][NATIVE_HIGH_DETAIL_RENDERED_QUADBLOCK_CAPACITY];
 	u8 *arena;
@@ -116,6 +116,27 @@ static struct Instance *SceneRedraw_ModelOwner(struct Instance *inst)
 {
 	struct RenderHistorySlot *slot = RenderCapture_FindOwner(inst);
 	return slot && RenderCapture_HasRange(inst) ? &sceneBuffers.models[slot - renderHistory.slots].instance : NULL;
+}
+
+static const struct RenderGroundPose *SceneRedraw_PreviousGround(const struct Driver *driver, size_t i)
+{
+	const struct RenderHistorySlot *slot = RenderHistory_Find(driver->instSelf);
+	return slot && slot->consecutive && slot->tick == renderHistory.tick
+	           ? &renderHistory.ground[(renderHistory.tick & 1) ^ 1][i] : NULL;
+}
+
+static void SceneRedraw_Skids(struct SceneBuffers *buf, int phase)
+{
+	struct GameTracker *game = &buf->game;
+	for (size_t i = 0; i < len(game->drivers); i++)
+	{
+		const struct Driver *driver = game->drivers[i];
+		if (driver && driver->skidmarkEnableFlags > DRIVER_SKIDMARK_CURRENT_FRAME_MASK)
+		{
+			RenderHistory_SampleSkids(&buf->groundDrivers[i], driver, SceneRedraw_PreviousGround(driver, i), phase);
+		}
+	}
+	RenderGroundSkids(game, buf->groundDrivers);
 }
 
 static bool SceneRedraw_Models(struct SceneBuffers *buf, int phase)
@@ -230,7 +251,7 @@ static bool SceneRedraw_Models(struct SceneBuffers *buf, int phase)
 	}
 	if (renderCapture.layers.skids.first)
 	{
-		RenderGroundSkids(game);
+		SceneRedraw_Skids(buf, phase);
 	}
 	if (renderCapture.adventureDigits)
 	{
@@ -269,14 +290,12 @@ static void SceneRedraw_Shadows(struct SceneBuffers *buf, int phase)
 		{
 			continue;
 		}
-		struct Driver *driver = &buf->shadowDrivers[i];
+		struct Driver *driver = &buf->groundDrivers[i];
 		struct Instance *sample = SceneRedraw_ModelOwner(source->instSelf);
 		driver->instSelf = sample ? sample : source->instSelf;
 		driver->wheelSize = source->wheelSize;
 		driver->AxisAngle3_normalVec = source->AxisAngle3_normalVec;
-		const struct RenderHistorySlot *slot = RenderHistory_Find(source->instSelf);
-		const struct RenderGroundPose *previous = slot && slot->consecutive && slot->tick == renderHistory.tick
-		                                              ? &renderHistory.ground[current ^ 1][i] : NULL;
+		const struct RenderGroundPose *previous = SceneRedraw_PreviousGround(source, i);
 		RenderHistory_SampleGround(driver, previous, &renderHistory.ground[current][i], phase);
 		game->drivers[i] = driver;
 	}

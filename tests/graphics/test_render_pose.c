@@ -897,8 +897,36 @@ static void TestViewTransitions(void)
 	LevelRenderRoute_Reset(&route);
 }
 
+static void TestSkidSampling(void)
+{
+	CTR_TEST_SECTION("Skid contact follows the kart across the ring boundary");
+	struct Instance kart = {0};
+	struct Driver driver = {.instSelf = &kart, .skidmarkEnableFlags = DRIVER_SKIDMARK_BACK_LEFT};
+	struct Driver sample = {0};
+	const int last = DRIVER_SKIDMARK_FRAME_INDEX_MASK;
+	driver.skidmarks[0][0].fields.edge0.x = 100;
+	driver.skidmarks[last][0].fields.edge1 = (SVec3){110, 30, -90};
+	struct RenderGroundPose from = RenderHistory_GroundPose(&driver);
+	driver.skidmarkFrameIndex = last;
+	driver.skidmarkEnableFlags |= DRIVER_SKIDMARK_BACK_LEFT << DRIVER_SKIDMARK_HISTORY_SHIFT;
+	driver.skidmarks[last][0].fields.edge0.x = 160;
+	driver.skidmarks[last - 1][0].fields.edge1 = (SVec3){170, 20, -50};
+	driver.skidmarks[last - 1][0].fields.flags = 1;
+	driver.skidmarks[1][0].fields.edge0.z = 42;
+	RenderHistory_SampleSkids(&sample, &driver, &from, FP_ONE / 2);
+	SVec3 tip = sample.skidmarks[last - 1][0].fields.edge1;
+	CTR_TEST_CHECK(sample.skidmarks[last][0].fields.edge0.x == 130 && tip.x == 140 && tip.y == 25 && tip.z == -70,
+	               "base and narrow tip follow the same phase");
+	CTR_TEST_CHECK(sample.skidmarks[1][0].fields.edge0.z == 42 && driver.skidmarks[last][0].fields.edge0.x == 160 &&
+	               sample.skidmarks[last - 1][0].fields.flags == 1, "preserve old marks, live state and packed metadata");
+	from.instance++;
+	RenderHistory_SampleSkids(&sample, &driver, &from, FP_ONE / 2);
+	CTR_TEST_CHECK(!memcmp(sample.skidmarks, driver.skidmarks, sizeof(driver.skidmarks)), "no interpolation across kart changes");
+}
+
 int main(void)
 {
+	TestSkidSampling();
 	TestLevelRoute();
 	TestViewTransitions();
 	TestParticleMotion();

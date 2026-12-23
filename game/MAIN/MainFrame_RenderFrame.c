@@ -689,14 +689,13 @@ static struct RenderSpan RenderDispEnv_World(struct GameTracker *gGT)
 	return (struct RenderSpan){first, (uintptr_t)gGT->backBuffer->primMem.cursor};
 }
 
-// I need a better name
-static void RenderGroundSkids(struct GameTracker *game)
+static void RenderGroundSkids(struct GameTracker *game, struct Driver *samples)
 {
 	for (int i = 0; i < game->numPlyrCurrGame; i++)
 	{
 		struct PushBuffer *view = &game->pushBuffer[i];
-		VehGroundSkids_Main(game, game->threadBuckets[PLAYER].thread, view);
-		VehGroundSkids_Main(game, game->threadBuckets[ROBOT].thread, view);
+		VehGroundSkids_Main(game, game->threadBuckets[PLAYER].thread, view, samples);
+		VehGroundSkids_Main(game, game->threadBuckets[ROBOT].thread, view, samples);
 	}
 }
 
@@ -732,7 +731,7 @@ void RenderAllFlag0x40(struct GameTracker *gGT)
 
 	struct PrimMem *memory = &gGT->backBuffer->primMem;
 	uintptr_t first = (uintptr_t)memory->cursor;
-	RenderGroundSkids(gGT);
+	RenderGroundSkids(gGT, NULL);
 	if (renderCapture.valid && first != (uintptr_t)memory->cursor)
 	{
 		renderCapture.layers.skids = (struct RenderSpan){first, (uintptr_t)memory->cursor};
