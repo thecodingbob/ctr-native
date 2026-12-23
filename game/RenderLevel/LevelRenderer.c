@@ -188,9 +188,13 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 	if (residentVertices)
 	{
 		memcpy(residentVertices, source->ptrVertexArray, vertexBytes);
-		if ((view->game->gameMode1 & ADVENTURE_ARENA) && !view->level->numWaterVertices && !view->level->numSCVert)
+		if (!view->level->numWaterVertices && !view->level->numSCVert)
 		{
-			LevelMesh_JoinHubFloors(&mesh, source, residentVertices);
+			LevelMesh_JoinFloorEdges(&mesh, source, residentVertices);
+			if (view->game->gameMode1 & ADVENTURE_ARENA)
+			{
+				LevelMesh_JoinHubFloors(&mesh, source, residentVertices);
+			}
 		}
 		if (mesh.joinedFloors)
 		{

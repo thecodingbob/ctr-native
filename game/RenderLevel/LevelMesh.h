@@ -4,6 +4,7 @@
 #include <common.h>
 #include "LevelSurface.h"
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -168,6 +169,112 @@ static inline void LevelMesh_FindWallOverlays(struct LevelMesh *mesh, const stru
 	}
 }
 
+static const int levelMeshEdges[][3] = {{0, 4, 1}, {2, 8, 3}, {0, 5, 2}, {1, 7, 3}};
+
+static inline bool LevelMesh_FlatGround(const struct LevelMesh *mesh, const struct mesh_info *source, int i)
+{
+	const struct LevelSurface *surface = &mesh->surfaces[i];
+	return !mesh->animated[i] && (source->ptrQuadBlockArray[i].quadFlags & QUADBLOCK_FLAG_GROUND) &&
+	       surface->bounds[0][1] == surface->bounds[1][1];
+}
+
+// A fine edge can span half a neighbouring block's edge. Project its extra
+// vertex onto that segment to prevent coplanar overlap or a gap at the junction.
+static inline bool LevelMesh_AlignEdge(const struct LevVertex *original, struct LevVertex *vertices,
+                                       const u16 *indices, const int *edge, u16 neighborCenter)
+{
+	const SVec3 p = original[indices[edge[0]]].pos, q = original[indices[edge[2]]].pos;
+	const SVec3 c = original[indices[6]].pos, d = original[neighborCenter].pos;
+	const double dx = q.x - p.x, dz = q.z - p.z;
+	// Only join blocks on opposite sides of the common edge.
+	if (((c.x - p.x) * dz - (c.z - p.z) * dx) * ((d.x - p.x) * dz - (d.z - p.z) * dx) >= 0)
+	{
+		return false;
+	}
+	const u16 mid = indices[edge[1]];
+	const SVec3 m = original[mid].pos;
+	const double length2 = dx * dx + dz * dz;
+	const double dot = (m.x - p.x) * dx + (m.z - p.z) * dz;
+	if (dot <= 0 || dot >= length2)
+	{
+		return false;
+	}
+	const int x = lround(p.x + dx * dot / length2);
+	const int z = lround(p.z + dz * dot / length2);
+	if (x == m.x && z == m.z)
+	{
+		return false;
+	}
+	vertices[mid].pos.x = x;
+	vertices[mid].pos.z = z;
+	return true;
+}
+
+static inline void LevelMesh_JoinFloorEdges(struct LevelMesh *mesh, const struct mesh_info *source, struct LevVertex *vertices)
+{
+	// Index undirected half-edges by their smaller vertex ID once at upload.
+	struct HalfEdge
+	{
+		int next;
+		u16 end, center;
+	};
+	enum { halvesPerBlock = 2 * len(levelMeshEdges) };
+	int *heads = calloc(source->numVertex, sizeof(*heads));
+	struct HalfEdge *edges = malloc(source->numQuadBlock * halvesPerBlock * sizeof(*edges));
+	if (!heads || !edges)
+	{
+		free(heads);
+		free(edges);
+		return;
+	}
+	int count = 0;
+	for (int i = 0; i < source->numQuadBlock; i++)
+	{
+		if (!LevelMesh_FlatGround(mesh, source, i))
+		{
+			continue;
+		}
+		const u16 *indices = mesh->indices[i];
+		for (size_t j = 0; j < len(levelMeshEdges); j++)
+		{
+			const int *edge = levelMeshEdges[j];
+			const u16 a = indices[edge[1]];
+			for (int k = 0; k <= 2; k += 2)
+			{
+				const u16 b = indices[edge[k]];
+				const u16 start = a < b ? a : b;
+				edges[count] = (struct HalfEdge){heads[start], a < b ? b : a, indices[6]};
+				heads[start] = ++count;
+			}
+		}
+	}
+	for (int i = 0; i < source->numQuadBlock; i++)
+	{
+		if (!LevelMesh_FlatGround(mesh, source, i))
+		{
+			continue;
+		}
+		const u16 *indices = mesh->indices[i];
+		for (size_t j = 0; j < len(levelMeshEdges); j++)
+		{
+			const int *edge = levelMeshEdges[j];
+			const u16 a = indices[edge[0]], b = indices[edge[2]];
+			for (int n = heads[a < b ? a : b]; n; n = edges[n - 1].next)
+			{
+				const struct HalfEdge *half = &edges[n - 1];
+				if (half->end == (a < b ? b : a) &&
+				    LevelMesh_AlignEdge(source->ptrVertexArray, vertices, indices, edge, half->center))
+				{
+					mesh->joinedFloors = true;
+					break;
+				}
+			}
+		}
+	}
+	free(edges);
+	free(heads);
+}
+
 static inline bool LevelMesh_MatchingEdge(const struct LevVertex *vertices, const u16 *ramp, const int *a,
                                           const u16 *floor, const int *b, bool reverse)
 {
@@ -187,7 +294,6 @@ static inline bool LevelMesh_MatchingEdge(const struct LevVertex *vertices, cons
 // Match the complete edge, including its subdivision point, in the render copy.
 static inline void LevelMesh_JoinHubFloors(struct LevelMesh *mesh, const struct mesh_info *source, struct LevVertex *vertices)
 {
-	static const int edges[][3] = {{0, 4, 1}, {2, 8, 3}, {0, 5, 2}, {1, 7, 3}};
 	for (int i = 0; i < source->numQuadBlock; i++)
 	{
 		const struct QuadBlock *ramp = &source->ptrQuadBlockArray[i];
@@ -207,24 +313,24 @@ static inline void LevelMesh_JoinHubFloors(struct LevelMesh *mesh, const struct 
 			{
 				continue;
 			}
-			for (size_t a = 0; a < len(edges); a++)
+			for (size_t a = 0; a < len(levelMeshEdges); a++)
 			{
 				const u16 *r = ramp->index;
-				if (source->ptrVertexArray[r[edges[a][1]]].pos.y != height - 1)
+				if (source->ptrVertexArray[r[levelMeshEdges[a][1]]].pos.y != height - 1)
 				{
 					continue;
 				}
-				for (size_t b = 0; b < len(edges); b++)
+				for (size_t b = 0; b < len(levelMeshEdges); b++)
 				{
 					const u16 *f = floor->index;
-					if (!LevelMesh_MatchingEdge(source->ptrVertexArray, r, edges[a], f, edges[b], false) &&
-					    !LevelMesh_MatchingEdge(source->ptrVertexArray, r, edges[a], f, edges[b], true))
+					if (!LevelMesh_MatchingEdge(source->ptrVertexArray, r, levelMeshEdges[a], f, levelMeshEdges[b], false) &&
+					    !LevelMesh_MatchingEdge(source->ptrVertexArray, r, levelMeshEdges[a], f, levelMeshEdges[b], true))
 					{
 						continue;
 					}
 					for (int k = 0; k < 3; k++)
 					{
-						vertices[r[edges[a][k]]].pos.y = height;
+						vertices[r[levelMeshEdges[a][k]]].pos.y = height;
 					}
 					mesh->joinedFloors = true;
 				}

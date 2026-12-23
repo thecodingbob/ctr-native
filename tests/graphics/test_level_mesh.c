@@ -431,6 +431,39 @@ static void TestProjectedFaces(void)
 	gCTRNativeScratchpadBase = NULL;
 }
 
+static void TestFloorJunction(void)
+{
+	CTR_TEST_SECTION("Fine floor edge spans half a neighbouring edge");
+	struct LevVertex vertices[18] = {0}, copy[18];
+	struct QuadBlock blocks[] = {
+	    {.quadFlags = QUADBLOCK_FLAG_GROUND, .index = {0, 1, 2, 3, 4, 5, 6, 7, 8}},
+	    {.quadFlags = QUADBLOCK_FLAG_GROUND, .index = {4, 0, 11, 12, 13, 14, 15, 16, 17}},
+	};
+	vertices[0].pos = (SVec3){-1848, -1112, -2703};
+	vertices[4].pos = (SVec3){-1821, -1112, -2090};
+	vertices[13].pos = (SVec3){-1871, -1112, -2460};
+	vertices[6].pos.x = -2141;
+	vertices[15].pos.x = -1704;
+	for (size_t i = 0; i < len(vertices); i++)
+	{
+		vertices[i].pos.y = -1112;
+	}
+	struct mesh_info source = {.ptrQuadBlockArray = blocks, .numQuadBlock = len(blocks),
+	                           .ptrVertexArray = vertices, .numVertex = len(vertices)};
+	struct Level level = {0};
+	struct LevelMesh mesh = {0};
+	CTR_TEST_CHECK(LevelMesh_Build(&mesh, &level, &source), "build coplanar floors");
+	memcpy(copy, vertices, sizeof(copy));
+	LevelMesh_JoinFloorEdges(&mesh, &source, copy);
+	CTR_TEST_CHECK(mesh.joinedFloors && copy[13].pos.x == -1837 && copy[13].pos.z == -2461 &&
+	               vertices[13].pos.x == -1871, "project reversed edge in render copy only");
+	vertices[15].pos = vertices[6].pos;
+	memcpy(copy, vertices, sizeof(copy));
+	LevelMesh_JoinFloorEdges(&mesh, &source, copy);
+	CTR_TEST_CHECK(!memcmp(copy, vertices, sizeof(copy)), "same-side blocks are not neighbours");
+	LevelMesh_Free(&mesh);
+}
+
 static void TestHubRamp(void)
 {
 	CTR_TEST_SECTION("Hub ramp backing meets the flat floor in the render copy");
@@ -621,6 +654,7 @@ int main(void)
 	TestPadOverlay();
 	TestWarpPadGround();
 	TestHubRamp();
+	TestFloorJunction();
 	CTR_TEST_SECTION("Foreground signs keep their authored priority across LODs");
 	struct QuadBlock sign = {.draw_order_low = 0xfc, .draw_order_high = 0xfcfcfcfc};
 	struct NativeLevelCommand panel = {.corners = {0, 24, 2, 3}};
