@@ -82,6 +82,22 @@ static void TestStartup_Paths(void)
 	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/project/assets"), "grandparent ROMS beats empty build assets");
 	snprintf(path, sizeof(path), "%sproject/assets/", s_root);
 	TestDisc_Create(path, "ctr-u.bin", 18, 'U', "BOOT=cdrom:/SCUS_944.26;1");
+	snprintf(path, sizeof(path), "%sproject/build/assets/ROMS", s_root);
+	SDL_CreateDirectory(path);
+	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/project/assets"),
+	               "an empty build library cannot hide a legacy installation");
+	snprintf(path, sizeof(path), "%sproject/build/assets/ROMS/folder.bin", s_root);
+	SDL_CreateDirectory(path);
+	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/project/assets"),
+	               "a directory ending in .bin is not an installed disc");
+	SDL_RemovePath(path);
+	snprintf(path, sizeof(path), "%sproject/build/assets/ROMS/installed.BIN", s_root);
+	if (!SDL_SaveFile(path, "installed", 9)) { CtrTest_Bail("cannot create installed library"); }
+	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/build/assets"),
+	               "an installed library wins over a different parent's legacy files");
+	SDL_RemovePath(path);
+	CTR_TEST_CHECK(NativeAssets_Init(exe) && strstr(NativeAssets_GetAssetDir(), "/project/assets"),
+	               "removing the separate library restores the legacy base");
 	snprintf(path, sizeof(path), "%sproject/assets/BIGFILE.BIG", s_root);
 	if (!SDL_SaveFile(path, "override", 8)) { CtrTest_Bail("cannot create override"); }
 	snprintf(path, sizeof(path), "%sproject/assets/SOUNDS", s_root);

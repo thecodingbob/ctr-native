@@ -3,6 +3,7 @@
 #include <platform/native_assets.h>
 #include <platform/native_path.h>
 #include <platform/native_ini.h>
+#include <platform/migrations/native_migrator.h>
 #include "native_config_internal.h"
 
 static const ConfigEnumValue kProfileValues[] = {
@@ -85,7 +86,7 @@ bool NativeConfig_SaveProfile(ConfigProfile profile)
     {
         return false;
     }
-    return NativeIni_Save(path, NativeProfile_WriteIni, &value);
+    return NativeMigrator_EnsureVersion() && NativeIni_Save(path, NativeProfile_WriteIni, &value);
 }
 
 ConfigLoadResult NativeProfile_Select(ConfigProfile profile, bool apply)

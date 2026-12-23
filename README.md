@@ -82,7 +82,9 @@ crash_team_racing_expanded/
 ```
 
 You can also put your BIN files directly in `assets/ROMS/` before launch. The names
-are up to you. Files in the old `assets/` location are ignored and aren't migrated.
+are up to you. [Upgrading from 3.12](docs/features/OPTIONS.md#upgrading-from-312)
+moves the old `assets/ctr-u.bin` and `assets/ctr-e.bin` into `assets/ROMS/` automatically
+when the game finds an existing settings file.
 Use [Options → ROMs](docs/features/OPTIONS.md#roms) to add a PAL-EU disc for
 additional voices and original retail text.
 

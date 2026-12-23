@@ -17,6 +17,7 @@ static int s_benchRedraws;
 static enum NativePresentationMode s_presentation;
 static bool s_benchActive;
 static bool s_benchGrid16;
+static bool s_benchNoVsync;
 static bool s_benchParallelSectors;
 
 bool NativeBench_ParallelSectors(void)
@@ -106,6 +107,7 @@ void NativeBench_ConfigureFromArgs(int argc, char **argv)
 	s_benchLevel = level;
 	s_benchActive = level != NULL;
 	s_benchGrid16 = false;
+	s_benchNoVsync = false;
 	s_benchParallelSectors = false;
 	s_benchFullDetail = false;
 	s_benchRedraws = 0;
@@ -141,10 +143,7 @@ void NativeBench_ConfigureFromArgs(int argc, char **argv)
 		}
 		if (strcmp(argv[i], "--bench-grid16") == 0)
 		{
-			NativeConfig_DisableSave();
 			s_benchGrid16 = true;
-			g_config.raceKartCount = RACE_FIELD_CONFIG_MAX_RACERS;
-			g_config.botSelectionMode = BOT_SELECTION_RANDOM_ALL;
 		}
 		if (strcmp(argv[i], "--bench-full-detail") == 0)
 		{
@@ -152,8 +151,7 @@ void NativeBench_ConfigureFromArgs(int argc, char **argv)
 		}
 		if (strcmp(argv[i], "--bench-no-vsync") == 0)
 		{
-			NativeConfig_DisableSave();
-			g_config.vsync = false;
+			s_benchNoVsync = true;
 		}
 		if (!s_benchUnpaced && strcmp(argv[i], "--bench-unpaced") == 0)
 		{
@@ -165,6 +163,17 @@ void NativeBench_ConfigureFromArgs(int argc, char **argv)
 	{
 		s_benchRaceFrames = atoi(frames);
 	}
+	if (s_benchGrid16 || s_benchNoVsync) { NativeConfig_DisableSave(); }
+}
+
+void NativeBench_ApplyOverrides(void)
+{
+	if (s_benchGrid16)
+	{
+		g_config.raceKartCount = RACE_FIELD_CONFIG_MAX_RACERS;
+		g_config.botSelectionMode = BOT_SELECTION_RANDOM_ALL;
+	}
+	if (s_benchNoVsync) { g_config.vsync = false; }
 }
 
 void NativeBench_StartTiming(void)

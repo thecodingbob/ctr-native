@@ -53,6 +53,8 @@ static void TestPlayableMode(void)
 	char *custom[] = {"game", "--bench-level", "local:test", "--bench-full-detail", "--bench-no-vsync"};
 	g_config.vsync = true;
 	NativeBench_ConfigureFromArgs(5, custom);
+	CTR_TEST_CHECK(saveDisabled && g_config.vsync, "no-vsync blocks migration before loading the profile");
+	NativeBench_ApplyOverrides();
 	CTR_TEST_CHECK(!NativeBench_ResolveLevel(NULL), "unknown identity must not run level zero");
 	CTR_TEST_CHECK(NativeBench_FullDetail() && !g_config.vsync && saveDisabled, "temporary reference settings");
 	struct NativeTrackRegistry *registry = NativeTrackRegistry_Create();
@@ -63,9 +65,17 @@ static void TestPlayableMode(void)
 	NativeTrackRegistry_Destroy(registry);
 	char *grid[] = {"game", "--bench-level", "0", "--bench-grid16"};
 	saveDisabled = false;
+	g_config.raceKartCount = 8;
 	NativeBench_ConfigureFromArgs(4, grid);
+	CTR_TEST_CHECK(saveDisabled && g_config.raceKartCount == 8, "grid16 blocks migration before loading the profile");
+	NativeBench_ApplyOverrides();
 	CTR_TEST_CHECK(NativeBench_Grid16() && g_config.raceKartCount == 16 && saveDisabled, "16-kart benchmark overrides only this session");
+	saveDisabled = false;
 	NativeBench_ConfigureFromArgs(1, normal);
+	g_config.vsync = true;
+	g_config.raceKartCount = 8;
+	NativeBench_ApplyOverrides();
+	CTR_TEST_CHECK(!saveDisabled && g_config.vsync && g_config.raceKartCount == 8, "normal startup keeps migrations and profile values");
 	CTR_TEST_CHECK(!NativeBench_Grid16(), "regular launch clears the grid camera");
 	CTR_TEST_CHECK(!NativeBench_FullDetail() && NativeBench_ResolveLevel(NULL), "normal launch needs no benchmark track");
 }

@@ -8,6 +8,7 @@
 #include <platform/native_assets.h>
 #include <platform/native_path.h>
 #include <platform/native_ini.h>
+#include <platform/migrations/native_migrator.h>
 #include <platform/text/native_language_disc.h>
 #include <platform/text/native_text_runtime.h>
 #include <text/namespace_Lng.h>
@@ -886,6 +887,14 @@ static bool NativeConfig_AnyRead(const char *section, const bool *entryRead)
     return false;
 }
 
+static NativeConfig s_futureBaseline;
+
+// Runtime language fallbacks are part of startup, not edits to a newer file.
+void NativeConfig_FinishStartup(void)
+{
+    if (NativeMigrator_IsFuture()) { s_futureBaseline = g_config; }
+}
+
 ConfigLoadResult NativeConfig_Load(void)
 {
     printf("[Config] Base:       %s\n", NativeAssets_GetBaseDir());
@@ -898,6 +907,7 @@ ConfigLoadResult NativeConfig_Load(void)
     g_config.audioSaved = NativeConfig_AnyRead(CONFIG_SECTION_AUDIO, entryRead);
     if (result != CONFIG_LOAD_OK)
     {
+        if (result == CONFIG_LOAD_INVALID) { NativeConfig_DisableSave(); }
         printf("[Config] Could not read config.ini (%s)\n", path);
         NativeConfig_ResetDisabledDeveloperHacks();
         return result;
@@ -913,12 +923,18 @@ ConfigLoadResult NativeConfig_Load(void)
     // not matter: developer hack options only take effect while the section is
     // enabled.
     NativeConfig_ResetDisabledDeveloperHacks();
-    return result;
+    for (int i = 0; i < g_numConfigEntries; i++)
+    {
+        if (entryRead[i]) { return CONFIG_LOAD_OK; }
+    }
+    // A metadata-only file must still offer the first-run profile choice.
+    return CONFIG_LOAD_NOT_FOUND;
 }
 
 static bool NativeConfig_WriteIni(FILE *file, const void *context)
 {
     (void)context;
+    if (!NativeMigrator_WriteVersion(file) || fputc('\n', file) == EOF) { return false; }
     const char *lastSection = NULL;
 
     for (int i = 0; i < g_numConfigEntries; i++)
@@ -953,7 +969,33 @@ static bool NativeConfig_WriteIni(FILE *file, const void *context)
     return true;
 }
 
+// Preserve unknown options and newer enum values when running an older build.
+static bool NativeConfig_SaveFuture(const char *path)
+{
+    enum { COUNT = sizeof(g_configEntries) / sizeof(g_configEntries[0]) };
+    struct NativeIniUpdate updates[COUNT];
+    char numbers[COUNT][CONFIG_NUMBER_BYTES];
+    size_t count = 0;
+    for (int i = 0; i < COUNT; i++)
+    {
+        const ConfigEntry *e = &g_configEntries[i];
+        if (e->type == CFG_ACTION || e->type == CFG_SUBSECTION) { continue; }
+        const void *old = NativeConfig_ConfigDestination(e, &s_futureBaseline);
+        if (!memcmp(old, e->valuePtr, e->type == CFG_BOOL ? sizeof(bool) : sizeof(int))) { continue; }
+        const char *value = NativeConfig_FormatValue(e, e->valuePtr, NativeConfig_LanguageNameOverride, numbers[i]);
+        updates[count++] = (struct NativeIniUpdate){e->section, e->key, value};
+    }
+    if (count && !NativeIni_Update(path, updates, count)) { return false; }
+    s_futureBaseline = g_config;
+    return true;
+}
+
 static bool s_saveDisabled;
+
+bool NativeConfig_CanSave(void)
+{
+    return !s_saveDisabled;
+}
 
 void NativeConfig_DisableSave(void)
 {
@@ -962,13 +1004,13 @@ void NativeConfig_DisableSave(void)
 
 void NativeConfig_Save(void)
 {
-    if (s_saveDisabled)
+    if (!NativeConfig_CanSave())
     {
         return;
     }
     char path[512];
     if (!NativePath_Join(path, sizeof(path), NativeStr8_FromCString(NativeAssets_GetBaseDir()), NATIVE_STR8_LIT("config.ini")) ||
-        !NativeIni_Save(path, NativeConfig_WriteIni, NULL))
+        !(NativeMigrator_IsFuture() ? NativeConfig_SaveFuture(path) : NativeIni_Save(path, NativeConfig_WriteIni, NULL)))
     {
         fprintf(stderr, "[Config] Could not save config.ini\n");
     }

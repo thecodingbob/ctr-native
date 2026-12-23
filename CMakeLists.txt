@@ -110,6 +110,18 @@ if(CRASH_TEAM_RACING_EXPANDED_MSVC_FRONTEND)
     target_compile_definitions(ctr_native_io PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
+add_library(ctr_migrations STATIC
+    platform/migrations/native_migrator.c
+    platform/migrations/migration.c
+    platform/migrations/migration_4_0_0.c
+)
+target_link_libraries(ctr_migrations PUBLIC ctr_native_io)
+set_target_properties(ctr_migrations PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+ctr_native_apply_common_options(ctr_migrations)
+if(CRASH_TEAM_RACING_EXPANDED_MSVC_FRONTEND)
+    target_compile_definitions(ctr_migrations PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 # Crash Team Racing Expanded
 add_executable(crash_team_racing_expanded
     main.c
@@ -196,7 +208,7 @@ if(CTR_DIAGNOSTICS)
 endif()
 #TODO(aalhendi): fix warnings
 ctr_native_apply_common_options(crash_team_racing_expanded)
-target_link_libraries(crash_team_racing_expanded SDL3::SDL3 tomlc17 ctr_native_io)
+target_link_libraries(crash_team_racing_expanded SDL3::SDL3 tomlc17 ctr_migrations)
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/CtrNativeTrackTools.cmake")
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_link_options(crash_team_racing_expanded PRIVATE -static-libgcc)

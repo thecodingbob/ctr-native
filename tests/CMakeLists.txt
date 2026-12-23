@@ -179,7 +179,7 @@ string(REPLACE "NATIVE_TEXT_CATALOG_expanded" "NATIVE_TEXT_CATALOG_EXPANDED" CTR
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/text_length_catalogs.h" CONTENT "${CTR_TEXT_LENGTH_CATALOGS}")
 ctr_add_test_suite(test_text_lengths
     SOURCES text/test_text_lengths.c ${CMAKE_SOURCE_DIR}/platform/text/native_text_catalog.c ${CMAKE_SOURCE_DIR}/platform/config/native_config.c ${CMAKE_SOURCE_DIR}/platform/config/native_config_ini.c
-    LIBRARIES tomlc17
+    LIBRARIES tomlc17 ctr_migrations
 )
 target_include_directories(test_text_lengths PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -195,7 +195,7 @@ ctr_add_test_suite(test_text_runtime
 
 ctr_add_test_suite(test_language_discovery
     SOURCES text/test_language_discovery.c
-    LIBRARIES tomlc17 SDL3::SDL3
+    LIBRARIES tomlc17 SDL3::SDL3 ctr_migrations
 )
 
 ctr_add_test_suite(test_track_text
@@ -334,6 +334,7 @@ ctr_add_test_suite(test_water_visibility
 
 ctr_add_test_suite(test_config_menu
     SOURCES config/test_config_menu.c
+    LIBRARIES ctr_migrations
 )
 
 ctr_add_test_suite(test_scene SOURCES graphics/test_scene.c)
@@ -453,15 +454,17 @@ if(UNIX)
     target_link_libraries(test_pgxp_gte PRIVATE m)
 endif()
 
+ctr_add_test_suite(test_native_migrator SOURCES config/test_native_migrator.c LIBRARIES ctr_migrations)
+
 ctr_add_test_suite(test_native_config
     SOURCES config/test_native_config.c
-    LIBRARIES SDL3::SDL3
+    LIBRARIES SDL3::SDL3 ctr_migrations
 )
 target_compile_definitions(test_native_config PRIVATE CTR_PRESET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/resources/presets")
 
 ctr_add_test_suite(test_native_controls
     SOURCES config/test_native_controls.c
-    LIBRARIES SDL3::SDL3
+    LIBRARIES SDL3::SDL3 ctr_migrations
 )
 
 ctr_add_test_suite(test_controls_menu

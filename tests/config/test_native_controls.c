@@ -1695,6 +1695,19 @@ int main(void)
 
 	CTR_TEST_SECTION("native_controls tests");
 
+	char configPath[512];
+	NativePath_Join(configPath, sizeof(configPath), NativeStr8_FromCString(s_testBaseDir), NATIVE_STR8_LIT("config.ini"));
+	SDL_RemovePath(configPath);
+	CTR_TEST_CHECK(NativeMigrator_Run(s_testBaseDir, s_testBaseDir), "first run with no settings");
+	ResetModule();
+	NativeControls_Save();
+	char *metadata = SDL_LoadFile(configPath, NULL);
+	CTR_TEST_CHECK(metadata && strstr(metadata, "version = 4.0.0") && !strstr(metadata, "renderer") &&
+	               NativeMigrator_Run(s_testBaseDir, s_testBaseDir), "saving controls first records only version metadata");
+	SDL_free(metadata);
+	SDL_RemovePath(configPath);
+	CtrTestScratch_Open(s_testBaseDir, sizeof(s_testBaseDir), TEST_SCRATCH_SUITE, NATIVE_CONTROLS_FILE_NAME);
+
 	TestCaptureTimeoutRestoresTheBinding();
 	TestCancelRestoresTheBinding();
 	TestCommittedCaptureSurvivesACancel();

@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 #include <platform/config/native_controls.h>
 #include <platform/native_ini.h>
+#include <platform/migrations/native_migrator.h>
 
 #include <macros.h>
 
@@ -719,7 +720,7 @@ void NativeControls_Save(void)
 		Platform_LogWarn("[Controls] Could not build a path for %s\n", NATIVE_CONTROLS_FILE_NAME);
 		return;
 	}
-	if (!NativeIni_Save(path, NativeControls_WriteIni, NULL))
+	if (!NativeMigrator_EnsureVersion() || !NativeIni_Save(path, NativeControls_WriteIni, NULL))
 	{
 		Platform_LogWarn("[Controls] Could not write %s\n", path);
 	}

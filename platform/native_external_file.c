@@ -14,10 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(_WIN32)
+#include <platform/native_win32.h>
 #include <io.h>
 #include <wchar.h>
 #include <sys/stat.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -103,6 +105,28 @@ static wchar_t *NativeExternalFile_WidePath(const char *path)
 	return (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path, strlen(path) + 1);
 }
 #endif
+
+enum NativePathKind NativeExternalFile_Inspect(const char *path)
+{
+#if defined(_WIN32)
+	wchar_t *wide = NativeExternalFile_WidePath(path);
+	if (!wide) { return NATIVE_PATH_ERROR; }
+	DWORD attributes = GetFileAttributesW(wide);
+	DWORD error = GetLastError();
+	SDL_free(wide);
+	if (attributes == INVALID_FILE_ATTRIBUTES)
+	{
+		return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? NATIVE_PATH_MISSING : NATIVE_PATH_ERROR;
+	}
+	if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) { return NATIVE_PATH_LINK; }
+	return attributes & FILE_ATTRIBUTE_DIRECTORY ? NATIVE_PATH_OTHER : NATIVE_PATH_REGULAR;
+#else
+	struct stat info;
+	if (lstat(path, &info) != 0) { return errno == ENOENT ? NATIVE_PATH_MISSING : NATIVE_PATH_ERROR; }
+	if (S_ISLNK(info.st_mode)) { return NATIVE_PATH_LINK; }
+	return S_ISREG(info.st_mode) ? NATIVE_PATH_REGULAR : NATIVE_PATH_OTHER;
+#endif
+}
 
 FILE *NativeExternalFile_CreateExclusive(const char *path)
 {
@@ -193,30 +217,34 @@ void NativeExternalFile_Discard(char *temporary)
 	free(temporary);
 }
 
-bool NativeExternalFile_PublishNew(char *temporary, const char *path)
+bool NativeExternalFile_MoveNew(const char *source, const char *path)
 {
-	if (!temporary) { return false; }
 #if defined(_WIN32)
 	// Unlike POSIX rename, the Windows CRT refuses an existing destination.
-	wchar_t *from = NativeExternalFile_WidePath(temporary);
+	wchar_t *from = NativeExternalFile_WidePath(source);
 	wchar_t *to = NativeExternalFile_WidePath(path);
 	bool ok = from && to && _wrename(from, to) == 0;
 	SDL_free(from);
 	SDL_free(to);
-	if (ok) { free(temporary); }
-	else { NativeExternalFile_Discard(temporary); }
+	return ok;
 #else
 #if defined(__linux__) && defined(RENAME_NOREPLACE)
 	// Removable drives may support exclusive rename but not hard links.
-	if (renameat2(AT_FDCWD, temporary, AT_FDCWD, path, RENAME_NOREPLACE) == 0)
+	if (renameat2(AT_FDCWD, source, AT_FDCWD, path, RENAME_NOREPLACE) == 0)
 	{
-		free(temporary);
 		return true;
 	}
 #endif
-	bool ok = link(temporary, path) == 0;
-	NativeExternalFile_Discard(temporary);
+	return link(source, path) == 0 && unlink(source) == 0;
 #endif
+}
+
+bool NativeExternalFile_PublishNew(char *temporary, const char *path)
+{
+	if (!temporary) { return false; }
+	bool ok = NativeExternalFile_MoveNew(temporary, path);
+	if (ok) { free(temporary); }
+	else { NativeExternalFile_Discard(temporary); }
 	return ok;
 }
 

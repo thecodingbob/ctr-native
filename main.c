@@ -49,6 +49,7 @@
 #include "platform/native_rom_catalog.c"
 #include "platform/native_rom_startup.c"
 #include "platform/text/native_language_disc.c"
+#include <platform/migrations/native_migrator.h>
 #include "platform/native_assets.c"
 #include "platform/text/native_text_catalog.c"
 #include "platform/text/native_text_runtime.c"
@@ -206,6 +207,12 @@ int main(int argc, char *argv[])
 
 	printf(NATIVE_LOG_PREFIX "Version: %s (%s)\n", NativeBuildInfo_GetVersion(), NativeBuildInfo_GetBuildId());
 	printf(NATIVE_LOG_PREFIX "Built with: " CC "\n");
+	NativeBench_ConfigureFromArgs(argc, argv);
+	if (capturingPreview) { NativeConfig_DisableSave(); }
+	if (NativeConfig_CanSave() && !NativeMigrator_Run(NativeAssets_GetBaseDir(), NativeAssets_GetAssetDir()))
+	{
+		return NativeConsole_Return(1);
+	}
 	printf(NATIVE_LOG_PREFIX "Base: %s\n", NativeAssets_GetBaseDir());
 	printf(NATIVE_LOG_PREFIX "Assets: %s\n", NativeAssets_GetAssetDir());
 	fflush(stdout);
@@ -239,7 +246,7 @@ int main(int argc, char *argv[])
 	}
 #endif
 
-	NativeBench_ConfigureFromArgs(argc, argv);
+	NativeBench_ApplyOverrides();
 	NativeConfig_BeginRenderFrame();
 	if (capturingPreview)
 	{
@@ -247,7 +254,6 @@ int main(int argc, char *argv[])
 		g_config.skipIntro = true;
 		g_config.fullscreen = false;
 		g_config.aspectRatio = 0;
-		NativeConfig_DisableSave();
 		if (!NativeTrackPreview_Acquiring())
 		{
 			g_config.vsync = false;

@@ -112,6 +112,7 @@ ConfigLoadResult NativeConfig_ReadFile(const char *path, void *context, ConfigDe
     ConfigLoadResult result = CONFIG_LOAD_OK;
     char buffer[256];
     char section[64] = "";
+    bool versionSeen = false;
     struct NativeIniLine line;
     enum NativeIniReadResult readResult;
     while ((readResult = NativeIni_Read(file, buffer, sizeof(buffer), mode == CONFIG_PARSE_STRICT, &line)) == NATIVE_INI_READ_RECORD)
@@ -134,6 +135,17 @@ ConfigLoadResult NativeConfig_ReadFile(const char *path, void *context, ConfigDe
         if (line.type == NATIVE_INI_MALFORMED)
         {
             if (mode == CONFIG_PARSE_STRICT) { result = CONFIG_LOAD_INVALID; break; }
+            continue;
+        }
+        if (mode == CONFIG_PARSE_COMPATIBLE && !strcmp(section, "Meta") && !strcmp(line.key, "version"))
+        {
+            if (versionSeen)
+            {
+                fprintf(stderr, "[Config] Duplicate version in %s, saving disabled\n", path);
+                result = CONFIG_LOAD_INVALID;
+                break;
+            }
+            versionSeen = true;
             continue;
         }
         const ConfigEntry *entry = NULL;
@@ -177,21 +189,31 @@ const char *NativeConfig_EnumName(const ConfigEntry *entry, int value)
     return NULL;
 }
 
-bool NativeConfig_WriteValue(FILE *file, const ConfigEntry *entry, const void *value, ConfigEnumNameOverride nameOverride)
+const char *NativeConfig_FormatValue(const ConfigEntry *entry, const void *value,
+                                     ConfigEnumNameOverride nameOverride, char *numberText)
 {
     switch (entry->type)
     {
-        case CFG_BOOL: return NativeIni_WriteValue(file, entry->key, *(const bool *)value ? "true" : "false");
-        case CFG_INT: return NativeIni_WriteInt(file, entry->key, *(const int *)value);
+        case CFG_BOOL: return *(const bool *)value ? "true" : "false";
+        case CFG_INT:
+            snprintf(numberText, CONFIG_NUMBER_BYTES, "%d", *(const int *)value);
+            return numberText;
         case CFG_ENUM:
         {
             int number = *(const int *)value;
             const char *name = NativeConfig_EnumName(entry, number);
             if (name == NULL && nameOverride != NULL) { name = nameOverride(entry, number); }
-            return NativeIni_WriteValue(file, entry->key, name != NULL ? name : "?");
+            return name != NULL ? name : "?";
         }
         case CFG_ACTION:
         case CFG_SUBSECTION:
-        default: return false;
+        default: return NULL;
     }
+}
+
+bool NativeConfig_WriteValue(FILE *file, const ConfigEntry *entry, const void *value, ConfigEnumNameOverride nameOverride)
+{
+    char numberText[CONFIG_NUMBER_BYTES];
+    const char *text = NativeConfig_FormatValue(entry, value, nameOverride, numberText);
+    return text && NativeIni_WriteValue(file, entry->key, text);
 }

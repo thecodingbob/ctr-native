@@ -6,6 +6,17 @@
 #include <stdio.h>
 
 struct NativeExternalFile;
+enum NativePathKind
+{
+	NATIVE_PATH_ERROR,
+	NATIVE_PATH_MISSING,
+	NATIVE_PATH_LINK,
+	NATIVE_PATH_REGULAR,
+	NATIVE_PATH_OTHER
+};
+
+// Inspect the entry itself so moving a relative link cannot silently change its target.
+enum NativePathKind NativeExternalFile_Inspect(const char *path);
 struct NativeExternalFile *NativeExternalFile_Open(const char *path);
 size_t NativeExternalFile_Size(const struct NativeExternalFile *file);
 size_t NativeExternalFile_SectorBytes(const struct NativeExternalFile *file);
@@ -20,6 +31,8 @@ typedef bool (*NativeExternalFileWriter)(FILE *file, const void *context);
 // Returns an owned temporary path, or NULL. Finish with PublishNew, Replace or Discard.
 char *NativeExternalFile_Stage(const char *path, NativeExternalFileWriter write, const void *context);
 void NativeExternalFile_Discard(char *temporary);
+// Move an existing file without replacing a destination or discarding the source on failure.
+bool NativeExternalFile_MoveNew(const char *source, const char *path);
 // Consumes the temporary even on failure. Never replaces an existing destination.
 bool NativeExternalFile_PublishNew(char *temporary, const char *path);
 // Consumes the temporary even if the rename fails.
