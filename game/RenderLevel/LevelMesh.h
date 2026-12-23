@@ -171,6 +171,78 @@ static inline void LevelMesh_FindWallOverlays(struct LevelMesh *mesh, const stru
 
 static const int levelMeshEdges[][3] = {{0, 4, 1}, {2, 8, 3}, {0, 5, 2}, {1, 7, 3}};
 
+static inline bool LevelMesh_WallShape(const struct LevelSurface *surface, const struct QuadBlock *block)
+{
+	if (block->quadFlags & (QUADBLOCK_FLAG_GROUND | QUADBLOCK_FLAG_TRIGGER | QUADBLOCK_FLAG_KILL_PLANE |
+	                        QUADBLOCK_FLAG_DOOR | QUADBLOCK_FLAG_NO_COLLISION_RESPONSE))
+	{
+		return false;
+	}
+	// A curved wall can straddle 45 degrees. Require one steep triangle
+	// and reject any triangle at or below 30 degrees from horizontal.
+	bool steep = false;
+	for (size_t t = 0; t < len(surface->normal); t++)
+	{
+		const float *n = surface->normal[t];
+		const float horizontal = n[0] * n[0] + n[2] * n[2];
+		const float vertical = n[1] * n[1];
+		if (3 * horizontal <= vertical)
+		{
+			return false;
+		}
+		steep |= horizontal > vertical;
+	}
+	return steep;
+}
+
+// A tunnel can continue above its collision wall. Only extend across a
+// shared upright edge, never through a chain of decorative panels.
+static inline void LevelMesh_FindStructuralWalls(struct LevelMesh *mesh, const struct mesh_info *source)
+{
+	struct WallEdge { u16 low, high; };
+	struct WallEdge *edges = calloc(source->numVertex, sizeof(*edges));
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (int i = 0; i < source->numQuadBlock; i++)
+		{
+			const struct QuadBlock *block = &source->ptrQuadBlockArray[i];
+			const bool solid = (block->quadFlags & QUADBLOCK_FLAG_COLLISION_SURFACE) != 0;
+			struct LevelSurface *surface = &mesh->surfaces[i];
+			if (solid != (pass == 0) || mesh->animated[i] || !LevelMesh_WallShape(surface, block))
+			{
+				continue;
+			}
+			surface->structuralWall = solid;
+			if (!edges)
+			{
+				continue;
+			}
+			for (size_t j = 0; j < len(levelMeshEdges); j++)
+			{
+				const int *edge = levelMeshEdges[j];
+				const u16 a = block->index[edge[0]], b = block->index[edge[2]];
+				const SVec3 p = source->ptrVertexArray[a].pos, q = source->ptrVertexArray[b].pos;
+				if (abs(q.y - p.y) <= abs(q.x - p.x) || abs(q.y - p.y) <= abs(q.z - p.z))
+				{
+					continue;
+				}
+				struct WallEdge *match = &edges[block->index[edge[1]]];
+				const u16 low = p.y < q.y ? a : b, high = p.y < q.y ? b : a;
+				if (solid)
+				{
+					*match = (struct WallEdge){low, high};
+				}
+				else if (match->low == low && match->high == high)
+				{
+					surface->structuralWall = true;
+					break;
+				}
+			}
+		}
+	}
+	free(edges);
+}
+
 static inline bool LevelMesh_FlatGround(const struct LevelMesh *mesh, const struct mesh_info *source, int i)
 {
 	const struct LevelSurface *surface = &mesh->surfaces[i];
@@ -390,6 +462,7 @@ static inline bool LevelMesh_Build(struct LevelMesh *mesh, const struct Level *l
 	}
 	LevelMesh_FindPads(&result, source, level);
 	LevelMesh_FindWallOverlays(&result, source);
+	LevelMesh_FindStructuralWalls(&result, source);
 	*mesh = result;
 	return true;
 }

@@ -234,7 +234,8 @@ static struct DrawLevelOvr1PScratchVertex *DrawLevelOvr1P_TerminalClipVertex(int
 static void DrawLevelOvr1P_SetActiveDrawOrderLow(const struct QuadBlock *block)
 {
 	DrawLevelOvr1P_Scratch()->drawOrderOrHeader = block->draw_order_low;
-	if (drawingMesh && LevelOrder_Exterior(block))
+	size_t number;
+	if (drawingMesh && LevelFaces_Block(block, &number) && LevelOrder_Exterior(block, residentMesh.surfaces[number].structuralWall))
 	{
 		DrawLevelOvr1P_Scratch()->drawOrderOrHeader |= QUADBLOCK_DRAW_ORDER_LOW_DOUBLE_SIDED;
 	}
@@ -7984,7 +7985,7 @@ static bool DrawLevelOvr1P_SubmitSurface(struct PushBuffer *pb, struct PrimMem *
 		*transitionRepeat = repeat;
 		return false;
 	}
-	const bool exterior = !result.outside && LevelOrder_Exterior(block);
+	const bool exterior = !result.outside && LevelOrder_Exterior(block, residentMesh.surfaces[number].structuralWall);
 	const bool first = result.first || exterior;
 	const bool second = result.second || exterior;
 	if (!first && !second)
@@ -8570,7 +8571,7 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 #if defined(CTR_DIAGNOSTICS)
 	residentMesh.animatedTextures += surface->animatedTexture;
 #endif
-	const bool both = surface->doubleSided || LevelOrder_Exterior(block);
+	const bool both = surface->doubleSided || LevelOrder_Exterior(block, surface->structuralWall);
 	for (int face = 0; face < 4; face++)
 	{
 		const int *corners = sDrawLevelOvr1PGridFaceIndices[face];

@@ -38,9 +38,9 @@ static inline bool LevelOrder_Extended(const struct QuadBlock *block)
 }
 
 // Extended visibility can expose the outside of a one-sided tunnel.
-static inline bool LevelOrder_Exterior(const struct QuadBlock *block)
+static inline bool LevelOrder_Exterior(const struct QuadBlock *block, bool structuralWall)
 {
-	return LevelOrder_Extended(block) && !(block->quadFlags & QUADBLOCK_FLAG_GROUND);
+	return structuralWall && LevelOrder_Extended(block);
 }
 
 static inline u32 *LevelOrder_Slot(struct PushBuffer *pb, const struct QuadBlock *block, int depth)

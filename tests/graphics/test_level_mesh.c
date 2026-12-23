@@ -431,6 +431,36 @@ static void TestProjectedFaces(void)
 	gCTRNativeScratchpadBase = NULL;
 }
 
+static void TestStructuralWalls(void)
+{
+	CTR_TEST_SECTION("Extended visibility only closes structural walls");
+	struct LevVertex vertices[15] = {0};
+	struct QuadBlock blocks[] = {
+	    {.quadFlags = QUADBLOCK_FLAG_COLLISION_SURFACE, .index = {0, 1, 2, 3, 4, 5, 6, 7, 8}},
+	    {.index = {3, 9, 1, 10, 11, 7, 12, 13, 14}},
+	};
+	vertices[1].pos.x = vertices[3].pos.x = 100;
+	vertices[2].pos.y = vertices[3].pos.y = vertices[9].pos.y = 100;
+	vertices[9].pos.x = vertices[10].pos.x = 200;
+	vertices[7].pos = (SVec3){100, 50, 0};
+	struct mesh_info source = {.ptrQuadBlockArray = blocks, .numQuadBlock = len(blocks),
+	                           .ptrVertexArray = vertices, .numVertex = len(vertices)};
+	struct Level level = {0};
+	struct LevelMesh mesh = {0};
+	CTR_TEST_CHECK(LevelMesh_Build(&mesh, &level, &source), "build connected wall");
+	CTR_TEST_CHECK(mesh.surfaces[0].structuralWall && mesh.surfaces[1].structuralWall, "reverse shared edge connects wall panels");
+	LevelMesh_Free(&mesh);
+	blocks[1].index[5] = 12;
+	CTR_TEST_CHECK(LevelMesh_Build(&mesh, &level, &source), "build partial edge");
+	CTR_TEST_CHECK(!mesh.surfaces[1].structuralWall, "isolated panel with matching corners stays one-sided");
+	blocks[0].quadFlags |= QUADBLOCK_FLAG_GROUND;
+	CTR_TEST_CHECK(!LevelMesh_WallShape(mesh.surfaces, blocks), "steep road is not a wall");
+	blocks[0].quadFlags = QUADBLOCK_FLAG_COLLISION_SURFACE;
+	mesh.surfaces[0].normal[1][1] = 20000;
+	CTR_TEST_CHECK(!LevelMesh_WallShape(mesh.surfaces, blocks), "a shallow triangle rules out a wall");
+	LevelMesh_Free(&mesh);
+}
+
 static void TestFloorJunction(void)
 {
 	CTR_TEST_SECTION("Fine floor edge spans half a neighbouring edge");
@@ -655,6 +685,7 @@ int main(void)
 	TestWarpPadGround();
 	TestHubRamp();
 	TestFloorJunction();
+	TestStructuralWalls();
 	CTR_TEST_SECTION("Foreground signs keep their authored priority across LODs");
 	struct QuadBlock sign = {.draw_order_low = 0xfc, .draw_order_high = 0xfcfcfcfc};
 	struct NativeLevelCommand panel = {.corners = {0, 24, 2, 3}};

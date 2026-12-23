@@ -218,13 +218,11 @@ static void TestExtendedLevelOrder(void)
 	LevelOrder_Begin(0, visible, 64);
 	LevelOrder_Begin(1, opposite, 64);
 	nativeLevelFaces.currentView = 1;
-	CTR_TEST_CHECK(!LevelOrder_Exterior(&extra), "the second camera sees the inside of the tunnel");
+	CTR_TEST_CHECK(!LevelOrder_Exterior(&extra, true), "the second camera sees the inside of the tunnel");
 	CTR_TEST_CHECK(LevelOrder_Slot(&second, &extra, 3) == other + 3, "the second camera sees a different set of faces");
 	nativeLevelFaces.currentView = 0;
-	CTR_TEST_CHECK(LevelOrder_Exterior(&extra) && !LevelOrder_Exterior(&wall), "only added walls expose their reverse side");
-	extra.quadFlags = QUADBLOCK_FLAG_GROUND;
-	CTR_TEST_CHECK(!LevelOrder_Exterior(&extra), "extended roads retain the original winding");
-	extra.quadFlags = 0;
+	CTR_TEST_CHECK(LevelOrder_Exterior(&extra, true) && !LevelOrder_Exterior(&wall, true), "only added walls expose their reverse side");
+	CTR_TEST_CHECK(!LevelOrder_Exterior(&extra, false), "extended decorations retain the original winding");
 	CTR_TEST_CHECK(LevelOrder_Slot(&camera, &wall, 5) == root + 5, "a visible wall keeps its original depth");
 	SceneOrder_Push(LevelOrder_Slot(&camera, &wall, SCENE_VIEW_WORDS - 1), &stone);
 	SceneOrder_Push(LevelOrder_Slot(&camera, &extra, 2), &grass);
