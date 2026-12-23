@@ -112,6 +112,7 @@ ConfigLoadResult NativeConfig_ReadFile(const char *path, void *context, ConfigDe
     ConfigLoadResult result = CONFIG_LOAD_OK;
     char buffer[256];
     char section[64] = "";
+    bool versionSeen = false;
     struct NativeIniLine line;
     enum NativeIniReadResult readResult;
     while ((readResult = NativeIni_Read(file, buffer, sizeof(buffer), mode == CONFIG_PARSE_STRICT, &line)) == NATIVE_INI_READ_RECORD)
@@ -134,6 +135,17 @@ ConfigLoadResult NativeConfig_ReadFile(const char *path, void *context, ConfigDe
         if (line.type == NATIVE_INI_MALFORMED)
         {
             if (mode == CONFIG_PARSE_STRICT) { result = CONFIG_LOAD_INVALID; break; }
+            continue;
+        }
+        if (mode == CONFIG_PARSE_COMPATIBLE && !strcmp(section, "Meta") && !strcmp(line.key, "version"))
+        {
+            if (versionSeen)
+            {
+                fprintf(stderr, "[Config] Duplicate version in %s, saving disabled\n", path);
+                result = CONFIG_LOAD_INVALID;
+                break;
+            }
+            versionSeen = true;
             continue;
         }
         const ConfigEntry *entry = NULL;

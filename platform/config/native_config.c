@@ -889,6 +889,12 @@ static bool NativeConfig_AnyRead(const char *section, const bool *entryRead)
 
 static NativeConfig s_futureBaseline;
 
+// Runtime language fallbacks are part of startup, not edits to a newer file.
+void NativeConfig_FinishStartup(void)
+{
+    if (NativeMigrator_IsFuture()) { s_futureBaseline = g_config; }
+}
+
 ConfigLoadResult NativeConfig_Load(void)
 {
     printf("[Config] Base:       %s\n", NativeAssets_GetBaseDir());
@@ -901,6 +907,7 @@ ConfigLoadResult NativeConfig_Load(void)
     g_config.audioSaved = NativeConfig_AnyRead(CONFIG_SECTION_AUDIO, entryRead);
     if (result != CONFIG_LOAD_OK)
     {
+        if (result == CONFIG_LOAD_INVALID) { NativeConfig_DisableSave(); }
         printf("[Config] Could not read config.ini (%s)\n", path);
         NativeConfig_ResetDisabledDeveloperHacks();
         return result;
@@ -916,7 +923,6 @@ ConfigLoadResult NativeConfig_Load(void)
     // not matter: developer hack options only take effect while the section is
     // enabled.
     NativeConfig_ResetDisabledDeveloperHacks();
-    if (NativeMigrator_IsFuture()) { s_futureBaseline = g_config; }
     for (int i = 0; i < g_numConfigEntries; i++)
     {
         if (entryRead[i]) { return CONFIG_LOAD_OK; }
@@ -986,6 +992,11 @@ static bool NativeConfig_SaveFuture(const char *path)
 
 static bool s_saveDisabled;
 
+bool NativeConfig_CanSave(void)
+{
+    return !s_saveDisabled;
+}
+
 void NativeConfig_DisableSave(void)
 {
     s_saveDisabled = true;
@@ -993,7 +1004,7 @@ void NativeConfig_DisableSave(void)
 
 void NativeConfig_Save(void)
 {
-    if (s_saveDisabled)
+    if (!NativeConfig_CanSave())
     {
         return;
     }

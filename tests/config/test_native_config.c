@@ -771,15 +771,38 @@ static void TestVersionedSettings(void)
 	const char metadata[] = "[Meta]\nversion = 4.0.0\n";
 	CTR_TEST_CHECK(SDL_SaveFile(path, metadata, strlen(metadata)) && NativeConfig_Load() == CONFIG_LOAD_NOT_FOUND &&
 	               !g_config.audioSaved, "metadata alone keeps first-run profile and audio behavior");
-	const char newer[] = "[Meta]\nversion = 4.10.0\n[Graphics]\nrenderer = Future\n[Unknown]\nextra = keep\n[General]\nskip_intro = false\n";
+	const char newer[] = "[Meta]\nversion = 4.10.0\n[Graphics]\nrenderer = Future\n[Unknown]\nextra = keep\n"
+	                     "[General]\nskip_intro = false\n[Language]\nretail_priority = ISO EU\naudio = French\ntext = Italian\n";
 	CTR_TEST_CHECK(SDL_SaveFile(path, newer, strlen(newer)) && NativeMigrator_Run(s_testBaseDir, s_testBaseDir) &&
 	               NativeMigrator_IsFuture() && NativeConfig_Load() == CONFIG_LOAD_OK, "a newer release opens normally");
+	CTR_TEST_CHECK(g_config.retailTextPriority == RETAIL_TEXT_PRIORITY_ISO_EU &&
+	               g_config.voiceLanguage == NATIVE_LANGUAGE_FRENCH && g_config.textLanguage == NATIVE_LANGUAGE_ITALIAN,
+	               "future file supplies the requested languages before disc checks");
+	g_config.retailTextPriority = RETAIL_TEXT_PRIORITY_EXPANDED;
+	g_config.voiceLanguage = NATIVE_LANGUAGE_ENGLISH;
+	g_config.textLanguage = NATIVE_LANGUAGE_ENGLISH;
+	NativeConfig_FinishStartup();
 	g_config.skipIntro = true;
 	NativeConfig_Save();
 	char *saved = SDL_LoadFile(path, NULL);
 	CTR_TEST_CHECK(saved && strstr(saved, "version = 4.10.0") && strstr(saved, "extra = keep") &&
 	               strstr(saved, "renderer = Future") && strstr(saved, "skip_intro = true") && !strstr(saved, "frame_rate"),
 	               "changing one option preserves future metadata and unsupported values");
+	CTR_TEST_CHECK(saved && strstr(saved, "retail_priority = ISO EU") && strstr(saved, "audio = French") &&
+	               strstr(saved, "text = Italian"), "saving another option leaves startup language fallbacks in memory");
+	SDL_free(saved);
+	g_config.voiceLanguage = NATIVE_LANGUAGE_ITALIAN;
+	NativeConfig_Save();
+	saved = SDL_LoadFile(path, NULL);
+	CTR_TEST_CHECK(saved && strstr(saved, "audio = Italian"), "intentional language changes still persist");
+	SDL_free(saved);
+	const char duplicate[] = "[Meta]\nversion = 4.0.0\n[Unknown]\nextra = keep\n[Meta]\nversion = 4.1.0\n";
+	CTR_TEST_CHECK(SDL_SaveFile(path, duplicate, strlen(duplicate)) && NativeMigrator_Run(s_testBaseDir, s_testBaseDir) &&
+	               NativeConfig_Load() == CONFIG_LOAD_INVALID && !NativeConfig_CanSave(),
+	               "the normal reader protects a later duplicate missed by the fast path");
+	NativeConfig_Save();
+	saved = SDL_LoadFile(path, NULL);
+	CTR_TEST_CHECK(saved && !strcmp(saved, duplicate), "ambiguous version prevents destructive saves");
 	SDL_free(saved);
 	SDL_RemovePath(path);
 }

@@ -547,6 +547,7 @@ void StateZero()
 	{
 		g_config.voiceLanguage = 1;
 	}
+	NativeConfig_FinishStartup();
 	GAMEPROG_NewGame_OnBoot();
 	gGT->overlayIndex_null_notUsed = 0;
 

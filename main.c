@@ -207,7 +207,9 @@ int main(int argc, char *argv[])
 
 	printf(NATIVE_LOG_PREFIX "Version: %s (%s)\n", NativeBuildInfo_GetVersion(), NativeBuildInfo_GetBuildId());
 	printf(NATIVE_LOG_PREFIX "Built with: " CC "\n");
-	if (!capturingPreview && !NativeMigrator_Run(NativeAssets_GetBaseDir(), NativeAssets_GetAssetDir()))
+	NativeBench_ConfigureFromArgs(argc, argv);
+	if (capturingPreview) { NativeConfig_DisableSave(); }
+	if (NativeConfig_CanSave() && !NativeMigrator_Run(NativeAssets_GetBaseDir(), NativeAssets_GetAssetDir()))
 	{
 		return NativeConsole_Return(1);
 	}
@@ -244,7 +246,7 @@ int main(int argc, char *argv[])
 	}
 #endif
 
-	NativeBench_ConfigureFromArgs(argc, argv);
+	NativeBench_ApplyOverrides();
 	NativeConfig_BeginRenderFrame();
 	if (capturingPreview)
 	{
@@ -252,7 +254,6 @@ int main(int argc, char *argv[])
 		g_config.skipIntro = true;
 		g_config.fullscreen = false;
 		g_config.aspectRatio = 0;
-		NativeConfig_DisableSave();
 		if (!NativeTrackPreview_Acquiring())
 		{
 			g_config.vsync = false;

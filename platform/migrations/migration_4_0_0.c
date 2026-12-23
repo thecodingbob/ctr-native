@@ -48,37 +48,54 @@ struct DiscPair
 	const char *bin, *cue;
 };
 
-static const char *FindName(char **names, const char *expected)
+static bool FindName(char **names, const char *expected, const char **match)
 {
+	const char *exact = NULL;
+	int count = 0;
+	*match = NULL;
 	for (int i = 0; names[i]; i++)
 	{
-		if (!SDL_strcasecmp(names[i], expected)) { return names[i]; }
+		if (SDL_strcasecmp(names[i], expected)) { continue; }
+		*match = names[i];
+		if (!SDL_strcmp(names[i], expected)) { exact = names[i]; }
+		count++;
 	}
-	return NULL;
+	if (count <= 1) { return true; }
+	fprintf(stderr, "[Migration] Multiple spellings of %s. %s\n", expected,
+	        exact ? "Using the exact name." : "Leaving the disc in place.");
+	*match = exact;
+	return exact != NULL;
 }
 
 static bool MoveDisc(const char *assets, const char *directory, char **names, struct DiscPair pair)
 {
-	const char *bin = FindName(names, pair.bin);
-	if (!bin) { return true; }
-	const char *files[] = {FindName(names, pair.cue), bin};
+	const char *bin, *cue;
+	if (!FindName(names, pair.bin, &bin) || !bin || !FindName(names, pair.cue, &cue)) { return true; }
+	const char *files[] = {cue, bin};
 	char src[SDL_arraysize(files)][NATIVE_DISC_IMAGE_PATH_MAX];
 	char dst[SDL_arraysize(files)][NATIVE_DISC_IMAGE_PATH_MAX];
-	if (!SDL_CreateDirectory(directory)) { return false; }
 	for (size_t i = 0; i < SDL_arraysize(files); i++)
 	{
 		if (!files[i]) { continue; }
 		NativeStr8 name = NativeStr8_FromCString(files[i]);
-		SDL_PathInfo info;
 		if (!NativePath_Join(src[i], sizeof(src[i]), NativeStr8_FromCString(assets), name) ||
-		    !NativePath_Join(dst[i], sizeof(dst[i]), NativeStr8_FromCString(directory), name) ||
-		    !SDL_GetPathInfo(src[i], &info) || info.type != SDL_PATHTYPE_FILE) { return false; }
-		if (SDL_GetPathInfo(dst[i], &info))
+		    !NativePath_Join(dst[i], sizeof(dst[i]), NativeStr8_FromCString(directory), name)) { return false; }
+		enum NativePathKind source = NativeExternalFile_Inspect(src[i]);
+		if (source == NATIVE_PATH_LINK)
+		{
+			fprintf(stderr, "[Migration] Leaving disc in place because %s is a link. Import the image manually.\n", src[i]);
+			return true;
+		}
+		if (source != NATIVE_PATH_REGULAR) { return false; }
+		enum NativePathKind target = NativeExternalFile_Inspect(dst[i]);
+		if (target == NATIVE_PATH_ERROR) { return false; }
+		if (target != NATIVE_PATH_MISSING)
 		{
 			fprintf(stderr, "[Migration] Keeping %s in place because %s exists\n", src[i], dst[i]);
 			return true;
 		}
 	}
+	if (!SDL_CreateDirectory(directory)) { return false; }
 	// Moving the cue first leaves the BIN discoverable if the second move fails.
 	for (size_t i = 0; i < SDL_arraysize(files); i++)
 	{
@@ -94,18 +111,19 @@ static bool MoveDisc(const char *assets, const char *directory, char **names, st
 static bool MoveDiscs(const char *assets)
 {
 	SDL_PathInfo info;
-	if (SDL_GetPathInfo(assets, &info))
+	if (!SDL_GetPathInfo(assets, &info))
 	{
-		char directory[NATIVE_DISC_IMAGE_PATH_MAX];
-		if (!NativePath_Join(directory, sizeof(directory), NativeStr8_FromCString(assets), NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY))) { return false; }
-		char **names = SDL_GlobDirectory(assets, "ctr-?.*", SDL_GLOB_CASEINSENSITIVE, NULL);
-		if (!names) { return false; }
-		bool ok = MoveDisc(assets, directory, names, (struct DiscPair){"ctr-u.bin", "ctr-u.cue"}) &&
-		          MoveDisc(assets, directory, names, (struct DiscPair){"ctr-e.bin", "ctr-e.cue"});
-		SDL_free(names);
-		if (!ok) { return false; }
+		return NativeExternalFile_Inspect(assets) == NATIVE_PATH_MISSING;
 	}
-	return true;
+	if (info.type != SDL_PATHTYPE_DIRECTORY) { return false; }
+	char directory[NATIVE_DISC_IMAGE_PATH_MAX];
+	if (!NativePath_Join(directory, sizeof(directory), NativeStr8_FromCString(assets), NATIVE_STR8_LIT(NATIVE_ROM_DIRECTORY))) { return false; }
+	char **names = SDL_GlobDirectory(assets, "ctr-?.*", SDL_GLOB_CASEINSENSITIVE, NULL);
+	if (!names) { return false; }
+	bool ok = MoveDisc(assets, directory, names, (struct DiscPair){"ctr-u.bin", "ctr-u.cue"}) &&
+	          MoveDisc(assets, directory, names, (struct DiscPair){"ctr-e.bin", "ctr-e.cue"});
+	SDL_free(names);
+	return ok;
 }
 
 const struct Migration Migration400 = {

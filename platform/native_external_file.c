@@ -14,10 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(_WIN32)
+#include <platform/native_win32.h>
 #include <io.h>
 #include <wchar.h>
 #include <sys/stat.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -103,6 +105,28 @@ static wchar_t *NativeExternalFile_WidePath(const char *path)
 	return (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", path, strlen(path) + 1);
 }
 #endif
+
+enum NativePathKind NativeExternalFile_Inspect(const char *path)
+{
+#if defined(_WIN32)
+	wchar_t *wide = NativeExternalFile_WidePath(path);
+	if (!wide) { return NATIVE_PATH_ERROR; }
+	DWORD attributes = GetFileAttributesW(wide);
+	DWORD error = GetLastError();
+	SDL_free(wide);
+	if (attributes == INVALID_FILE_ATTRIBUTES)
+	{
+		return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? NATIVE_PATH_MISSING : NATIVE_PATH_ERROR;
+	}
+	if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) { return NATIVE_PATH_LINK; }
+	return attributes & FILE_ATTRIBUTE_DIRECTORY ? NATIVE_PATH_OTHER : NATIVE_PATH_REGULAR;
+#else
+	struct stat info;
+	if (lstat(path, &info) != 0) { return errno == ENOENT ? NATIVE_PATH_MISSING : NATIVE_PATH_ERROR; }
+	if (S_ISLNK(info.st_mode)) { return NATIVE_PATH_LINK; }
+	return S_ISREG(info.st_mode) ? NATIVE_PATH_REGULAR : NATIVE_PATH_OTHER;
+#endif
+}
 
 FILE *NativeExternalFile_CreateExclusive(const char *path)
 {

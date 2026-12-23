@@ -1,3 +1,8 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <shared/ctr_test_scratch.h>
 #include <platform/migrations/native_migrator.h>
 #include <platform/native_external_file.h>
@@ -149,6 +154,72 @@ static void TestReusableRules(void)
 	               Contains("config.ini", "mode = alternative"), "release components compare numerically");
 }
 
+static void TestAssetErrors(void)
+{
+	Reset();
+	Write("config.ini", "[Meta]\nversion = 3.12.0\n");
+	if (!SDL_RemovePath(assets)) { CtrTest_Bail("cannot replace assets directory"); }
+	Write("assets", "not a directory");
+	CTR_TEST_CHECK(!NativeMigrator_Run(root, assets) && Contains("config.ini", "3.12.0"),
+	               "an unusable assets path does not advance the version");
+	SDL_RemovePath(assets);
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && Contains("config.ini", "4.0.0"),
+	               "a genuinely missing assets directory needs no moves");
+}
+
+#if !defined(_WIN32)
+static void TestPosixDiscs(void)
+{
+	Reset();
+	Write("config.ini", "[Meta]\nversion = 3.12.0\n");
+	Write("disc.bin", "original");
+	Write("assets/ctr-u.cue", "cue");
+	Write("assets/ctr-e.bin", "eu");
+	Write("disc.cue", "partner");
+	if (symlink("../disc.bin", Path("assets/ctr-u.bin")) || symlink("../disc.cue", Path("assets/ctr-e.cue")))
+	{
+		CtrTest_Bail("cannot create relative disc links");
+	}
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && Contains("assets/ctr-u.bin", "original") &&
+	               Exists("assets/ctr-u.cue") && Exists("assets/ctr-e.bin") && Contains("assets/ctr-e.cue", "partner") &&
+	               !Exists("assets/ROMS"), "a relative link in either half leaves both files in place");
+	unlink(Path("assets/ctr-u.bin"));
+	unlink(Path("assets/ctr-e.cue"));
+
+	Reset();
+	Write("config.ini", "[Meta]\nversion = 3.12.0\n");
+	Write("assets/ctr-u.bin", "us");
+	Write("assets/CTR-U.BIN", "other");
+	Write("assets/ctr-u.cue", "correct");
+	Write("assets/CTR-U.CUE", "different");
+	Write("assets/Ctr-E.bin", "one");
+	Write("assets/CTR-E.BIN", "two");
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && Contains("assets/ROMS/ctr-u.bin", "us") &&
+	               Contains("assets/ROMS/ctr-u.cue", "correct") && Contains("assets/CTR-U.BIN", "other") &&
+	               Contains("assets/CTR-U.CUE", "different"), "exact legacy names win over case variants");
+	CTR_TEST_CHECK(Exists("assets/Ctr-E.bin") && Exists("assets/CTR-E.BIN"),
+	               "ambiguous variants without an exact match stay in place");
+
+	Reset();
+	Write("config.ini", "[Meta]\nversion = 3.12.0\n");
+	Write("assets/ctr-u.bin", "us");
+	if (geteuid() != 0)
+	{
+		if (chmod(assets, 0) != 0) { CtrTest_Bail("cannot restrict test directory"); }
+		bool migrated = NativeMigrator_Run(root, assets);
+		if (chmod(assets, 0700) != 0) { CtrTest_Bail("cannot restore test directory"); }
+		CTR_TEST_CHECK(!migrated && Contains("config.ini", "3.12.0") && Exists("assets/ctr-u.bin"),
+		               "an unreadable assets directory keeps migration pending");
+	}
+	if (symlink("loop", Path("loop"))) { CtrTest_Bail("cannot create looping path"); }
+	CTR_TEST_CHECK(!NativeMigrator_Run(root, Path("loop/assets")) && Contains("config.ini", "3.12.0"),
+	               "a failed directory lookup is distinct from a missing directory");
+	unlink(Path("loop"));
+	CTR_TEST_CHECK(NativeMigrator_Run(root, assets) && Contains("assets/ROMS/ctr-u.bin", "us"),
+	               "restoring access retries the pending move");
+}
+#endif
+
 static void TestDiscs(void)
 {
 	Reset();
@@ -185,6 +256,10 @@ int main(void)
 	TestVersionFastPath();
 	TestOptions();
 	TestReusableRules();
+	TestAssetErrors();
+#if !defined(_WIN32)
+	TestPosixDiscs();
+#endif
 	TestDiscs();
 	NativeExternalFile_RemoveTree(root);
 	return CtrTest_Summary();

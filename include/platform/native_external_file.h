@@ -6,6 +6,17 @@
 #include <stdio.h>
 
 struct NativeExternalFile;
+enum NativePathKind
+{
+	NATIVE_PATH_ERROR,
+	NATIVE_PATH_MISSING,
+	NATIVE_PATH_LINK,
+	NATIVE_PATH_REGULAR,
+	NATIVE_PATH_OTHER
+};
+
+// Inspect the entry itself so moving a relative link cannot silently change its target.
+enum NativePathKind NativeExternalFile_Inspect(const char *path);
 struct NativeExternalFile *NativeExternalFile_Open(const char *path);
 size_t NativeExternalFile_Size(const struct NativeExternalFile *file);
 size_t NativeExternalFile_SectorBytes(const struct NativeExternalFile *file);

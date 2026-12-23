@@ -192,6 +192,8 @@ static inline void NativeConfig_BeginRenderFrame(void)
 }
 
 void NativeConfig_Save(void);
+bool NativeConfig_CanSave(void);
+void NativeConfig_FinishStartup(void);
 // Makes saving a no-op, for a run whose settings are only borrowed.
 void NativeConfig_DisableSave(void);
 void NativeConfig_ApplyDependencies(const ConfigEntry *changedEntry);
