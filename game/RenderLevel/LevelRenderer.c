@@ -356,9 +356,11 @@ static void RenderLevel_DrawMesh(const struct LevelView *view)
 		RenderLevel_DrawClassic(view);
 	}
 	LevelPositions_End();
+	const unsigned starDepth = (view->game->renderFlags & RENDER_FLAG_STARS) && view->game->stars.numStars
+	                               ? view->game->stars.distance : 0;
 	for (int i = 0; i < view->players; i++)
 	{
-		LevelOrder_End(i, view->game->pushBuffer[i].ptrOT);
+		LevelOrder_End(i, view->game->pushBuffer[i].ptrOT, starDepth);
 	}
 	drawingMesh = NULL;
 	preparedSurfaces = NULL;

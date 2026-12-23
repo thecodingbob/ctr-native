@@ -234,6 +234,10 @@ static struct DrawLevelOvr1PScratchVertex *DrawLevelOvr1P_TerminalClipVertex(int
 static void DrawLevelOvr1P_SetActiveDrawOrderLow(const struct QuadBlock *block)
 {
 	DrawLevelOvr1P_Scratch()->drawOrderOrHeader = block->draw_order_low;
+	if (drawingMesh && LevelOrder_Exterior(block))
+	{
+		DrawLevelOvr1P_Scratch()->drawOrderOrHeader |= QUADBLOCK_DRAW_ORDER_LOW_DOUBLE_SIDED;
+	}
 }
 
 static u32 DrawLevelOvr1P_GetActiveDrawOrderLow(void)
@@ -7980,8 +7984,9 @@ static bool DrawLevelOvr1P_SubmitSurface(struct PushBuffer *pb, struct PrimMem *
 		*transitionRepeat = repeat;
 		return false;
 	}
-	const bool first = result.first;
-	const bool second = result.second;
+	const bool exterior = !result.outside && LevelOrder_Exterior(block);
+	const bool first = result.first || exterior;
+	const bool second = result.second || exterior;
 	if (!first && !second)
 	{
 #if defined(CTR_DIAGNOSTICS)
@@ -8565,13 +8570,14 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 #if defined(CTR_DIAGNOSTICS)
 	residentMesh.animatedTextures += surface->animatedTexture;
 #endif
+	const bool both = surface->doubleSided || LevelOrder_Exterior(block);
 	for (int face = 0; face < 4; face++)
 	{
 		const int *corners = sDrawLevelOvr1PGridFaceIndices[face];
 		const SVec3 *anchor = &vertices[indices[corners[1]]].pos;
 		const double *eye = residentMesh.surfaceView.eye;
-		bool first = surface->doubleSided || LevelSurface_Front(surface->gridNormal[face][0], eye, anchor);
-		bool second = surface->doubleSided || LevelSurface_Front(surface->gridNormal[face][1], eye, anchor);
+		bool first = both || LevelSurface_Front(surface->gridNormal[face][0], eye, anchor);
+		bool second = both || LevelSurface_Front(surface->gridNormal[face][1], eye, anchor);
 		if (!first && !second)
 		{
 			continue;
