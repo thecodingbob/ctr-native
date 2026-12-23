@@ -409,6 +409,20 @@ int NativeRenderer_InitialiseRender(char *windowName, int width, int height, int
 		return 0;
 	}
 
+	if (fullscreen && !s_hiddenWindow && !g_config.skipIntro)
+	{
+		// The driver can switch presentation modes on the fourth fullscreen swap.
+		// Let that happen on black before the first title card is visible.
+		enum { FULLSCREEN_WARMUP_FRAMES = 4 };
+		const GLfloat black[] = {0, 0, 0, 1};
+		NativeRenderer_UpdateSwapIntervalState(g_config.vsync ? 1 : 0);
+		for (int frame = 0; frame < FULLSCREEN_WARMUP_FRAMES; frame++)
+		{
+			glClearBufferfv(GL_COLOR, 0, black);
+			NativeRenderer_SwapWindow(0);
+		}
+	}
+
 	return 1;
 }
 

@@ -589,7 +589,6 @@ void StateZero()
 			LOAD_VramFile(sdata->ptrBigfile1, 0x1fd, NULL, &vramSize, -1);
 			MainInit_VRAMDisplay();
 		}
-		Platform_EndIntro();
 
 		// \SOUNDS\KART.HWL;1
 		// NOTE(aalhendi): ASM-verified NTSC-U 926 0x8003c8e0-0x8003c928 for startup HOWL/music/XA setup.
@@ -618,7 +617,10 @@ void StateZero()
 			// this loop spins. Native owns VBlank in VSync(), so pump it here.
 			VSync(0);
 			CDSYS_XAPauseAtEnd();
+			// Keep the swapchain current throughout the voice-over, as on the copyright page.
+			Platform_RepeatIntro();
 		}
+		Platform_EndIntro();
 	}
 
 	DecalGlobal_Clear(gGT);
