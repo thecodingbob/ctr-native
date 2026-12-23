@@ -175,7 +175,7 @@ void cseq_opcode05_noteon(struct SongSeq *seq)
 
 	howl_InitChannelAttr_Music(seq, &attr, currNote[1], currNote[2]);
 
-	stats = Channel_AllocSlot(HOWL_CHANNEL_UPDATE_ALL_ATTRS, &attr);
+	stats = Channel_AllocSlot(HOWL_CHANNEL_TYPE_MUSIC, HOWL_CHANNEL_UPDATE_ALL_ATTRS, &attr);
 
 	if (stats == 0)
 	{
@@ -184,7 +184,6 @@ void cseq_opcode05_noteon(struct SongSeq *seq)
 
 	stats->flags |= 0xe;
 
-	stats->type = HOWL_CHANNEL_TYPE_MUSIC;
 	stats->unk2 = 0;
 
 	// dang, what?

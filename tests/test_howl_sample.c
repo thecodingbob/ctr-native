@@ -172,7 +172,7 @@ struct ChannelStats *Channel_AllocSlot_AntiSpam(u16 sound, u8 antiSpam, int flag
 	(void)sound; (void)antiSpam;
 	s_previewUIAudio = sdata->chaosRuntime.audioOwner == CHAOS_AUDIO_UI;
 	s_previewSound = sound;
-	s_channel = (struct ChannelStats){ .flags = 1 };
+	s_channel = (struct ChannelStats){ .flags = 1, .type = HOWL_CHANNEL_TYPE_OTHER_FX };
 	LIST_Clear(&sdata->channelTaken);
 	LIST_Clear(&sdata->channelFree);
 	LIST_AddBack(&sdata->channelTaken, &s_channel.link.item);
@@ -216,7 +216,22 @@ int CseqMusic_Start(u16 song, int p2, struct SongSet *set, int p4, int p5)
 	return 0;
 }
 u32 Music_GetHighestSongPlayIndex(void) { return 0; }
-void Channel_ParseSongToChannels(void) {}
+static void (*s_musicTick)(void);
+static int s_songTicks;
+static bool s_songFrozen;
+
+bool NativeAudio_SyncMusic(void (*tick)(void))
+{
+	s_musicTick = tick;
+	return false;
+}
+bool Chaos_IsTimeStopped(void) { return s_freezeAudio; }
+bool Chaos_IsMenuPreviewSong(const struct Song *song) { return song == &sdata->songPool[1]; }
+void Channel_ParseSongToChannels(const bool *frozen)
+{
+	s_songTicks++;
+	s_songFrozen = frozen[0] && !frozen[1];
+}
 void Channel_UpdateChannels(void) {}
 void Channel_DestroyAll_LowLevel(int opt, b32 keepMusic, u8 type)
 {
@@ -375,6 +390,20 @@ int main(void)
 	CTR_TEST_CHECK_EQ(s_channel.timeLeft, 5, "resume advances only one ordinary audio tick");
 	howl_PlayAudio_Update();
 	CTR_TEST_CHECK(sdata->channelTaken.first == NULL, "a resumed sound returns its channel when its remaining lifetime expires");
+	CTR_TEST_SECTION("music follows the mixer and uses the published freeze state");
+	struct CseqHeader header = {0};
+	sdata->ptrCseqHeader = &header;
+	s_freezeAudio = true;
+	howl_PlayAudio_Update();
+	CTR_TEST_CHECK(s_musicTick && !s_songTicks, "VBlank registers live playback without advancing the song");
+	s_freezeAudio = false;
+	if (s_musicTick)
+	{
+		s_musicTick();
+	}
+	CTR_TEST_CHECK(s_songTicks == 1 && s_songFrozen, "the mixer uses the captured time stop and exempts the menu preview");
+	howl_Disable();
+	CTR_TEST_CHECK(!s_musicTick, "disabling HOWL detaches the callback");
 	CTR_TEST_SECTION("options slider playback uses human audio context without leaking it");
 	Reset();
 	struct OtherFX previewEffects[0x49];

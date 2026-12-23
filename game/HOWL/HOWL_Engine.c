@@ -37,12 +37,11 @@ b32 EngineAudio_InitOnce(u32 soundID, u32 flags)
 
 	Smart_EnterCriticalSection();
 
-	channel = Channel_AllocSlot(HOWL_CHANNEL_UPDATE_ALL_ATTRS, &channelAttr);
+	channel = Channel_AllocSlot(HOWL_CHANNEL_TYPE_ENGINE_FX, HOWL_CHANNEL_UPDATE_ALL_ATTRS, &channelAttr);
 
 	// if channel was found
 	if (channel != 0)
 	{
-		channel->type = HOWL_CHANNEL_TYPE_ENGINE_FX;
 		channel->unk2 = 0;
 		channel->echo = echo;
 		channel->vol = volume;

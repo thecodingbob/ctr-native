@@ -1,4 +1,5 @@
 #include <common.h>
+#include <platform/native_audio.h>
 
 #define HOWL_AUDIO_ENABLED   sdata->boolAudioEnabled
 #define HOWL_STEREO          sdata->boolStereoEnabled
@@ -21,6 +22,7 @@ b32 howl_Disable(void)
 		return 0;
 	}
 
+	NativeAudio_SyncMusic(NULL);
 	HOWL_AUDIO_ENABLED = 0;
 	return 1;
 }
@@ -199,8 +201,7 @@ s32 howl_VolumeGet(s32 type)
 
 void howl_VolumeSet(s32 type, u8 vol)
 {
-	// Only changed sliders refresh active channels; store the new gain before
-	// entering the audio critical section, and leave it once after the walk.
+	// Publish gain and channel attributes together.
 	switch ((u32)type)
 	{
 	case HOWL_VOLUME_TYPE_FX:
@@ -209,8 +210,8 @@ void howl_VolumeSet(s32 type, u8 vol)
 		{
 			return;
 		}
-		HOWL_VOLUME_FX = vol;
 		Smart_EnterCriticalSection();
+		HOWL_VOLUME_FX = vol;
 		UpdateChannelVol_EngineFX_All();
 		break;
 	}
@@ -220,8 +221,8 @@ void howl_VolumeSet(s32 type, u8 vol)
 		{
 			return;
 		}
-		HOWL_VOLUME_MUSIC = vol;
 		Smart_EnterCriticalSection();
+		HOWL_VOLUME_MUSIC = vol;
 		UpdateChannelVol_Music_All();
 		break;
 	}
@@ -231,8 +232,8 @@ void howl_VolumeSet(s32 type, u8 vol)
 		{
 			return;
 		}
-		HOWL_VOLUME_VOICE = vol;
 		Smart_EnterCriticalSection();
+		HOWL_VOLUME_VOICE = vol;
 		UpdateChannelVol_OtherFX_All();
 		break;
 	}
@@ -252,7 +253,9 @@ s32 howl_ModeGet(void)
 
 void howl_ModeSet(s32 newMode)
 {
+	Smart_EnterCriticalSection();
 	HOWL_STEREO = newMode;
+	Smart_ExitCriticalSection();
 }
 
 void OptionsMenu_TestSound(s32 newRow, b32 newBoolPlay)

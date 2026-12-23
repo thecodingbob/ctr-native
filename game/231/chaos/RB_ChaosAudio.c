@@ -99,7 +99,9 @@ void Chaos_TagAudioChannel(struct ChannelStats *channel)
 {
 	if (channel->channelID < len(sdata->chaosAudioChannels))
 	{
-		sdata->chaosAudioChannels[channel->channelID] = sdata->chaosRuntime.audioOwner;
+		// Mixer-created notes never inherit the game thread's current effect owner.
+		sdata->chaosAudioChannels[channel->channelID] =
+		channel->type == HOWL_CHANNEL_TYPE_MUSIC ? CHAOS_AUDIO_WORLD : sdata->chaosRuntime.audioOwner;
 	}
 }
 
@@ -220,6 +222,7 @@ void Chaos_UpdateAudioMix(void)
 {
 	u32 paused = 0;
 	u32 muted = 0;
+	Smart_EnterCriticalSection();
 	for (const struct ChannelStats *channel = (const struct ChannelStats *)sdata->channelTaken.first;
 	     channel != NULL; channel = channel->link.links.next)
 	{
@@ -243,6 +246,7 @@ void Chaos_UpdateAudioMix(void)
 	}
 	NativeAudio_SetPausedVoices(paused, Chaos_IsTimeStopped() && Chaos_ShouldFreezeAudioOwner(sdata->chaosRuntime.xaOwner));
 	NativeAudio_SetMutedVoices(muted, Chaos_IsSilentMovie() || Chaos_IsGhostOwner(sdata->chaosRuntime.xaOwner));
+	Smart_ExitCriticalSection();
 }
 
 void Chaos_PlayTimeEffectSound(int sound)

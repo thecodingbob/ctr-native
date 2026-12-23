@@ -4,6 +4,12 @@
 #include <macros.h>
 #include <psx/libspu.h>
 
+// Recursive stream lock shared with the mixer and SPU operations.
+void NativeAudio_LockOutput(void);
+void NativeAudio_UnlockOutput(void);
+// Returns true for game-driven ticks (deterministic playback or no device).
+bool NativeAudio_SyncMusic(void (*tick)(void));
+
 // Starts opening the output device in the background, ahead of NativeAudio_SpuInit.
 void NativeAudio_BeginOpenDevice(void);
 void NativeAudio_BeginVoicePreload(void);

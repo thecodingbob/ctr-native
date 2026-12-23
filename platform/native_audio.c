@@ -1,5 +1,6 @@
 #include <macros.h>
 #include <platform/native_audio.h>
+#include <platform/graphics/native_frame_clock.h>
 #include <platform/native_assets.h>
 #include <platform/native_task.h>
 #include <platform/native_xa_table.h>
@@ -165,6 +166,8 @@ struct NativeAudioOutput
 	SDL_AudioDeviceID device;
 	SDL_AudioStream *stream;
 	b32 deterministicRenderMode;
+	void (*musicTick)(void);
+	u64 musicPhase;
 	s16 scheduledPcm[NATIVE_AUDIO_SCHEDULED_QUEUE_FRAMES * NATIVE_AUDIO_CHANNELS];
 	int scheduledReadFrame;
 	int scheduledFrameCount;
@@ -391,7 +394,7 @@ internal b32 NativeAudio_OutputOpen(void)
 	return s_audio.output.stream != NULL;
 }
 
-internal void NativeAudio_LockOutput(void)
+void NativeAudio_LockOutput(void)
 {
 	if (s_audio.output.stream != NULL)
 	{
@@ -399,7 +402,7 @@ internal void NativeAudio_LockOutput(void)
 	}
 }
 
-internal void NativeAudio_UnlockOutput(void)
+void NativeAudio_UnlockOutput(void)
 {
 	if (s_audio.output.stream != NULL)
 	{
@@ -1590,6 +1593,8 @@ internal int NativeAudio_ValidateReverbSnapshot(const struct NativeAudioReverbSt
 
 internal void NativeAudio_ClearOutputQueueNoLock(void)
 {
+	s_audio.output.musicPhase = 0;
+	s_audio.output.musicTick = NULL;
 	s_audio.output.scheduledReadFrame = 0;
 	s_audio.output.scheduledFrameCount = 0;
 
@@ -2388,6 +2393,49 @@ internal int NativeAudio_DrainRenderedFramesNoLock(s16 *out, int frameCount)
 	return framesDrained;
 }
 
+// Use the same NTSC rate as the host VBlank clock, without rounding each tick.
+#define NATIVE_MUSIC_PERIOD (NATIVE_AUDIO_SAMPLE_RATE * NATIVE_VBLANK_GPU_CYCLES)
+
+bool NativeAudio_SyncMusic(void (*tick)(void))
+{
+	struct NativeAudioOutput *output = &s_audio.output;
+	NativeAudio_LockOutput();
+	bool gameDriven = !output->stream || output->deterministicRenderMode;
+	if (gameDriven)
+	{
+		tick = NULL;
+	}
+	if (tick != output->musicTick)
+	{
+		output->musicTick = tick;
+		output->musicPhase = tick ? NATIVE_MUSIC_PERIOD : 0;
+	}
+	NativeAudio_UnlockOutput();
+	return gameDriven;
+}
+
+static int NativeAudio_MusicChunkNoLock(int frames)
+{
+	struct NativeAudioOutput *output = &s_audio.output;
+	if (!output->musicTick)
+	{
+		return frames;
+	}
+	if (output->musicPhase >= NATIVE_MUSIC_PERIOD)
+	{
+		output->musicPhase -= NATIVE_MUSIC_PERIOD;
+		output->musicTick();
+	}
+	u64 remaining = NATIVE_MUSIC_PERIOD - output->musicPhase;
+	int untilTick = (int)((remaining + NATIVE_GPU_CLOCK_HZ - 1) / NATIVE_GPU_CLOCK_HZ);
+	if (frames > untilTick)
+	{
+		frames = untilTick;
+	}
+	output->musicPhase += frames * NATIVE_GPU_CLOCK_HZ;
+	return frames;
+}
+
 internal void SDLCALL NativeAudio_StreamCallback(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount)
 {
 	const int frameBytes = (int)sizeof(s16) * NATIVE_AUDIO_CHANNELS;
@@ -2427,6 +2475,7 @@ internal void SDLCALL NativeAudio_StreamCallback(void *userdata, SDL_AudioStream
 		}
 		else
 		{
+			chunkFrames = NativeAudio_MusicChunkNoLock(chunkFrames);
 			framesReady = NativeAudio_RenderFramesNoLock(out, chunkFrames);
 			if (framesReady < chunkFrames)
 			{

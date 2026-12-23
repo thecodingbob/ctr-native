@@ -321,7 +321,9 @@ bool Bank_EnsureOtherFX(u16 soundID)
 	{
 		return false;
 	}
+	Smart_EnterCriticalSection();
 	sample->spuAddr = sdata->audioAllocPtr;
+	Smart_ExitCriticalSection();
 	Bank_CacheCommit(size);
 	return true;
 }

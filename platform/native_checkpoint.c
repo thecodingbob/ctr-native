@@ -1,4 +1,5 @@
 #include "platform/native_checkpoint.h"
+#include <platform/native_audio.h>
 
 #include <common.h>
 #include <game/233/ExpandedCredits.h>
@@ -2221,7 +2222,7 @@ int NativeCheckpoint_GetSize(void)
 	return (int)header.size;
 }
 
-int NativeCheckpoint_Capture(void *dst, int dstSize)
+static int NativeCheckpoint_CaptureLocked(void *dst, int dstSize)
 {
 	struct NativeCheckpointHeader header;
 	u8 *bytes = (u8 *)dst;
@@ -2261,6 +2262,15 @@ int NativeCheckpoint_Capture(void *dst, int dstSize)
 	return (int)header.size;
 }
 
+int NativeCheckpoint_Capture(void *dst, int dstSize)
+{
+	// Keep the resident HOWL lists and SPU voices at the same sample boundary.
+	NativeAudio_LockOutput();
+	int size = NativeCheckpoint_CaptureLocked(dst, dstSize);
+	NativeAudio_UnlockOutput();
+	return size;
+}
+
 int NativeCheckpoint_Restore(const void *src, int srcSize)
 {
 	const struct NativeCheckpointHeader *header = (const struct NativeCheckpointHeader *)src;
@@ -2282,6 +2292,8 @@ int NativeCheckpoint_Restore(const void *src, int srcSize)
 	// Stop writes to the outgoing arena before replacing it and the driver selections.
 	LOAD_FinishCharacterModelBuilds();
 
+	// The next HOWL update rebinds music after all song pointers are relocated.
+	NativeAudio_SyncMusic(NULL);
 	// Snapshot pristine overlay defaults before restored regions overwrite them.
 	// Also reset uncaptured state, such as the credits position prefix.
 	OVR230_ResetRuntimeState();

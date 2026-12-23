@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define NATIVE_VBLANK_GPU_CYCLES 897619ull // 3413 * 263
+#define NATIVE_GPU_CLOCK_HZ      53693175ull
+
 // Deadlines live in performance-counter units. Keep the fractional carry
 // across frames so non-integer refresh rates never accumulate rounding error.
 struct NativeFrameClock
