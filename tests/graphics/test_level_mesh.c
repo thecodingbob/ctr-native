@@ -431,6 +431,39 @@ static void TestProjectedFaces(void)
 	gCTRNativeScratchpadBase = NULL;
 }
 
+static void TestHubRamp(void)
+{
+	CTR_TEST_SECTION("Hub ramp backing meets the flat floor in the render copy");
+	struct LevVertex vertices[18] = {0}, copy[18];
+	struct QuadBlock blocks[] = {
+	    {.quadFlags = QUADBLOCK_FLAG_GROUND, .draw_order_low = QUADBLOCK_DRAW_ORDER_LOW_DOUBLE_SIDED | 15},
+	    {.quadFlags = QUADBLOCK_FLAG_GROUND},
+	};
+	static const int x[] = {0, 2, 0, 2, 1, 0, 1, 2, 1};
+	static const int z[] = {0, 0, 2, 2, 0, 1, 1, 1, 2};
+	for (int i = 0; i < 9; i++)
+	{
+		blocks[0].index[i] = i;
+		blocks[1].index[i] = 9 + i;
+		vertices[i].pos = (SVec3){x[i] * 100, 959 + z[i] * 90, z[i] * 100};
+		vertices[9 + i].pos = (SVec3){200 - x[i] * 100, 960, -z[i] * 100};
+	}
+	struct mesh_info source = {.ptrQuadBlockArray = blocks, .numQuadBlock = len(blocks),
+	                           .ptrVertexArray = vertices, .numVertex = len(vertices)};
+	struct Level level = {0};
+	struct LevelMesh mesh = {0};
+	CTR_TEST_CHECK(LevelMesh_Build(&mesh, &level, &source), "build ramp and floor");
+	memcpy(copy, vertices, sizeof(copy));
+	LevelMesh_JoinHubFloors(&mesh, &source, copy);
+	CTR_TEST_CHECK(copy[0].pos.y == 960 && copy[1].pos.y == 960 && copy[4].pos.y == 960 &&
+	               vertices[0].pos.y == 959 && copy[6].pos.y == vertices[6].pos.y, "join only the reversed shared edge");
+	vertices[13].pos.x += 8;
+	memcpy(copy, vertices, sizeof(copy));
+	LevelMesh_JoinHubFloors(&mesh, &source, copy);
+	CTR_TEST_CHECK(!memcmp(copy, vertices, sizeof(copy)), "different midpoints keep separate surfaces");
+	LevelMesh_Free(&mesh);
+}
+
 static void TestWarpPadGround(void)
 {
 	CTR_TEST_SECTION("Lost Ruins warp pad spans four floor blocks");
@@ -587,6 +620,7 @@ int main(void)
 	TestWallOverlays();
 	TestPadOverlay();
 	TestWarpPadGround();
+	TestHubRamp();
 	CTR_TEST_SECTION("Foreground signs keep their authored priority across LODs");
 	struct QuadBlock sign = {.draw_order_low = 0xfc, .draw_order_high = 0xfcfcfcfc};
 	struct NativeLevelCommand panel = {.corners = {0, 24, 2, 3}};
@@ -626,8 +660,12 @@ int main(void)
 	tunnel.draw_order_low = 0x0180410a;
 	tunnel.draw_order_high = 0x0a0a0a0a;
 	LevelFaces_ApplyPriority(&wall, &tunnel);
-	CTR_TEST_CHECK(wall.corners[0] == NATIVE_LEVEL_BACKGROUND && wall.corners[1] == (7 << NATIVE_LEVEL_PRIORITY_SHIFT),
-	               "Gem Stone Valley's one-sided ceiling stays behind the five-slot transition surface");
+	CTR_TEST_CHECK(wall.corners[0] == NATIVE_LEVEL_BACKGROUND && wall.corners[1] == (6 << NATIVE_LEVEL_PRIORITY_SHIFT),
+	               "hub lining stays behind the five-slot transition surface");
+	struct NativeLevelCommand backing = {0};
+	struct QuadBlock ice = {.draw_order_low = 0x8398850f, .draw_order_high = 0x0f0f0f0f};
+	LevelFaces_ApplyPriority(&backing, &ice);
+	CTR_TEST_CHECK(backing.corners[1] > wall.corners[1], "Glacier Park backdrop stays behind the lining");
 	wall = (struct NativeLevelCommand){0};
 	tunnel.draw_order_high = 0;
 	LevelFaces_ApplyPriority(&wall, &tunnel);

@@ -185,10 +185,24 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 	CTR_STATIC_ASSERT(sizeof(struct LevVertex) == 16);
 	CTR_STATIC_ASSERT(offsetof(struct LevVertex, color_hi) == 8);
 	residentVertices = malloc(vertexBytes);
-	bool ready = residentVertices && NativeRenderer_UploadLevelMesh(source->ptrVertexArray, vertexBytes, mesh.indices, indexBytes);
-	if (ready)
+	if (residentVertices)
 	{
 		memcpy(residentVertices, source->ptrVertexArray, vertexBytes);
+		if ((view->game->gameMode1 & ADVENTURE_ARENA) && !view->level->numWaterVertices && !view->level->numSCVert)
+		{
+			LevelMesh_JoinHubFloors(&mesh, source, residentVertices);
+		}
+		if (mesh.joinedFloors)
+		{
+			for (int i = 0; i < source->numQuadBlock; i++)
+			{
+				LevelSurface_Build(&mesh.surfaces[i], residentVertices, mesh.indices[i]);
+			}
+		}
+	}
+	bool ready = residentVertices && NativeRenderer_UploadLevelMesh(residentVertices, vertexBytes, mesh.indices, indexBytes);
+	if (ready)
+	{
 #if defined(CTR_DIAGNOSTICS)
 		int repeated = 0;
 #endif
@@ -324,7 +338,19 @@ static void RenderLevel_DrawMesh(const struct LevelView *view)
 	}
 	drawingMesh = view->mesh;
 	LevelPositions_Begin(MainDB_GetClipSize(view->game->levelID, view->players) * sizeof(u32), view->players);
-	RenderLevel_DrawClassic(view);
+	// Clipped and subdivided faces must read the same positions as the GPU.
+	if (residentMesh.joinedFloors)
+	{
+		struct mesh_info mesh = *view->mesh;
+		mesh.ptrVertexArray = residentVertices;
+		struct LevelView joined = *view;
+		joined.mesh = &mesh;
+		RenderLevel_DrawClassic(&joined);
+	}
+	else
+	{
+		RenderLevel_DrawClassic(view);
+	}
 	LevelPositions_End();
 	for (int i = 0; i < view->players; i++)
 	{

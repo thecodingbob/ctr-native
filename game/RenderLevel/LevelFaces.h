@@ -104,6 +104,12 @@ static inline void LevelFaces_ApplyPriority(struct NativeLevelCommand *cmd, cons
 				bias = value;
 			}
 		}
+		// Hub transitions stack floor, lining and backdrop at orders 5, 10 and 15.
+		// Reserve the last encoded slot for the backdrop instead of tying 10 and 15.
+		if ((GAME_TRACKER->gameMode1 & ADVENTURE_ARENA) && bias <= 10 && bias > 5)
+		{
+			bias = 6;
+		}
 		cmd->corners[0] |= NATIVE_LEVEL_BACKGROUND;
 	}
 	else if (order > 0)

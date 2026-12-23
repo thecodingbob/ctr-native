@@ -15,6 +15,7 @@ struct LevelMesh
 	LevelBlockIndices *indices;
 	int *extendedFaces;
 	bool *animated;
+	bool joinedFloors;
 	struct LevelSurface *surfaces;
 	struct LevelSurfaceView surfaceView;
 #if defined(CTR_DIAGNOSTICS)
@@ -162,6 +163,71 @@ static inline void LevelMesh_FindWallOverlays(struct LevelMesh *mesh, const stru
 			{
 				wall->behindOverlay = true;
 				break;
+			}
+		}
+	}
+}
+
+static inline bool LevelMesh_MatchingEdge(const struct LevVertex *vertices, const u16 *ramp, const int *a,
+                                          const u16 *floor, const int *b, bool reverse)
+{
+	for (int k = 0; k < 3; k++)
+	{
+		const SVec3 p = vertices[ramp[a[k]]].pos;
+		const SVec3 q = vertices[floor[b[reverse ? 2 - k : k]]].pos;
+		if (p.y + 1 != q.y || abs(p.x - q.x) > 1 || abs(p.z - q.z) > 1)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// The dark backing of a hub ramp can end one unit below the adjoining floor.
+// Match the complete edge, including its subdivision point, in the render copy.
+static inline void LevelMesh_JoinHubFloors(struct LevelMesh *mesh, const struct mesh_info *source, struct LevVertex *vertices)
+{
+	static const int edges[][3] = {{0, 4, 1}, {2, 8, 3}, {0, 5, 2}, {1, 7, 3}};
+	for (int i = 0; i < source->numQuadBlock; i++)
+	{
+		const struct QuadBlock *ramp = &source->ptrQuadBlockArray[i];
+		if (mesh->animated[i] || !(ramp->quadFlags & QUADBLOCK_FLAG_GROUND) ||
+		    mesh->surfaces[i].bounds[0][1] == mesh->surfaces[i].bounds[1][1] ||
+		    !(ramp->draw_order_low & QUADBLOCK_DRAW_ORDER_LOW_DOUBLE_SIDED) || (s8)ramp->draw_order_low <= 0)
+		{
+			continue;
+		}
+		const int height = mesh->surfaces[i].bounds[0][1] + 1;
+		for (int j = 0; j < source->numQuadBlock; j++)
+		{
+			const struct QuadBlock *floor = &source->ptrQuadBlockArray[j];
+			const struct LevelSurface *surface = &mesh->surfaces[j];
+			if (mesh->animated[j] || !(floor->quadFlags & QUADBLOCK_FLAG_GROUND) || (s8)floor->draw_order_low ||
+			    surface->bounds[0][1] != height || surface->bounds[1][1] != height)
+			{
+				continue;
+			}
+			for (size_t a = 0; a < len(edges); a++)
+			{
+				const u16 *r = ramp->index;
+				if (source->ptrVertexArray[r[edges[a][1]]].pos.y != height - 1)
+				{
+					continue;
+				}
+				for (size_t b = 0; b < len(edges); b++)
+				{
+					const u16 *f = floor->index;
+					if (!LevelMesh_MatchingEdge(source->ptrVertexArray, r, edges[a], f, edges[b], false) &&
+					    !LevelMesh_MatchingEdge(source->ptrVertexArray, r, edges[a], f, edges[b], true))
+					{
+						continue;
+					}
+					for (int k = 0; k < 3; k++)
+					{
+						vertices[r[edges[a][k]]].pos.y = height;
+					}
+					mesh->joinedFloors = true;
+				}
 			}
 		}
 	}
