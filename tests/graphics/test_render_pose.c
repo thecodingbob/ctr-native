@@ -96,6 +96,35 @@ static void TestFaceOrder(void)
 		CTR_TEST_CHECK(slot && SceneOrder_Command(&slot) == &blends[index], "descending blend depth and prepend ties");
 	}
 	CTR_TEST_CHECK(slot && !sceneOrder.entries[slot - 1].previous, "dense chain ends exactly once");
+	CTR_TEST_SECTION("Opaque batches stop at wheel sprites");
+	SceneOrder_Begin(&slot, 1);
+	struct NativeModelStream *stream = NativeModels_Begin(true);
+	const struct NativeModelTransform transform = {.lens = {0, 0, 0, 0.25f}};
+	const u32 matrix = NativeModels_AddTransform(stream, &transform);
+	struct NativeModelCommand commands[7] = {0};
+	for (int i = 6; i >= 0; i--)
+	{
+		struct NativeModelCommand *cmd = &commands[i];
+		struct NativeModelTriangle *triangle = NativeModels_Append(stream, cmd);
+		triangle->transform = matrix;
+		cmd->link = NativeCommand_Header(i == 3 ? NATIVE_GHOST_WORDS : NATIVE_MODEL_WORDS);
+		cmd->code = NATIVE_MODEL_TRI | ((i == 0 || i == 2 || i == 4) ? NATIVE_MODEL_BLEND : 0);
+		SceneOrder_Push(&slot, &cmd->link);
+	}
+	RenderFaceOrder_GroupOpaque(&slot, 8);
+	CTR_TEST_CHECK(SceneOrder_Command(&slot) == &commands[0].link, "clamped depth keeps the original order");
+	RenderFaceOrder_GroupOpaque(&slot, 9);
+	const int grouped[] = {1, 0, 2, 3, 5, 6, 4};
+	for (size_t i = 0; i < len(grouped); i++)
+	{
+		CTR_TEST_CHECK(SceneOrder_Command(&slot) == &commands[grouped[i]].link, "stable order on each side of the wheel");
+		if (slot)
+		{
+			slot = sceneOrder.entries[slot - 1].previous;
+		}
+	}
+	CTR_TEST_CHECK(!slot, "batching preserves the chain length");
+	NativeModels_Release();
 	RenderFaceOrder_Release(&order);
 	SceneOrder_Shutdown();
 }

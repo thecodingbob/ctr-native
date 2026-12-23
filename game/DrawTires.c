@@ -701,6 +701,14 @@ static int DrawTiresSolid_StagePlayer(struct DrawTiresScratch *scratch, struct D
 				break;
 			}
 		}
+		if (sceneOrder.root && idpp->otRangeNormal && RenderFaceOrder_InterleaveWheels(inst) &&
+		    !(inst->flags & (VISIBLE_DURING_GAMEPLAY | SCREENSPACE_INSTANCE | PRESERVE_OT_FACE_ORDER)))
+		{
+			for (int i = idpp->depthOffset[0]; i <= idpp->depthOffset[1]; i++)
+			{
+				RenderFaceOrder_GroupOpaque((u32 *)(idpp->otRangeNormal + i * sizeof(u32)), idpp->depthOffset[0]);
+			}
+		}
 	}
 	else
 	{
