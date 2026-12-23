@@ -271,9 +271,22 @@ static void TestTileLattice(void)
 		grid[i].color_hi[0] = i * 40;
 	}
 	grid[3].pos[2] = 16;
+	grid[0].flags = 0xff01;
+	grid[1].flags = 0x00fe;
+	grid[2].flags = 0x0307;
+	grid[3].flags = 0x0409;
+	u16 uv[9];
+	LevelFaces_BuildTiles(points, grid, indices, false, 2, 1, uv);
+	CTR_TEST_CHECK(uv[1] == 0x7f7f && uv[4] == 0x0308 && points[4].pos[2] == 8, "strip UVs round each byte separately");
+	LevelFaces_BuildTiles(points, grid, indices, false, 2, 2, uv);
+	CTR_TEST_CHECK(uv[4] == 0x0182 && points[4].pos[2] == 0, "first split uses the shared diagonal");
+	LevelFaces_BuildTiles(points, grid, indices, false, 4, 2, NULL);
+	CTR_TEST_CHECK(points[7].pos[2] == 0 && points[8].pos[2] == 4 && points[13].pos[2] == 12, "second split refines panel rows");
+	LevelFaces_BuildTiles(points, grid, indices, false, 4, 1, NULL);
+	CTR_TEST_CHECK(points[8].pos[2] == 12 && points[9].pos[2] == 16, "strip keeps both endpoint rows");
 	for (int wide = 0; wide <= 1; wide++)
 	{
-		LevelFaces_BuildTiles(points, grid, indices, wide);
+		LevelFaces_BuildTiles(points, grid, indices, wide, LEVEL_TILE_SIDE, LEVEL_TILE_SIDE, NULL);
 		for (int y = 0; y < LEVEL_TILE_STRIDE; y++)
 		{
 			for (int x = 0; x < LEVEL_TILE_STRIDE; x++)

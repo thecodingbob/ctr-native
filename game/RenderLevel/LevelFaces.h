@@ -158,36 +158,64 @@ static inline void LevelFaces_Average(struct NativeLevelPoint *out, const struct
 	}
 }
 
-// A full material uses sixteen layouts on one shared 5x5 lattice. Fill each
-// edge once, preserving the two center rules and integer color rounding.
-static inline void LevelFaces_BuildTiles(struct NativeLevelPoint *points, const struct DrawLevelOvr1PScratchVertex *grid,
-                                         const int *indices, bool wide)
+// The first split interpolates UVs. The second uses authored tile layouts.
+static inline u16 LevelFaces_AverageUv(u16 a, u16 b)
 {
+	return (a & b) + (((a ^ b) & 0xfefe) >> 1);
+}
+
+static inline void LevelFaces_BuildTiles(struct NativeLevelPoint *points, const struct DrawLevelOvr1PScratchVertex *grid,
+                                         const int *indices, bool wide, int side, int rows, u16 *uv)
+{
+	const int stride = side + 1;
 	for (int i = 0; i < 4; i++)
 	{
 		const struct DrawLevelOvr1PScratchVertex *v = &grid[indices[i]];
-		struct NativeLevelPoint *p = points + LEVEL_TILE_SIDE * ((i & 1) + (i >> 1) * LEVEL_TILE_STRIDE);
+		const int corner = side * (i & 1) + rows * (i >> 1) * stride;
+		struct NativeLevelPoint *p = points + corner;
+		if (uv)
+		{
+			uv[corner] = v->flags;
+		}
 		LevelPositions_Get(v->pos, v->pos, p->pos);
 		memcpy(p->rgb, v->color_hi, sizeof(p->rgb));
 	}
-	for (int step = LEVEL_TILE_SIDE / 2; step; step /= 2)
+	for (int step = side / 2; step; step /= 2)
 	{
-		const int row = step * LEVEL_TILE_STRIDE;
-		for (int y = 0; y <= LEVEL_TILE_SIDE; y += 2 * step)
+		// 4x1 strips split horizontally twice. 4x2 panels only split
+		// vertically on the first pass, before the final horizontal split.
+		const int yStep = rows == side ? step : 1;
+		const int row = yStep * stride;
+		const bool splitRows = rows == side || (rows == 2 && step == 2);
+		for (int y = 0; y <= rows; y += splitRows ? 2 * yStep : yStep)
 		{
-			for (int x = step; x < LEVEL_TILE_SIDE; x += 2 * step)
+			for (int x = step; x < side; x += 2 * step)
 			{
-				struct NativeLevelPoint *p = points + y * LEVEL_TILE_STRIDE + x;
+				const int i = y * stride + x;
+				struct NativeLevelPoint *p = points + i;
 				LevelFaces_Average(p, p - step, p + step);
+				if (uv)
+				{
+					uv[i] = LevelFaces_AverageUv(uv[i - step], uv[i + step]);
+				}
 			}
 		}
-		for (int y = step; y < LEVEL_TILE_SIDE; y += 2 * step)
+		if (!splitRows)
 		{
-			for (int x = 0; x <= LEVEL_TILE_SIDE; x += step)
+			continue;
+		}
+		for (int y = yStep; y < rows; y += 2 * yStep)
+		{
+			for (int x = 0; x <= side; x += step)
 			{
-				struct NativeLevelPoint *p = points + y * LEVEL_TILE_STRIDE + x;
+				const int i = y * stride + x;
+				struct NativeLevelPoint *p = points + i;
 				const int delta = !wide && (x & step) ? row - step : row;
 				LevelFaces_Average(p, p - delta, p + delta);
+				if (uv)
+				{
+					uv[i] = LevelFaces_AverageUv(uv[i - delta], uv[i + delta]);
+				}
 			}
 		}
 	}
