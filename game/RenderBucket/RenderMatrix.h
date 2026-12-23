@@ -3,7 +3,7 @@
 #include <common.h>
 
 // Near models use four times the world precision for both translation and vertices.
-enum { MODEL_COORD_SHIFT = 2, MODEL_COORD_SCALE = 1 << MODEL_COORD_SHIFT, MODEL_FAR_DEPTH = 0x1000 };
+enum { MODEL_COORD_SHIFT = 2, MODEL_COORD_SCALE = 1 << MODEL_COORD_SHIFT, MODEL_FAR_DEPTH = 0x1000, MODEL_OT_SHIFT = 6 };
 
 static inline int RenderMatrix_ModelShift(int viewDepth)
 {
@@ -16,6 +16,32 @@ static inline float RenderMatrix_DepthScale(int viewDepth, u32 flags)
 	const float scale = (flags & DRAW_HUGE ? MODEL_COORD_SCALE : 1) / (float)(1 << RenderMatrix_ModelShift(viewDepth));
 	const float foregroundScale = 0.75f;
 	return flags & DEPTH_FOREGROUND ? scale * foregroundScale : scale;
+}
+
+static inline float RenderMatrix_ModelDepthScale(int viewDepth, const struct Instance *inst, int bias, u32 flags)
+{
+	const float scale = RenderMatrix_DepthScale(viewDepth, flags);
+	if (!inst->instDef || bias >= 0 || viewDepth <= 0)
+	{
+		return scale;
+	}
+	switch (inst->model->id)
+	{
+	case PU_FRUIT_CRATE:
+	case PU_RANDOM_CRATE:
+	case STATIC_TIME_CRATE_01:
+	case STATIC_TIME_CRATE_02:
+	case STATIC_TIME_CRATE_03:
+	{
+		// Track crates can extend below the road. Bound their OT priority
+		// at close range and leave the projected position and size alone.
+		const float maxShift = 0.25f;
+		const float shift = -bias * (float)(1 << MODEL_OT_SHIFT) / viewDepth;
+		return scale * (1.0f - (shift < maxShift ? shift : maxShift));
+	}
+	default:
+		return scale;
+	}
 }
 
 static inline int RenderMatrix_ModelTranslation(int value, int shift, u32 flags)

@@ -1748,7 +1748,7 @@ static int RenderBucket_AllocateOTRange(struct RenderBucketQueueState *queueStat
 
 	queueState->otCurr = newCurr;
 
-	byteOffset = RenderBucket_ClampOTByteOffset(RenderBucket_MipsAdd(viewDepth >> 6, depthBias));
+	byteOffset = RenderBucket_ClampOTByteOffset(RenderBucket_MipsAdd(viewDepth >> MODEL_OT_SHIFT, depthBias));
 
 	if (sceneOrder.root)
 	{
@@ -2061,7 +2061,7 @@ static struct RenderBucketEntry *RenderBucket_QueueDraw(struct Instance *inst, s
 	{
 		// One slot per admitted queue entry. The retail entry ABI is eight bytes.
 		struct NativeModelTransform transform = {0};
-		transform.lens[3] = RenderMatrix_DepthScale(viewDepth, pose.flags);
+		transform.lens[3] = RenderMatrix_ModelDepthScale(viewDepth, inst, normalDepthBias, pose.flags);
 		if (renderCapture.renderer.nativeWorld && matrixState.projection && matrixState.composed && !(inst->flags & SCREENSPACE_INSTANCE))
 		{
 			CameraProjection_Rows(transform.rows, matrixState.rotation, matrixState.translation);

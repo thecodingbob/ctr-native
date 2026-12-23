@@ -185,6 +185,28 @@ static void TestSceneRenderer(void)
 	}
 }
 
+static void TestCrateDepth(void)
+{
+	CTR_TEST_SECTION("Track pickup crates retain bounded foreground priority");
+	struct InstDef definition = {0};
+	struct Model model = {0};
+	struct Instance inst = {.model = &model, .instDef = &definition};
+	const int crates[] = {PU_RANDOM_CRATE, PU_FRUIT_CRATE, STATIC_TIME_CRATE_01, STATIC_TIME_CRATE_02, STATIC_TIME_CRATE_03};
+	for (size_t i = 0; i < len(crates); i++)
+	{
+		model.id = crates[i];
+		CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) * 1600 == 300, "close crate priority is capped");
+		CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(8192, &inst, -2, 0) * 8192 == 8064, "distant crate advances two OT slots");
+	}
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, 0, 0) == RenderMatrix_DepthScale(400, 0), "neutral priority is preserved");
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(0, &inst, -2, 0) == RenderMatrix_DepthScale(0, 0), "no division at the camera plane");
+	model.id = PU_WUMPA_FRUIT;
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) == RenderMatrix_DepthScale(400, 0), "loose fruit keeps world depth");
+	model.id = PU_RANDOM_CRATE;
+	inst.instDef = NULL;
+	CTR_TEST_CHECK(RenderMatrix_ModelDepthScale(400, &inst, -2, 0) == RenderMatrix_DepthScale(400, 0), "dynamic models keep world depth");
+}
+
 static void TestModelFace(void)
 {
 	const struct RenderBucketPackedVertex a = {CTR_PackS16Pair(-4, 2), 7};
@@ -883,6 +905,7 @@ int main(void)
 	TestFrameSelection();
 	TestVertexSampling();
 	TestSceneRenderer();
+	TestCrateDepth();
 	TestPoseCache();
 	TestModelFace();
 	TestFaceOrder();
