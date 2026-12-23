@@ -296,14 +296,19 @@ internal int NativeRenderer_InitialiseGLContext(char *windowName, int fullscreen
 {
 	SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 
-	if (fullscreen)
-	{
-		windowFlags |= SDL_WINDOW_FULLSCREEN;
-	}
-
 	if (s_hiddenWindow)
 	{
 		windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN;
+	}
+	else if (fullscreen)
+	{
+		windowFlags |= SDL_WINDOW_FULLSCREEN;
+		SDL_Rect bounds;
+		if (SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &bounds))
+		{
+			g_windowWidth = bounds.w;
+			g_windowHeight = bounds.h;
+		}
 	}
 
 	g_window = SDL_CreateWindow(windowName, g_windowWidth, g_windowHeight, windowFlags);
@@ -388,6 +393,14 @@ int NativeRenderer_InitialiseRender(char *windowName, int width, int height, int
 	{
 		NATIVE_RENDERER_ERROR("%s\n", "Failed to Initialise GL Context!");
 		return 0;
+	}
+
+	// The boot image can be presented before the first fullscreen resize event.
+	int pixelWidth, pixelHeight;
+	if (SDL_GetWindowSizeInPixels(g_window, &pixelWidth, &pixelHeight) && pixelWidth > 0 && pixelHeight > 0)
+	{
+		g_windowWidth = pixelWidth;
+		g_windowHeight = pixelHeight;
 	}
 
 	if (!NativeRenderer_InitialiseGLExt())
