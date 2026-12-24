@@ -1386,7 +1386,8 @@ static void TestEditing(enum ConfigMenuContext context)
 		else
 		{
 			*(int *)entry->valuePtr = entry->min + entry->step;
-			snprintf(expectedBuffer, sizeof(expectedBuffer), strcmp(entry->key, "kart_count") == 0 ? "%d" : "%d%%", EntryValue(entry));
+			snprintf(expectedBuffer, sizeof(expectedBuffer), "%d%s", EntryValue(entry),
+			         entry->intSuffix != NULL ? entry->intSuffix : "%");
 			expectedText = expectedBuffer;
 		}
 		const int before = EntryValue(entry);
