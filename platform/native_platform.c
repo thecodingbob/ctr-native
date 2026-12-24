@@ -194,17 +194,7 @@ internal void Platform_UpdateCursorVisibility(void)
 	}
 }
 
-internal void Platform_HandleFullscreenToggle(void)
-{
-	bool fullscreen = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) != 0;
-
-	g_config.fullscreen = !fullscreen;
-	SDL_SetWindowFullscreen(g_window, g_config.fullscreen);
-	SDL_GetWindowSize(g_window, &g_windowWidth, &g_windowHeight);
-	Platform_UpdateCursorVisibility();
-	NativeRenderer_ResetDevice();
-	NativeConfig_Save();
-}
+#include "graphics/native_fullscreen.c"
 
 internal void Platform_UpdateHostAltKeyState(const s32 key, const s8 down)
 {
@@ -348,6 +338,7 @@ void Platform_Init(const char *title, int width, int height)
 		return;
 	}
 
+	Platform_InitFullscreen();
 	atexit(Platform_Shutdown);
 	Platform_UpdateCursorVisibility();
 	Platform_InputInit();
@@ -391,16 +382,7 @@ void Platform_BeginFrame(void)
 	// Keep the renderer's live filtering flag synchronized with the persisted option.
 	g_cfg_bilinearFiltering = g_config.textureFiltering ? 1 : 0;
 
-	// Sync g_config.fullscreen with actual window state.
-	bool isFullscreen = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) != 0;
-	if (g_config.fullscreen != isFullscreen)
-	{
-		SDL_SetWindowFullscreen(g_window, g_config.fullscreen);
-		SDL_GetWindowSize(g_window, &g_windowWidth, &g_windowHeight);
-		Platform_UpdateCursorVisibility();
-		NativeRenderer_ResetDevice();
-		s_refreshDirty = true;
-	}
+	Platform_SyncFullscreen();
 	const enum NativePresentationMode mode = NativePresentation_Mode();
 	if (mode != s_visualMode)
 	{
