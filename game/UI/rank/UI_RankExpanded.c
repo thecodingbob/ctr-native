@@ -57,7 +57,8 @@ internal void UI_Rank_DrawPointer(struct GameTracker *gt, SVec2 pos, int scale)
 	const int width = FP_Mult(NATIVE_CHARACTER_ICON_WIDTH - 1, scale);
 	const int x = pos.x + Widescreen_CenteredEdgeShift(width) - Widescreen_ScaleWidth(8);
 	const int y = pos.y + FP_Mult(NATIVE_CHARACTER_ICON_HEIGHT - 1, scale) / 2;
-	const Color yellow = {.r = 255, .g = 220, .b = 0};
+	const u32 *colors = data.ptrColor[ORANGE];
 	DecalHUD_Arrow2D(arrow, x, y, &gt->backBuffer->primMem, gt->pushBuffer_UI.ptrOT,
-	                 yellow, yellow, yellow, yellow, 0, FP(0.5), 0);
+	                 ColorCode_Load(&colors[0]), ColorCode_Load(&colors[1]),
+	                 ColorCode_Load(&colors[2]), ColorCode_Load(&colors[3]), 0, FP(0.5), 0);
 }

@@ -33,8 +33,15 @@ static SVec2 s_arrowPosition;
 void DecalHUD_Arrow2D(struct Icon *icon, s32 x, s32 y, struct PrimMem *prim, u32 *ot,
                       Color c0, Color c1, Color c2, Color c3, u8 transparency, s16 scale, u16 rotation)
 {
-	(void)prim; (void)ot; (void)c1; (void)c2; (void)c3; (void)transparency; (void)scale;
-	CTR_TEST_CHECK(icon == &s_arrow && rotation == 0 && c0.r > c0.b, "yellow HUD arrow points right");
+	(void)prim; (void)ot; (void)transparency; (void)scale;
+	CTR_TEST_CHECK(icon == &s_arrow && rotation == 0, "HUD arrow points right");
+	const Color vertices[] = {c0, c1, c2, c3};
+	for (unsigned i = 0; i < len(vertices); i++)
+	{
+		const Color expected = ColorCode_Load(&data.ptrColor[ORANGE][i]);
+		CTR_TEST_CHECK(vertices[i].r == expected.r && vertices[i].g == expected.g && vertices[i].b == expected.b,
+		               "Expanded arrow follows the menu gradient in font vertex order");
+	}
 	CTR_TEST_CHECK(x > 0 && y > 44 && y < 171 && s_portraits == 0, "arrow marks the human driver");
 	s_arrowPosition = (SVec2){.x = x, .y = y};
 	s_arrows++;
@@ -304,6 +311,8 @@ static void TestExpanded(void)
 
 int main(void)
 {
+	static u32 menuColors[] = {0x00112233, 0x00445566, 0x00778899, 0x00aabbcc};
+	data.ptrColor[ORANGE] = menuColors;
 	sdata->gGT = &s_tracker;
 	s_tracker.numPlyrCurrGame = 1;
 	s_tracker.backBuffer = &s_buffer;
