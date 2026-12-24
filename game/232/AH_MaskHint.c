@@ -371,7 +371,8 @@ void AH_MaskHint_Update(void)
 		}
 
 		AH_HINT_MASK = VehTalkMask_Init();
-
+		// Keep the camera-relative hint out of the world's depth buffer.
+		AH_HINT_MASK->flags |= USE_OT_DEPTH_ONLY;
 
 		CTR_MatrixToRot(&work.ui.matrixRot, &d->instSelf->matrix, 0x11);
 
