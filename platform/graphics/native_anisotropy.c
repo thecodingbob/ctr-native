@@ -34,7 +34,8 @@ typedef struct
 
 typedef struct
 {
-	int size, capacity;
+	int size, maxCapacity, capacity;
+	bool disabled;
 	GLuint texture;
 	FilterEntry *entries;
 	u16 recent[FILTER_HINTS];
@@ -43,11 +44,11 @@ typedef struct
 // One pair of layers per cache entry. Keep the common small rectangles
 // separate from full pages so they do not pay for 256x256 storage.
 global_variable FilterAtlas s_atlases[] = {
-	{.size = 16, .capacity = 1024},
-	{.size = 32, .capacity = 1024},
-	{.size = 64, .capacity = 1024},
-	{.size = 128, .capacity = 128},
-	{.size = FILTER_PAGE_SIZE, .capacity = 32},
+	{.size = 16, .maxCapacity = 1024},
+	{.size = 32, .maxCapacity = 1024},
+	{.size = 64, .maxCapacity = 1024},
+	{.size = 128, .maxCapacity = 128},
+	{.size = FILTER_PAGE_SIZE, .maxCapacity = 32},
 };
 global_variable u64 s_filterClock, s_filterBatchStart;
 #if defined(CTR_DIAGNOSTICS)
@@ -126,6 +127,8 @@ internal void NativeFilter_Shutdown(void)
 		atlas->texture = 0;
 		SDL_free(atlas->entries);
 		atlas->entries = NULL;
+		atlas->capacity = 0;
+		atlas->disabled = false;
 	}
 	s_filterClock = s_filterBatchStart = 0;
 #if defined(CTR_DIAGNOSTICS)
@@ -221,20 +224,15 @@ internal bool NativeFilter_Readable(RECT16 rect)
 	return true;
 }
 
-internal bool NativeFilter_Allocate(FilterAtlas *atlas)
+internal GLuint NativeFilter_CreateTexture(int size, int layers)
 {
-	atlas->capacity = SDL_min(atlas->capacity, s_filterLayers / 2 / FILTER_WAYS * FILTER_WAYS);
-	if (!atlas->capacity)
+	GLuint texture = 0;
+	glGenTextures(1, &texture);
+	if (!texture)
 	{
-		return false;
+		return 0;
 	}
-	atlas->entries = SDL_calloc(atlas->capacity, sizeof(FilterEntry));
-	if (!atlas->entries)
-	{
-		return false;
-	}
-	glGenTextures(1, &atlas->texture);
-	glBindTexture(GL_TEXTURE_2D_ARRAY, atlas->texture);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
 	const GLint filter = s_filterMode == FILTER_NEAREST ? GL_NEAREST : GL_LINEAR;
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, s_filterMode == FILTER_ANISOTROPIC ? GL_LINEAR_MIPMAP_LINEAR : filter);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, filter);
@@ -244,16 +242,48 @@ internal bool NativeFilter_Allocate(FilterAtlas *atlas)
 	{
 		glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY, s_filterLevel);
 	}
-	int level = 0;
-	for (int size = atlas->size; size; size /= 2)
+	for (int level = 0; size; level++, size /= 2)
 	{
-		glTexImage3D(GL_TEXTURE_2D_ARRAY, level++, GL_RGBA8, size, size, 2 * atlas->capacity, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		glTexImage3D(GL_TEXTURE_2D_ARRAY, level, GL_RGBA8, size, size, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		GLint depth = 0;
+		glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, level, GL_TEXTURE_DEPTH, &depth);
+		if (depth != layers)
+		{
+			Platform_LogWarn("Texture array %dx%dx%d mip %d unavailable (GL 0x%x)\n", size, size, layers, level, glGetError());
+			glDeleteTextures(1, &texture);
+			return 0;
+		}
 		if (s_filterMode != FILTER_ANISOTROPIC)
 		{
 			break;
 		}
 	}
-	return true;
+	return texture;
+}
+
+internal bool NativeFilter_Allocate(FilterAtlas *atlas)
+{
+	// Some drivers reject exactly GL_MAX_ARRAY_TEXTURE_LAYERS. Retry one
+	// cache set below the limit before falling back to direct VRAM sampling.
+	int capacity = SDL_min(atlas->maxCapacity, s_filterLayers / 2 / FILTER_WAYS * FILTER_WAYS);
+	for (int attempt = 0; attempt < 2 && capacity > 0; attempt++, capacity -= FILTER_WAYS)
+	{
+		GLuint texture = NativeFilter_CreateTexture(atlas->size, 2 * capacity);
+		if (!texture)
+		{
+			continue;
+		}
+		atlas->entries = SDL_calloc(capacity, sizeof(FilterEntry));
+		if (!atlas->entries)
+		{
+			glDeleteTextures(1, &texture);
+			return false;
+		}
+		atlas->texture = texture;
+		atlas->capacity = capacity;
+		return true;
+	}
+	return false;
 }
 
 // Average two adjacent 2x2 RGBA blocks. Widen before summing so each
@@ -401,9 +431,14 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 	FilterAtlas *atlas = &s_atlases[bank];
 	if (!atlas->entries)
 	{
+		if (atlas->disabled)
+		{
+			return -1;
+		}
 		NativeFilter_Activate(bank);
 		if (!NativeFilter_Allocate(atlas))
 		{
+			atlas->disabled = true;
 			return -1;
 		}
 	}
