@@ -21,6 +21,9 @@ static int s_arrows;
 #include <game/widescreen.c>
 #include <game/UI/rank/UI_Rank.c>
 
+static int s_clockBottom = 44;
+int UI_RaceClock_HudBottom(void) { return s_clockBottom; }
+
 static struct { struct IconGroup group; struct Icon *icons[UI_RANK_ARROW + 1]; } s_hud;
 static struct Icon s_arrow;
 static SVec2 s_arrowPosition;
@@ -127,7 +130,8 @@ void UI_DrawDriverIcon(struct Icon *icon, s16 x, s16 y, struct PrimMem *prim, u3
 			CTR_TEST_CHECK_EQ(s_number.y - y, -FP_Mult(2, scale), "number moves vertically with its portrait");
 			CTR_TEST_CHECK_EQ(s_numberScale, scale, "Saphi-like font and portrait share a single scale");
 		}
-		CTR_TEST_CHECK(s_number.y >= 44 && y + FP_Mult(25, scale) <= 171, "the list clears the clock and large rank");
+		CTR_TEST_CHECK(s_number.y >= s_clockBottom && y >= s_clockBottom && y + FP_Mult(25, scale) <= UI_DRIVER_ICON_CLIP_MAX,
+		               "every portrait clears the clock and fits above the renderer's clipping boundary");
 	}
 	else
 	{
@@ -271,6 +275,26 @@ int main(void)
 	g_config.rankList = RANK_LIST_EXPANDED;
 	CheckField(2, ADVENTURE_BOSS, 2);
 	TestExpanded();
+	CTR_TEST_SECTION("Adventure standings with one through seven lap rows");
+	s_custom = true;
+	for (int laps = 1; laps <= 7; laps++)
+	{
+		s_clockBottom = 36 + laps * 8;
+		for (int count = 2; count <= RACE_FIELD_CONFIG_MAX_RACERS; count++)
+		{
+			s_playerRank = count - 1;
+			g_config.rankList = RANK_LIST_SAPHI;
+			CheckField(count, ADVENTURE_MODE, count);
+			g_config.rankList = RANK_LIST_EXPANDED;
+			CheckField(count, ADVENTURE_MODE, count < 8 ? count : 8);
+			const int lastScale = s_numberScale;
+			s_playerRank = 0;
+			CheckField(count, ADVENTURE_MODE, count < 8 ? count : 8);
+			CTR_TEST_CHECK_EQ(s_numberScale, lastScale, "scrolling the standings never changes the scale");
+		}
+	}
+	s_clockBottom = 44;
+	s_custom = false;
 	g_config.rankList = RANK_LIST_SAPHI;
 	CheckField(2, ADVENTURE_BOSS, 2);
 	s_custom = true;

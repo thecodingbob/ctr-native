@@ -1,4 +1,6 @@
 #include <platform/custom-characters/native_character_library.h>
+#include "../UI_Clock.h"
+#include "../UI_Icon.h"
 
 struct RankList
 {
@@ -10,10 +12,30 @@ struct RankList
 	int digitAdvance;
 };
 
-internal int UI_Rank_FirstY(int bottom, int top)
+enum
 {
-	enum { CLOCK_BOTTOM = 44, POSITION_TOP = 171, LIFT = 3 };
-	return (CLOCK_BOTTOM + POSITION_TOP - bottom - top) / 2 - LIFT;
+	UI_RANK_ROW_GAP = 1,
+	UI_RANK_STAGGER_DIVISOR = 3,
+};
+
+internal int UI_Rank_FitScale(int preferred, int top, int rows, bool stagger, int extra)
+{
+	// The last row has no trailing gap.
+	const int available = UI_DRIVER_ICON_CLIP_MAX - top - extra + UI_RANK_ROW_GAP;
+	// A staggered final portrait uses an additional third of a row.
+	const int step = available * UI_RANK_STAGGER_DIVISOR / (rows * UI_RANK_STAGGER_DIVISOR + stagger);
+	const int maxHeight = step - UI_RANK_ROW_GAP;
+	const int height = NATIVE_CHARACTER_ICON_HEIGHT - 1;
+	if (FP_Mult(height, preferred) <= maxHeight)
+	{
+		return preferred;
+	}
+	return (maxHeight * FP(1) + height - 1) / height;
+}
+
+internal int UI_Rank_FirstY(int clockBottom, int bottom, int top)
+{
+	return (clockBottom + UI_DRIVER_ICON_CLIP_MAX - bottom - top) / 2;
 }
 
 #include "UI_RankSaphi.c"

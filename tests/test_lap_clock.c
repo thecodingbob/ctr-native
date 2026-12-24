@@ -13,6 +13,7 @@ static int savedLap;
 static int savedDriver;
 static unsigned int relicTargetsDrawn;
 static int textCalls;
+static int lastTextY;
 static s16 timeTextX;
 static s16 targetTextX;
 static int relicTier = -1;
@@ -27,7 +28,8 @@ void UI_SaveLapTime(int lap, int time, s16 driverID)
 
 void DecalFont_DrawLine(char *str, s16 x, s16 y, s16 font, s16 flags)
 {
-	(void)str; (void)y; (void)font; (void)flags;
+	(void)str; (void)font; (void)flags;
+	lastTextY = y;
 	if (textCalls++ == 1)
 	{
 		timeTextX = x;
@@ -61,8 +63,24 @@ int main(void)
 {
 	struct Driver driver = {0};
 	sdata->gGT = &tracker;
+	CTR_TEST_SECTION("Adventure reserves all live lap rows before the first crossing");
+	tracker.gameMode1 = ADVENTURE_MODE;
+	for (int laps = 1; laps <= EXTENDED_LAP_HISTORY_CAPACITY; laps++)
+	{
+		tracker.numLaps = laps;
+		driver.lapIndex = 0;
+		const int bottom = UI_RaceClock_HudBottom();
+		driver.lapIndex = laps - 1;
+		UI_DrawRaceClock(UI_RACE_CLOCK_HUD_X, UI_RACE_CLOCK_HUD_Y, UI_RACE_CLOCK_SHOW_CURRENT_TIME, &driver);
+		CTR_TEST_CHECK_EQ(bottom, lastTextY + 8 + 4, "the last lap fits with four pixels of clearance");
+		CTR_TEST_CHECK_EQ(UI_RaceClock_HudBottom(), bottom, "the reserved space stays fixed across laps");
+	}
+	tracker.numLaps = EXTENDED_LAP_HISTORY_CAPACITY + 1;
+	CTR_TEST_CHECK_EQ(UI_RaceClock_HudBottom(), 44, "no extra space is reserved without lap history");
+	savedCalls = 0;
 	tracker.gameMode1 = ARCADE_MODE;
 	tracker.numLaps = 7;
+	CTR_TEST_CHECK_EQ(UI_RaceClock_HudBottom(), 44, "Arcade still saves laps without displaying the rows");
 	driver.driverID = 2;
 	driver.lapIndex = 6;
 

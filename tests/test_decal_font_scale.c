@@ -405,6 +405,21 @@ int main(void)
 	DecalFont_DrawLineScaledOT("1", 100, 40, FONT_SMALL, ORANGE, FP(0.375), s_targetOT);
 	CTR_TEST_CHECK_EQ(s_glyphs[0].y2 - s_glyphs[0].y0, 4, "integer vertices round small digit heights to the nearest pixel");
 
+	CTR_TEST_SECTION("last standings portrait keeps its entire texture at the clipping boundary");
+	const int portraitScale = FP(0.5);
+	const int portraitY = UI_DRIVER_ICON_CLIP_MAX - FP_Mult(s_icon.texLayout.v2, portraitScale);
+	ResetDrawing();
+	UI_DrawDriverIcon(&s_icon, 20, portraitY, &s_buffer.primMem, s_originalOT, 1, portraitScale, 0x808080);
+	const PolyFT4 *portrait = (const void *)s_glyphs;
+	CTR_TEST_CHECK(portrait->v[2].pos.y == UI_DRIVER_ICON_CLIP_MAX && portrait->v[2].texCoords.v == s_icon.texLayout.v2,
+	               "classic portrait includes the last texture row");
+	g_config.renderer = RENDERER_NATIVE;
+	ResetDrawing();
+	UI_DrawDriverIcon(&s_icon, 20, portraitY, &s_buffer.primMem, s_originalOT, 1, portraitScale, 0x808080);
+	CTR_TEST_CHECK(image->points[2].y == UI_DRIVER_ICON_CLIP_MAX && image->uv[2][1] == s_icon.texLayout.v2,
+	               "native portrait includes the last texture row");
+	g_config.renderer = RENDERER_CLASSIC;
+
 	CTR_TEST_SECTION("rotated menu arrows preserve their center");
 	for (int aspect = 0; aspect < 4; aspect++)
 	{

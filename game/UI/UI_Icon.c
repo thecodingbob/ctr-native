@@ -1,6 +1,7 @@
 #include "../RenderBucket/ScreenImage.h"
 #include "../RenderBucket/ScreenElements.h"
 #include <common.h>
+#include "UI_Icon.h"
 
 enum
 {
@@ -22,10 +23,6 @@ enum
 	UI_WEAPON_SHINE_COLOR_DARK_ROW = 2,
 	UI_WEAPON_SHINE_SECOND_COLOR_TRANSPARENCY = 3,
 	UI_TRACKER_BG_SHINE_THETA_STEP = 0x100,
-	UI_DRIVER_ICON_NTSC_CLIP_LIMIT = 166,
-	UI_DRIVER_ICON_NTSC_CLIP_MAX = 165,
-	UI_DRIVER_ICON_EUR_CLIP_LIMIT = 176,
-	UI_DRIVER_ICON_EUR_CLIP_MAX = 175,
 	UI_DRIVER_ICON_FT4_CODE = 0x2c,
 };
 
@@ -232,8 +229,12 @@ void UI_DrawDriverIcon(struct Icon *icon, s16 posX, s16 posY, struct PrimMem *pr
 	int scaledHeight = FP_Mult(height, scale);
 	int topX = posX;
 	int bottomX = topX + scaledWidth;
-	int topY = (posY < UI_DRIVER_ICON_NTSC_CLIP_LIMIT) ? posY : UI_DRIVER_ICON_NTSC_CLIP_MAX;
-	int bottomY = ((posY + scaledHeight) < UI_DRIVER_ICON_NTSC_CLIP_LIMIT) ? (posY + scaledHeight) : UI_DRIVER_ICON_NTSC_CLIP_MAX;
+	int topY = posY > UI_DRIVER_ICON_CLIP_MAX ? UI_DRIVER_ICON_CLIP_MAX : posY;
+	int bottomY = posY + scaledHeight;
+	if (bottomY > UI_DRIVER_ICON_CLIP_MAX)
+	{
+		bottomY = UI_DRIVER_ICON_CLIP_MAX;
+	}
 
 	// Screen height is scaled; texture height is not. Only trim UVs when
 	// the bottom of the quad is actually clipped.

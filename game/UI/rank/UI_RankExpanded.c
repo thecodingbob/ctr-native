@@ -18,16 +18,19 @@ internal int UI_Rank_WindowStart(int count, int playerRank)
 
 internal void UI_Rank_Expanded(struct RankList *list, int count, int playerRank)
 {
-	enum { LIST_HEIGHT = 116, ROW_GAP = 1, SKIP_GAP = 4, DIGIT_ADVANCE = 10 };
+	enum { LIST_HEIGHT = 116, SKIP_GAP = 4, DIGIT_ADVANCE = 10 };
+	const int clockBottom = UI_RaceClock_HudBottom();
 	const int rows = count < UI_RANK_DRIVER_COUNT ? count : UI_RANK_DRIVER_COUNT;
 	const int start = UI_Rank_WindowStart(count, playerRank);
 	const int gap = start > UI_RANK_PODIUM ? SKIP_GAP : 0;
-	const int fit = FP(1) * (LIST_HEIGHT - rows * ROW_GAP) / (rows * (NATIVE_CHARACTER_ICON_HEIGHT - 1));
-	list->scale = fit < UI_RANK_ICON_SCALE ? fit : UI_RANK_ICON_SCALE;
+	const int fit = FP(1) * (LIST_HEIGHT - rows * UI_RANK_ROW_GAP) / (rows * (NATIVE_CHARACTER_ICON_HEIGHT - 1));
+	const int preferred = fit < UI_RANK_ICON_SCALE ? fit : UI_RANK_ICON_SCALE;
+	// Reserve the possible break after the podium even when the window starts at fourth.
+	list->scale = UI_Rank_FitScale(preferred, clockBottom, rows, false, count > rows ? SKIP_GAP : 0);
 	const int height = FP_Mult(NATIVE_CHARACTER_ICON_HEIGHT - 1, list->scale);
 	const int width = FP_Mult(NATIVE_CHARACTER_ICON_WIDTH - 1, list->scale);
-	const int step = height + ROW_GAP;
-	const int firstY = UI_Rank_FirstY(rows * step - ROW_GAP + gap, 0);
+	const int step = height + UI_RANK_ROW_GAP;
+	const int firstY = UI_Rank_FirstY(clockBottom, rows * step - UI_RANK_ROW_GAP + gap, 0);
 	const int larger = list->scale * 9 / 8;
 	list->numberScale = larger > FP(1) ? FP(1) : larger;
 	// Round once after applying both the font scale and the display aspect.
