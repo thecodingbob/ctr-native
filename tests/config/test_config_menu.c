@@ -1334,7 +1334,7 @@ static void OpenEntry(int index, enum ConfigMenuContext context)
 static void TestAvailability(void)
 {
 	const char *const allowedKeys[] = {
-		"audio", "fx_volume", "music_volume", "voice_volume", "stereo", "text", "retail_priority", "export_active_language", "controls", "custom_tracks", "skip_intro", "remember_camera", "skip_podium_ceremonies", "loading_screen", "show_reserves_meter",
+		"audio", "fx_volume", "music_volume", "voice_volume", "stereo", "text", "retail_priority", "export_active_language", "controls", "custom_tracks", "skip_intro", "remember_camera", "skip_podium_ceremonies", "loading_screen", "rank_list", "show_reserves_meter",
 		"skip_hints", "boss_cutscenes", "increase_draw_distance", "live_pause_background", "dithering",
 		"fullscreen", "vsync", "frame_rate", "aspect_ratio", "render_scale", "smooth_scaling",
 		"fxaa", "texture_filtering", "anisotropic_filtering", "renderer",

@@ -47,6 +47,12 @@ static const ConfigEnumValue kBotSelectionModeValues[] = {
     {"R. unlocked", BOT_SELECTION_RANDOM_UNLOCKED, LNG_EXPANDED_CONFIG_RANDOM_UNLOCKED},
     {"R. all", BOT_SELECTION_RANDOM_ALL, LNG_EXPANDED_CONFIG_RANDOM_ALL},
 };
+static const ConfigEnumValue kRankListValues[] = {
+    {"Vanilla", RANK_LIST_VANILLA, LNG_EXPANDED_CONFIG_VANILLA},
+    {"Saphi", RANK_LIST_SAPHI, LNG_EXPANDED_CONFIG_SAPHI},
+    {"Expanded", RANK_LIST_EXPANDED, LNG_EXPANDED_PROFILE_EXPANDED},
+};
+
 static const ConfigEnumValue kLoadingScreenValues[] = {
     {"Vanilla", LOADING_SCREEN_VANILLA, LNG_EXPANDED_CONFIG_VANILLA},
     {"No text", LOADING_SCREEN_NO_TEXT, LNG_EXPANDED_CONFIG_NO_TEXT},
@@ -356,6 +362,16 @@ const ConfigEntry g_configEntries[] = {
         .valuePtr = &g_config.menuAnimationSpeed,
         .enumValues = kMenuAnimationSpeedValues,
         .numEnumValues = NUM_MENU_ANIMATION_SPEEDS,
+    },
+    {
+        .section = CONFIG_SECTION_INTERFACE,
+        .key = "rank_list",
+        .availableDuringPause = true,
+        .lngKey = LNG_EXPANDED_CONFIG_RANK_LIST,
+        .type = CFG_ENUM,
+        .valuePtr = &g_config.rankList,
+        .enumValues = kRankListValues,
+        .numEnumValues = sizeof(kRankListValues) / sizeof(kRankListValues[0]),
     },
     {
         .section = CONFIG_SECTION_INTERFACE,
