@@ -607,7 +607,7 @@ static void TestPadOverlay(void)
 	                           .ptrVertexArray = original, .numVertex = len(original)};
 	struct Level level = {0};
 	memcpy(copy, original, sizeof(copy));
-	original[17].pos.z++;
+	original[17].pos.z += 2;
 	CTR_TEST_CHECK(!LevelMesh_IsPadOverlay(original, blocks[0].index, blocks[1].index), "reject a partial grid match");
 	original[17] = copy[17];
 	CTR_TEST_CHECK(LevelMesh_Build(&residentMesh, &level, &source), "build pad fixture");
@@ -653,6 +653,24 @@ static void TestPadOverlay(void)
 	LevelFaces_ApplyPriority(&pad, blocks);
 	CTR_TEST_CHECK(road.corners[0] == NATIVE_LEVEL_BACKGROUND && road.corners[1] == (1 << NATIVE_LEVEL_PRIORITY_SHIFT) &&
 	               !pad.corners[0] && !pad.corners[1], "only the road yields depth under a driveable pad");
+	LevelMesh_Free(&residentMesh);
+
+	// Tiger Temple has both rotated and slightly tilted trigger grids.
+	const u16 rotated[] = {1, 3, 0, 2, 7, 4, 6, 8, 5};
+	CTR_TEST_CHECK(LevelMesh_IsPadOverlay(castle, rotated, blocks[1].index), "grid orientation does not change pad identity");
+	for (int i = 0; i < 9; i++)
+	{
+		castle[i + 9].pos.x += 3;
+		castle[i + 9].pos.z += 2;
+		castle[i + 9].pos.y += i - 4;
+	}
+	castle[15].pos.y = 32;
+	castle[9].pos.x--;
+	blocks[0].draw_order_low = 5;
+	blocks[0].draw_order_high = 0x05050505;
+	CTR_TEST_CHECK(LevelMesh_Build(&residentMesh, &level, &source), "build offset pad with equal road and pad orders");
+	CTR_TEST_CHECK(LevelFaces_BehindOverlay(blocks + 2) && !LevelFaces_BehindOverlay(blocks),
+	               "equal positive orders still put the road behind the pad");
 	drawingMesh = NULL;
 	LevelMesh_Free(&residentMesh);
 }
