@@ -123,7 +123,12 @@ internal void UI_Rank_DrawList(struct GameTracker *gt, int style, bool reset)
 	const bool expanded = style == RANK_LIST_EXPANDED;
 	if (expanded)
 	{
-		UI_Rank_Expanded(&list, count, player->driverRank);
+		static int previousStart;
+		const int start = UI_Rank_WindowStart(count, player->driverRank);
+		// Move the entire window together so a new row never covers a departing portrait.
+		reset = reset || start != previousStart;
+		previousStart = start;
+		UI_Rank_Expanded(&list, count, start);
 	}
 	else
 	{

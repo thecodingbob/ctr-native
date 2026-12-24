@@ -2295,6 +2295,7 @@ int NativeCheckpoint_Restore(const void *src, int srcSize)
 	}
 
 	RenderHistory_Reset();
+	UI_ResetRankMotion();
 	// Stop writes to the outgoing arena before replacing it and the driver selections.
 	LOAD_FinishCharacterModelBuilds();
 

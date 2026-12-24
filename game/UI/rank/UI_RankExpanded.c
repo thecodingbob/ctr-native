@@ -16,12 +16,11 @@ internal int UI_Rank_WindowStart(int count, int playerRank)
 	return start < UI_RANK_PODIUM ? UI_RANK_PODIUM : start;
 }
 
-internal void UI_Rank_Expanded(struct RankList *list, int count, int playerRank)
+internal void UI_Rank_Expanded(struct RankList *list, int count, int start)
 {
 	enum { LIST_HEIGHT = 116, SKIP_GAP = 4, DIGIT_ADVANCE = 10 };
 	const int clockBottom = UI_RaceClock_HudBottom();
 	const int rows = count < UI_RANK_DRIVER_COUNT ? count : UI_RANK_DRIVER_COUNT;
-	const int start = UI_Rank_WindowStart(count, playerRank);
 	const int gap = start > UI_RANK_PODIUM ? SKIP_GAP : 0;
 	const int fit = FP(1) * (LIST_HEIGHT - rows * UI_RANK_ROW_GAP) / (rows * (NATIVE_CHARACTER_ICON_HEIGHT - 1));
 	const int preferred = fit < UI_RANK_ICON_SCALE ? fit : UI_RANK_ICON_SCALE;

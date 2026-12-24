@@ -80,6 +80,14 @@ internal int UI_Rank_GetDamageColor(int driverIndex)
 
 #include "UI_RankList.c"
 
+static int previousRankStyle;
+
+void UI_ResetRankMotion(void)
+{
+	// Retail transitions belong to the checkpoint. Custom positions are transient.
+	previousRankStyle = RANK_LIST_VANILLA;
+}
+
 void UI_DrawRankedDrivers(void)
 {
 	int driverIndex;
@@ -91,10 +99,9 @@ void UI_DrawRankedDrivers(void)
 	if (numPlyr == 1)
 	{
 		// A layout selected during pause starts at the current standings.
-		static int previousStyle;
 		const int style = IS_BOSS_RACE(gGT->gameMode1) ? RANK_LIST_VANILLA : g_config.rankList;
-		const bool changed = style != previousStyle;
-		previousStyle = style;
+		const bool changed = style != previousRankStyle;
+		previousRankStyle = style;
 		if (style != RANK_LIST_VANILLA)
 		{
 			UI_Rank_DrawList(gGT, style, changed || gGT->elapsedEventTime == 0);

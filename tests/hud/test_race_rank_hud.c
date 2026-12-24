@@ -10,6 +10,8 @@ static struct Driver s_drivers[RACE_FIELD_CONFIG_MAX_RACERS];
 static bool s_visible[RACE_FIELD_CONFIG_MAX_RACERS];
 static bool s_custom;
 static int s_playerRank;
+static int s_drawRank;
+static SVec2 s_positions[RACE_FIELD_CONFIG_MAX_RACERS];
 static SVec2 s_number;
 static int s_numberScale;
 static char s_rankText[3];
@@ -97,7 +99,8 @@ struct Icon *LOAD_GetCharacterIcon(struct CharacterReference character)
 	{
 		DecalFont_DrawLine(s_rankText, s_number.x, s_number.y, FONT_SMALL, s_rankFlags);
 		s_rankText[0] = '\0';
-		CTR_TEST_CHECK(s_visible[s_drivers[character.baseID].driverRank], "portrait belongs to a visible driver");
+		s_drawRank = s_drivers[character.baseID].driverRank;
+		CTR_TEST_CHECK(s_visible[s_drawRank], "portrait belongs to a visible driver");
 	}
 	else
 	{
@@ -111,6 +114,7 @@ void UI_DrawDriverIcon(struct Icon *icon, s16 x, s16 y, struct PrimMem *prim, u3
 	(void)icon; (void)prim; (void)ot; (void)transparency; (void)color;
 	if (s_custom)
 	{
+		s_positions[s_drawRank] = (SVec2){.x = x, .y = y};
 		const int width = FP_Mult(43, scale);
 		const int inset = Widescreen_CenteredEdgeShift(width);
 		if (g_config.rankList == RANK_LIST_EXPANDED)
@@ -182,7 +186,10 @@ static void CheckField(int racers, u32 mode, int expectedRows)
 		s_tracker.drivers[i] = i < racers ? &s_drivers[i] : NULL;
 	}
 	s_drivers[0].driverRank = s_playerRank;
-	s_drivers[s_playerRank].driverRank = 0;
+	for (int i = 1; i <= s_playerRank; i++)
+	{
+		s_drivers[i].driverRank = i - 1;
+	}
 	for (int i = 0; i < racers; i++)
 	{
 		s_tracker.driversInRaceOrder[s_drivers[i].driverRank] = &s_drivers[i];
@@ -195,6 +202,31 @@ static void CheckField(int racers, u32 mode, int expectedRows)
 	CTR_TEST_CHECK_EQ(s_arrows, s_custom && g_config.rankList == RANK_LIST_EXPANDED, "only Expanded marks the player once");
 	CTR_TEST_CHECK_EQ(s_labels, expectedRows, "only occupied visible positions get a label");
 	CTR_TEST_CHECK_EQ(s_portraits, expectedRows, "the displayed ranks have matching portraits");
+}
+
+static void TestRankRestore(void)
+{
+	CTR_TEST_SECTION("restoring mid-race discards transient portrait positions");
+	const int styles[] = {RANK_LIST_SAPHI, RANK_LIST_EXPANDED};
+	s_custom = true;
+	for (unsigned i = 0; i < len(styles); i++)
+	{
+		g_config.rankList = styles[i];
+		s_tracker.elapsedEventTime = 100;
+		s_playerRank = 0;
+		CheckField(8, 0, 8);
+		const SVec2 first = s_positions[0];
+		const SVec2 second = s_positions[1];
+		s_playerRank = 1;
+		CheckField(8, 0, 8);
+		CTR_TEST_CHECK(s_positions[1].x != second.x || s_positions[1].y != second.y, "ordinary passes still animate");
+		s_playerRank = 0;
+		UI_ResetRankMotion();
+		CheckField(8, 0, 8);
+		CTR_TEST_CHECK(s_positions[0].x == first.x && s_positions[0].y == first.y, "first restored frame uses saved standings");
+	}
+	s_tracker.elapsedEventTime = 0;
+	s_custom = false;
 }
 
 static void TestExpanded(void)
@@ -250,6 +282,19 @@ static void TestExpanded(void)
 			CheckField(16, 0, 8);
 			CTR_TEST_CHECK(!s_visible[3] && s_visible[8], "the first scroll exchanges fourth for ninth");
 		}
+		for (int pass = 0; pass < 2; pass++)
+		{
+			s_playerRank = pass == 0 ? 7 : 6;
+			for (int frame = 0; frame < UI_RANK_TRANSITION_FRAMES; frame++)
+			{
+				CheckField(16, 0, 8);
+				const int step = s_positions[1].y - s_positions[0].y;
+				for (int rank = s_playerRank - 1; rank <= s_playerRank + 2; rank++)
+				{
+					CTR_TEST_CHECK_EQ(s_positions[rank].y - s_positions[rank - 1].y, step, "scroll keeps rows evenly spaced");
+				}
+			}
+		}
 		s_tracker.elapsedEventTime = 0;
 	}
 	g_config.aspectRatio = 0;
@@ -275,6 +320,7 @@ int main(void)
 	g_config.rankList = RANK_LIST_EXPANDED;
 	CheckField(2, ADVENTURE_BOSS, 2);
 	TestExpanded();
+	TestRankRestore();
 	CTR_TEST_SECTION("Adventure standings with one through seven lap rows");
 	s_custom = true;
 	for (int laps = 1; laps <= 7; laps++)
