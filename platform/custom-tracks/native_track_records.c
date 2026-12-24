@@ -76,14 +76,14 @@ int NativeTrackRecords_Save(const char *directory, const struct NativeTrackMetad
 	return ok;
 }
 
-static int TrackRecords_CurrentDirectory(char *path, size_t capacity, enum NativeTrackRecordKind kind)
+static int TrackRecords_CurrentDirectory(char *path, size_t capacity, enum NativeTrackRecordKind kind, int slot)
 {
 	const char *suffix;
-	if (kind == NATIVE_TRACK_RECORD_SCORES)
+	if (kind == NATIVE_TRACK_RECORD_SCORES && slot == 0)
 	{
 		suffix = "custom-records";
 	}
-	else if (kind == NATIVE_TRACK_RECORD_GHOST)
+	else if (kind == NATIVE_TRACK_RECORD_GHOST && slot >= 0)
 	{
 		suffix = "custom-records/ghosts";
 	}
@@ -91,20 +91,22 @@ static int TrackRecords_CurrentDirectory(char *path, size_t capacity, enum Nativ
 	{
 		return 0;
 	}
-	int written = snprintf(path, capacity, "%s/%s", NativeMemcard_GetRoot(), suffix);
+	// Slot zero keeps the original path so existing recordings remain playable.
+	int written = slot == 0 ? snprintf(path, capacity, "%s/%s", NativeMemcard_GetRoot(), suffix)
+	                        : snprintf(path, capacity, "%s/%s/slot-%d", NativeMemcard_GetRoot(), suffix, slot + 1);
 	return written >= 0 && (size_t)written < capacity;
 }
 
-int NativeTrackRecords_LoadCurrent(enum NativeTrackRecordKind kind, const struct NativeTrackMetadata *track,
+int NativeTrackRecords_LoadCurrent(enum NativeTrackRecordKind kind, int slot, const struct NativeTrackMetadata *track,
                                    const struct NativeTrackRecordKey *key, void *data, size_t size)
 {
 	char directory[TRACK_RECORD_PATH_MAX];
-	return TrackRecords_CurrentDirectory(directory, sizeof(directory), kind) && NativeTrackRecords_Load(directory, track, key, data, size);
+	return TrackRecords_CurrentDirectory(directory, sizeof(directory), kind, slot) && NativeTrackRecords_Load(directory, track, key, data, size);
 }
 
-int NativeTrackRecords_SaveCurrent(enum NativeTrackRecordKind kind, const struct NativeTrackMetadata *track,
+int NativeTrackRecords_SaveCurrent(enum NativeTrackRecordKind kind, int slot, const struct NativeTrackMetadata *track,
                                    const struct NativeTrackRecordKey *key, const void *data, size_t size)
 {
 	char directory[TRACK_RECORD_PATH_MAX];
-	return TrackRecords_CurrentDirectory(directory, sizeof(directory), kind) && NativeTrackRecords_Save(directory, track, key, data, size);
+	return TrackRecords_CurrentDirectory(directory, sizeof(directory), kind, slot) && NativeTrackRecords_Save(directory, track, key, data, size);
 }

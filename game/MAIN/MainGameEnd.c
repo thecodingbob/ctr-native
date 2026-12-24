@@ -540,13 +540,13 @@ static void MainGameEnd_CheckTimeTrialGhost(struct GameTracker *gGT, struct Driv
 
 	if (NativeTrackRegistry_Get(NativeTrackLibrary_Current(), gGT->levelID) != NULL)
 	{
-		if (sdata->boolGhostTooBigToSave != 0 || !sdata->boolCanSaveGhost || sdata->ptrGhostTapePlaying == NULL ||
-		    (sdata->boolReplayHumanGhost && player->timeElapsedInRace >= sdata->ptrGhostTapePlaying->timeElapsedInRace))
+		if (sdata->boolGhostTooBigToSave || !sdata->boolCanSaveGhost || !sdata->ptrGhostTapePlaying)
 		{
 			return;
 		}
+		// Finalize every recording for Save Ghost. Retry only adopts an improvement.
 		GhostTape_End();
-		if (GAMEPROG_CustomSaveGhost(gGT->levelID, sdata->GhostRecording.ptrGhost))
+		if (!sdata->boolReplayHumanGhost || player->timeElapsedInRace < sdata->ptrGhostTapePlaying->timeElapsedInRace)
 		{
 			gGT->gameModeEnd |= PLAYER_GHOST_BEAT;
 		}
