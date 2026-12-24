@@ -57,15 +57,35 @@ static inline bool LevelMesh_MarkAnimation(const struct Level *level, const stru
 	return true;
 }
 
-// Match the visible grid to its trigger without assuming a fixed vertical gap.
+// Trigger grids may be rotated or offset slightly on a slope. Compare all
+// nine points relative to the center, allowing for rounding and tilt.
 static inline bool LevelMesh_IsPadOverlay(const struct LevVertex *vertices, const u16 *pad, const u16 *trigger)
 {
-	const int gap = vertices[trigger[0]].pos.y - vertices[pad[0]].pos.y;
-	for (size_t j = 0; j < len(((struct QuadBlock *)0)->index); j++)
+	enum { CENTER = 6, MAX_SHIFT = 4, ROUNDING = 1, MAX_TILT = 5 };
+	const SVec3 *p = &vertices[pad[CENTER]].pos;
+	const SVec3 *t = &vertices[trigger[CENTER]].pos;
+	const int dx = t->x - p->x, dy = t->y - p->y, dz = t->z - p->z;
+	if (abs(dx) > MAX_SHIFT || abs(dz) > MAX_SHIFT)
 	{
-		const SVec3 *a = &vertices[pad[j]].pos;
-		const SVec3 *b = &vertices[trigger[j]].pos;
-		if (a->x != b->x || a->z != b->z || b->y - a->y != gap)
+		return false;
+	}
+
+	bool matched[len(((struct QuadBlock *)0)->index)] = {0};
+	for (size_t i = 0; i < len(matched); i++)
+	{
+		const SVec3 *a = &vertices[pad[i]].pos;
+		size_t j = 0;
+		for (; j < len(matched); j++)
+		{
+			const SVec3 *b = &vertices[trigger[j]].pos;
+			if (!matched[j] && abs(b->x - a->x - dx) <= ROUNDING &&
+			    abs(b->z - a->z - dz) <= ROUNDING && abs(b->y - a->y - dy) <= MAX_TILT)
+			{
+				matched[j] = true;
+				break;
+			}
+		}
+		if (j == len(matched))
 		{
 			return false;
 		}
@@ -85,7 +105,7 @@ static inline void LevelMesh_MarkPadGround(struct LevelMesh *mesh, const struct 
 			continue;
 		}
 		struct LevelSurface *road = &mesh->surfaces[k];
-		if (road->bounds[0][0] <= pad->bounds[1][0] && road->bounds[1][0] >= pad->bounds[0][0] &&
+		if (!road->turboPad && road->bounds[0][0] <= pad->bounds[1][0] && road->bounds[1][0] >= pad->bounds[0][0] &&
 		    road->bounds[0][2] <= pad->bounds[1][2] && road->bounds[1][2] >= pad->bounds[0][2] &&
 		    road->bounds[0][1] <= pad->bounds[1][1] && road->bounds[1][1] >= pad->bounds[0][1])
 		{
@@ -121,6 +141,9 @@ static inline void LevelMesh_FindPads(struct LevelMesh *mesh, const struct mesh_
 			if (!mesh->animated[k] && !(pad->quadFlags & (QUADBLOCK_FLAG_TRIGGER | QUADBLOCK_FLAG_COLLISION_SURFACE)) &&
 			    LevelMesh_IsPadOverlay(source->ptrVertexArray, pad->index, trigger->index))
 			{
+				// Sewer Speedway gives the pad and road the same positive order.
+				mesh->surfaces[k].turboPad = true;
+				mesh->surfaces[k].behindOverlay = false;
 				LevelMesh_MarkPadGround(mesh, source, &mesh->surfaces[k]);
 				break;
 			}
@@ -461,6 +484,7 @@ static inline bool LevelMesh_Build(struct LevelMesh *mesh, const struct Level *l
 		return false;
 	}
 	LevelMesh_FindPads(&result, source, level);
+
 	LevelMesh_FindWallOverlays(&result, source);
 	LevelMesh_FindStructuralWalls(&result, source);
 	*mesh = result;
