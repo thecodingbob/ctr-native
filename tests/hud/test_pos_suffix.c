@@ -17,7 +17,7 @@ static int s_digitY;
 static char s_firstFallback;
 
 #include <game/UI/UI_Convert.c>
-#include <game/UI/UI_PosSuffix.c>
+#include <game/UI/rank/UI_PosSuffix.c>
 
 s32 DecalFont_GetLineWidth(char *str, s16 fontType)
 {

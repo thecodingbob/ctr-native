@@ -68,6 +68,19 @@ static void TestRendererOption(void)
 	g_config = initial;
 }
 
+static void TestRankListOption(void)
+{
+	const NativeConfig initial = g_config;
+	for (int style = RANK_LIST_VANILLA; style <= RANK_LIST_EXPANDED; style++)
+	{
+		g_config.rankList = style;
+		NativeConfig_Save();
+		g_config.rankList = -1;
+		CTR_TEST_CHECK(NativeConfig_Load() == CONFIG_LOAD_OK && g_config.rankList == style, "rank list round trip");
+	}
+	g_config = initial;
+}
+
 static void TestFrameRateOption(void)
 {
 	const NativeConfig initial = g_config;
@@ -153,7 +166,7 @@ static void TestProfileStartup(void)
 	file = fopen(expandedPath, "w");
 	CTR_TEST_CHECK(file != NULL, "Expanded preset fixture can be written");
 	if (file == NULL) { remove(vanillaPath); return; }
-	fputs("[General]\nskip_intro = true\n[Interface]\nshow_reserves_meter = true\n", file);
+	fputs("[General]\nskip_intro = true\n[Interface]\nshow_reserves_meter = true\nrank_list = Expanded\n", file);
 	fclose(file);
 	remove(configPath);
 	CTR_TEST_CHECK(NativeConfig_SaveProfile(CONFIG_PROFILE_EXPANDED), "fresh install profile can be saved");
@@ -161,6 +174,7 @@ static void TestProfileStartup(void)
 	g_config.showReservesMeter = false;
 	CTR_TEST_CHECK(NativeProfile_LoadStartup() == PROFILE_STARTUP_READY && g_config.skipIntro && g_config.showReservesMeter,
 	               "fresh install loads preset values without config.ini");
+	CTR_TEST_CHECK_EQ(g_config.rankList, RANK_LIST_EXPANDED, "fresh install uses the preset's rank list");
 	file = fopen(configPath, "w");
 	CTR_TEST_CHECK(file != NULL, "config fixture can be written");
 	if (file == NULL) { remove(vanillaPath); remove(expandedPath); return; }
@@ -175,7 +189,7 @@ static void TestProfileStartup(void)
 	file = fopen(configPath, "w");
 	CTR_TEST_CHECK(file != NULL, "config fixture can be restored");
 	if (file == NULL) { remove(vanillaPath); remove(expandedPath); return; }
-	fputs("[Interface]\nshow_reserves_meter = false\n", file);
+	fputs("[Interface]\nshow_reserves_meter = false\nrank_list = Saphi-like\n", file);
 	fclose(file);
 	g_config.skipIntro = false;
 	g_config.showReservesMeter = false;
@@ -198,6 +212,7 @@ static void TestProfileStartup(void)
 	g_config.showReservesMeter = true;
 	CTR_TEST_CHECK(NativeProfile_LoadStartup() == PROFILE_STARTUP_READY && NativeProfile_GetStartupStatus() == PROFILE_STARTUP_READY,
 	               "selected Expanded preset loads successfully");
+	CTR_TEST_CHECK_EQ(g_config.rankList, RANK_LIST_SAPHI, "explicit rank list overrides the Expanded preset");
 	CTR_TEST_CHECK(g_config.skipIntro && !g_config.showReservesMeter, "config overrides only its explicit value");
 	CTR_TEST_CHECK(NativeConfig_SaveProfile(CONFIG_PROFILE_VANILLA), "Vanilla profile can be selected");
 	CTR_TEST_CHECK(NativeProfile_LoadStartup() == PROFILE_STARTUP_READY && !g_config.skipIntro,
@@ -557,6 +572,7 @@ static void TestShippedPresets(void)
 	g_config.crateRespawnHalfSeconds = CRATE_RESPAWN_NEVER;
 	CTR_TEST_CHECK(NativeConfig_ApplyPresetFile(CTR_PRESET_SOURCE_DIR "/expanded.ini") == CONFIG_LOAD_OK,
 	               "shipped Expanded preset is valid");
+	CTR_TEST_CHECK_EQ(g_config.rankList, RANK_LIST_EXPANDED, "Expanded preset selects its rank list");
 	CTR_TEST_CHECK(g_config.fxaa && g_config.expandedModes && g_config.unlockNitrosOxide &&
 	               g_config.botSelectionMode == BOT_SELECTION_RANDOM_UNLOCKED &&
 	               g_config.bossCutscenes == BOSS_CUTSCENES_SKIPPABLE && g_config.loadingScreen == LOADING_SCREEN_FADE,
@@ -566,6 +582,7 @@ static void TestShippedPresets(void)
 	CTR_TEST_CHECK_EQ(g_config.requestedRenderer, RENDERER_NATIVE, "Expanded selects Native");
 	CTR_TEST_CHECK(NativeConfig_ApplyPresetFile(CTR_PRESET_SOURCE_DIR "/vanilla.ini") == CONFIG_LOAD_OK,
 	               "shipped Vanilla preset is valid");
+	CTR_TEST_CHECK_EQ(g_config.rankList, RANK_LIST_VANILLA, "Vanilla preset selects its rank list");
 	CTR_TEST_CHECK(!g_config.fxaa && !g_config.expandedModes && !g_config.unlockNitrosOxide &&
 	               g_config.botSelectionMode == BOT_SELECTION_PREDETERMINED &&
 	               g_config.bossCutscenes == BOSS_CUTSCENES_UNSKIPPABLE && g_config.loadingScreen == LOADING_SCREEN_VANILLA,
@@ -846,6 +863,7 @@ int main(void)
 	TestCameraPreferenceSaving();
 	CTR_TEST_SECTION("native_config tests");
 	TestRendererOption();
+	TestRankListOption();
 	TestFrameRateOption();
 	TestExpandedModesOption();
 	TestRaceKartCount();

@@ -7,6 +7,7 @@
 .loadingScreen = LOADING_SCREEN_VANILLA,
 .menuAnimationSpeed = MENU_ANIMATION_SPEED_VANILLA,
 .skipPodiumCeremonies = false,
+.rankList = RANK_LIST_VANILLA,
 .showReservesMeter = false,
 .allowOxideStationMultiplayer = false,
 .allowRaceTracksInBattle = false,

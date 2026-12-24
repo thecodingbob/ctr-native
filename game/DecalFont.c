@@ -104,19 +104,23 @@ static void DecalFont_SetGlyphGeometry(POLY_GT4 *glyph, const struct Icon *icon,
 	const float left = preciseStartX + glyphOffset * horizontalScale;
 	const float glyphWidth = (float)iconWidth * iconScale / FP(1.0);
 	const float preciseRight = preciseStartX + (glyphOffset + glyphWidth) * horizontalScale;
+	// Keep fractional height alongside the precise X edges until the final vertex format.
+	const float glyphHeight = (float)(icon->texLayout.v2 - icon->texLayout.v0) * iconScale / FP(1.0);
+	const float height = glyphHeight * scale / FP(1.0);
 	if (g_config.renderer == RENDERER_NATIVE)
 	{
 		struct NativeScreenImage *image = (void *)glyph;
-		const float top = image->points[0].y, bottom = image->points[2].y;
+		const float top = image->points[0].y;
 		image->code = NATIVE_SCREEN_GLYPH;
 		image->glyph.left = left;
 		image->glyph.right = preciseRight;
 		image->glyph.top = top;
-		image->glyph.bottom = bottom;
+		image->glyph.bottom = top + height;
 		return;
 	}
 	glyph->x0 = glyph->x2 = glyphX;
 	glyph->x1 = glyph->x3 = rightX;
+	glyph->y2 = glyph->y3 = glyph->y0 + (int)(height + 0.5f);
 	NativeGpu_SetTextX(glyph, left, preciseRight);
 }
 

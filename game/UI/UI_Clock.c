@@ -2,6 +2,7 @@
 #include <game/adventure-rules/AdventureSession.h>
 #include <extended_lap_times.h>
 #include <widescreen.h>
+#include "UI_Clock.h"
 
 enum
 {
@@ -33,6 +34,35 @@ int UI_GetRaceClockLapRows(void)
 	// Longer races have no lap history to list.
 	const int numLaps = sdata->gGT->numLaps;
 	return numLaps > EXTENDED_LAP_HISTORY_CAPACITY ? 0 : numLaps;
+}
+
+static int UI_RaceClock_LapRowsForFlags(u32 flags)
+{
+	if ((sdata->gGT->gameMode1 & RELIC_RACE) && !(flags & UI_RACE_CLOCK_DRAW_LAPS_IN_RELIC))
+	{
+		return 0;
+	}
+	return UI_GetRaceClockLapRows();
+}
+
+static bool UI_RaceClock_ShowHudLaps(u32 mode)
+{
+	return (mode & (ADVENTURE_MODE | TIME_TRIAL)) && !(mode & ARCADE_MODE);
+}
+
+static int UI_RaceClock_LapY(int origin, int lap)
+{
+	return origin + UI_RACE_CLOCK_LAP_ROW_Y_OFFSET + lap * UI_RACE_CLOCK_LAP_ROW_Y_STEP;
+}
+
+int UI_RaceClock_HudBottom(void)
+{
+	// Reserve the final row from the start so the standings stay put between laps.
+	enum { MIN_BOTTOM = 44, CLEARANCE = 4 };
+	const int last = UI_RaceClock_ShowHudLaps(sdata->gGT->gameMode1)
+	                     ? UI_RaceClock_LapRowsForFlags(UI_RACE_CLOCK_SHOW_CURRENT_TIME) : 0;
+	const int bottom = UI_RaceClock_LapY(UI_RACE_CLOCK_HUD_Y, last) + UI_RACE_CLOCK_LAP_ROW_Y_STEP + CLEARANCE;
+	return bottom > MIN_BOTTOM ? bottom : MIN_BOTTOM;
 }
 
 int UI_GetRaceClockResultsWidth(b32 compactResults)
@@ -268,8 +298,8 @@ void UI_DrawRaceClock(s16 labelPosX, s16 labelPosY, u32 flags, struct Driver *dr
 	DecalFont_DrawLine(totalTimeString, posX, numParamY >> 0x10,
 	                   compactResults ? FONT_SMALL : FONT_BIG, timeColor);
 	bool relicRace = (gGT->gameMode1 & RELIC_RACE) != 0;
-	bool showLapRows = UI_GetRaceClockLapRows() != 0 &&
-	                   (!relicRace || (flags & UI_RACE_CLOCK_DRAW_LAPS_IN_RELIC) != 0);
+	const bool drawHudLaps = UI_RaceClock_ShowHudLaps(gGT->gameMode1);
+	const bool showLapRows = UI_RaceClock_LapRowsForFlags(flags) != 0;
 	if (!showLapRows && !relicRace) { return; }
 
 	if (showLapRows)
@@ -337,8 +367,7 @@ void UI_DrawRaceClock(s16 labelPosX, s16 labelPosY, u32 flags, struct Driver *dr
 
 				if ((flags & UI_RACE_CLOCK_SHOW_RESULTS) == 0)
 				{
-					// If you're in Arcade Mode
-					if ((gGT->gameMode1 & ARCADE_MODE) != 0)
+					if (!drawHudLaps)
 					{
 						goto LAB_8004f84c;
 					}
@@ -346,7 +375,7 @@ void UI_DrawRaceClock(s16 labelPosX, s16 labelPosY, u32 flags, struct Driver *dr
 					// Set lap number in "Ln" string
 					sdata->s_Ln[1] = (char)numLaps + '1';
 
-					iVar7 = (int)(((u32)textPosY + numParamY * UI_RACE_CLOCK_LAP_ROW_Y_STEP + UI_RACE_CLOCK_LAP_ROW_Y_OFFSET) * 0x10000) >> 0x10;
+					iVar7 = UI_RaceClock_LapY(textPosY, numParamY);
 
 					// draw "Ln" string
 					DecalFont_DrawLine(&sdata->s_Ln[0], bitshiftTextPosX >> 0x10, iVar7, FONT_SMALL, RED);

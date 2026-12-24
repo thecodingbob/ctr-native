@@ -4,14 +4,10 @@
 #include <common.h>
 #include <custom-tracks/track_map_view.h>
 #include <widescreen.h>
+#include "UI_Clock.h"
 
-// To do: add a header
-
-// In-race race clock, measured from the top left corner of the thing it sits in.
 enum
 {
-	UI_RACE_CLOCK_HUD_X = 0x14,
-	UI_RACE_CLOCK_HUD_Y = 0x8,
 	UI_CRYSTAL_2P_FIRST_WEAPON_Y_OFFSET = 32,
 };
 

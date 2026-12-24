@@ -1,4 +1,4 @@
-#include "../RenderBucket/ScreenElements.h"
+#include "../../RenderBucket/ScreenElements.h"
 #include <common.h>
 #include <character_icon.h>
 
@@ -78,6 +78,16 @@ internal int UI_Rank_GetDamageColor(int driverIndex)
 	return color.r | ((u32)color.g << 8) | ((u32)color.b << 16);
 }
 
+#include "UI_RankList.c"
+
+static int previousRankStyle;
+
+void UI_ResetRankMotion(void)
+{
+	// Retail transitions belong to the checkpoint. Custom positions are transient.
+	previousRankStyle = RANK_LIST_VANILLA;
+}
+
 void UI_DrawRankedDrivers(void)
 {
 	int driverIndex;
@@ -88,6 +98,15 @@ void UI_DrawRankedDrivers(void)
 
 	if (numPlyr == 1)
 	{
+		// A layout selected during pause starts at the current standings.
+		const int style = IS_BOSS_RACE(gGT->gameMode1) ? RANK_LIST_VANILLA : g_config.rankList;
+		const bool changed = style != previousRankStyle;
+		previousRankStyle = style;
+		if (style != RANK_LIST_VANILLA)
+		{
+			UI_Rank_DrawList(gGT, style, changed || gGT->elapsedEventTime == 0);
+			return;
+		}
 		if (numPlyr + gGT->numBotsNextGame > UI_RANK_DRIVER_COUNT)
 		{
 			// Read the live standings, not the eight-slot retail animation table.
@@ -124,6 +143,11 @@ void UI_DrawRankedDrivers(void)
 			}
 			numRacers++;
 
+			if (changed && gGT->elapsedEventTime != 0)
+			{
+				data.rankIconsTransitionTimer[driverIndex] = 0;
+				data.rankIconsCurr[driverIndex] = driver->driverRank;
+			}
 			if (data.rankIconsTransitionTimer[driverIndex] == 0)
 			{
 				data.rankIconsDesired[driverIndex] = driver->driverRank;

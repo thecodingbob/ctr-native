@@ -9,6 +9,13 @@ enum
     CRATE_RESPAWN_NEVER = 21,
 };
 
+enum RankListStyle
+{
+    RANK_LIST_VANILLA,
+    RANK_LIST_SAPHI,
+    RANK_LIST_EXPANDED,
+};
+
 enum NativePresentationMode
 {
 	NATIVE_PRESENT_ORIGINAL,
@@ -32,6 +39,7 @@ typedef struct {
     int loadingScreen;          // LOADING_SCREEN_VANILLA, NO_TEXT, or FADE
     int menuAnimationSpeed;     // MENU_ANIMATION_SPEED_VANILLA (default), FAST, EXTRA_FAST, or INSTANT
     bool skipPodiumCeremonies;  // false = off (default), true = automatically leave post-event podiums
+    int rankList;
     bool showReservesMeter;     // true = show the in-game reserves meter (default = false)
     bool allowOxideStationMultiplayer; // false = retail 1P-only restriction, true = allow multiplayer
     bool allowRaceTracksInBattle; // false = battle arenas only, true = select race tracks in battle mode

@@ -13,6 +13,15 @@ Use this skill when reproducing a bug or choosing checks after a change.
 4. Validate the concrete transition or screen where the bug occurs and one nearby mode/viewport; tests of helpers alone cannot prove renderer, HUD, or game-mode integration.
 5. When a bug is about what covers what and the screen is hard to reach (needs a specific save, co-op setup, or long input sequence), model the emission order off-line first: mirror `ClearOTagR`, `AddPrim`/`AddPrimitive`, the `DecalHUD`/`DecalFont` prepends, and the `DrawOTag` walk from `RenderSubmit` over a small stand-in table, then print the resulting order. That reproduces the layering without launching the game, and it is usually enough to show which slot or call order is wrong.
 
+### Isolated game runs
+
+For an isolated executable, place `assets/`, `resources/` (including presets),
+and copies of the active `profile.ini` and `config.ini` in the same game base
+directory. Change only the copies. Before timing, run a short bounded benchmark
+and verify that it reaches the requested level and exits on its own. A tick
+counter can advance on a startup screen. Use a fresh absolute path for
+`--tick-trace` and omit tracing from timed runs.
+
 ## Validate performance changes
 
 Identify the baseline operation and its frequency. Compare the same scene,

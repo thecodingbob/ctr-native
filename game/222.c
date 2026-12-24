@@ -1,7 +1,7 @@
 #include <common.h>
 #include <game/adventure-rules/AdventureSession.h>
 #include <character_icon.h>
-#include "UI/UI_ResultGrid.h"
+#include "UI/rank/UI_ResultGrid.h"
 
 enum ArcadeAdventureEndMenuConstants
 {
