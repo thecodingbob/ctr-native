@@ -151,8 +151,8 @@ internal void UI_Rank_DrawList(struct GameTracker *gt, int style, bool reset)
 		SVec2 pos = UI_Rank_Move(motion, list.slots[rank], reset);
 		const bool own = driver == player;
 		char label[] = {'0' + (rank + 1) / 10, '0' + (rank + 1) % 10, '\0'};
-		int color = !expanded && own ? ORANGE_RED : PERIWINKLE;
-		if (expanded && (driver->actionsFlagSet & ACTION_RACE_FINISHED))
+		int color = !expanded && own ? ORANGE : PERIWINKLE;
+		if (driver->actionsFlagSet & ACTION_RACE_FINISHED)
 		{
 			color = RED;
 		}

@@ -50,8 +50,8 @@ void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 			CTR_TEST_CHECK(!s_visible[rank], "each position appears once");
 			s_visible[rank] = true;
 			const bool expanded = g_config.rankList == RANK_LIST_EXPANDED;
-			int color = !expanded && rank == s_playerRank ? ORANGE_RED : PERIWINKLE;
-			if (expanded && (s_tracker.driversInRaceOrder[rank]->actionsFlagSet & ACTION_RACE_FINISHED))
+			int color = !expanded && rank == s_playerRank ? ORANGE : PERIWINKLE;
+			if (s_tracker.driversInRaceOrder[rank]->actionsFlagSet & ACTION_RACE_FINISHED)
 			{
 				color = RED;
 			}
@@ -298,6 +298,14 @@ int main(void)
 	g_config.rankList = RANK_LIST_SAPHI;
 	CheckField(2, ADVENTURE_BOSS, 2);
 	s_custom = true;
+	CTR_TEST_SECTION("Saphi-like menu gradient and finish colors");
+	s_playerRank = 1;
+	s_drivers[1].actionsFlagSet = ACTION_RACE_FINISHED;
+	CheckField(8, 0, 8);
+	s_drivers[0].actionsFlagSet = ACTION_RACE_FINISHED;
+	CheckField(8, 0, 8);
+	s_drivers[0].actionsFlagSet = 0;
+	s_drivers[1].actionsFlagSet = 0;
 	CTR_TEST_SECTION("Saphi staggered grid");
 	int previousScale = FP(1);
 	for (int count = 2; count <= RACE_FIELD_CONFIG_MAX_RACERS; count++)
