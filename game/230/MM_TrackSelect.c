@@ -8,7 +8,7 @@
 #include <widescreen.h>
 #include "menu-helpers/MM_TrackPreviewImage.c"
 #include <stdlib.h>
-#include <game/custom-characters/character_records.h>
+#include <game/CustomGhost.h>
 
 enum TrackSelectVideoState
 {
@@ -415,6 +415,16 @@ struct TrackCarouselContext
 };
 
 static struct MM_Carousel s_trackCarousel;
+static int s_customGhostCount;
+
+static void MM_TrackSelect_PrepareGhosts(void)
+{
+	if (s_customGhostCount < 0)
+	{
+		int level = GAME_TRACKER->currLEV;
+		s_customGhostCount = LevelInfo_Lookup(level).kind == LEVEL_INFO_CUSTOM ? SelectProfile_PreviewCustomGhosts(level) : 0;
+	}
+}
 static struct
 {
 	bool active;
@@ -453,6 +463,7 @@ static void MM_TrackCarousel_Selected(void *context, int index)
 	struct TrackCarouselContext *track = context;
 	track->menu->rowSelected = index;
 	GAME_TRACKER->currLEV = track->tracks[index].levID;
+	s_customGhostCount = -1;
 	MM_TRACK_SEL_BACKUP = index;
 }
 
@@ -523,7 +534,8 @@ static void MM_TrackCarousel_Decorate(void *context, int index, const RECT16 *ro
 		                            (MM_TRACK_SELECT_GHOST_TEXT_Y_OFFSET - MM_TRACK_SELECT_ROW_Y_OFFSET),
 		                        FONT_SMALL, JUSTIFY_CENTER | PERIWINKLE);
 	}
-	if ((gGT->gameMode1 & TIME_TRIAL) != 0 && info.kind == LEVEL_INFO_RETAIL && RefreshCard_CountGhostProfilesForLEV(levelID) != 0)
+	if ((gGT->gameMode1 & TIME_TRIAL) != 0 &&
+	    (info.kind == LEVEL_INFO_CUSTOM ? s_customGhostCount > 0 : RefreshCard_CountGhostProfilesForLEV(levelID) != 0))
 	{
 		int flags = (MM_FRAME_COUNTER & MM_TRACK_SELECT_GHOST_FLASH_FRAME_BIT) != 0 ? -0x7fff : -0x7ffc;
 		MM_DRAW_LINE_WIDE_FLAGS(GAME_LANGUAGE_STRINGS[LNG_GHOST_DATA_EXISTS],
@@ -687,28 +699,16 @@ void MM_TrackSelect_MenuProc(struct RectMenu *menu)
 				}
 				if ((GAME_TRACKER->gameMode1 & TIME_TRIAL) != 0)
 				{
-					if (NativeTrackRegistry_Get(NativeTrackLibrary_Current(), GAME_TRACKER->currLEV) != NULL)
+					MM_GHOST_TAPE_PLAYING = MM_ALLOC_HIGH_MEM(MM_TRACK_SELECT_GHOST_TAPE_ALLOC_SIZE, MM_LOADED_GHOST_DATA);
+					if (MM_GHOST_TAPE_PLAYING == NULL)
 					{
-						MM_GHOST_TAPE_PLAYING = MM_ALLOC_HIGH_MEM(MM_TRACK_SELECT_GHOST_TAPE_ALLOC_SIZE, MM_LOADED_GHOST_DATA);
-						if (MM_GHOST_TAPE_PLAYING != NULL)
-						{
-							memset(MM_GHOST_TAPE_PLAYING, 0, MM_TRACK_SELECT_GHOST_TAPE_ALLOC_SIZE);
-							MM_REPLAY_HUMAN_GHOST = GAMEPROG_CustomLoadGhost(GAME_TRACKER->currLEV, MM_GHOST_TAPE_PLAYING);
-							if (MM_REPLAY_HUMAN_GHOST)
-							{
-								CustomCharacter_SelectGhost(MM_GHOST_TAPE_PLAYING);
-							}
-						}
-						else
-						{
-							MM_REPLAY_HUMAN_GHOST = 0;
-						}
+						MM_REPLAY_HUMAN_GHOST = 0;
 						MM_DESIRED_MENU = &MM_MENU_QUEUE_LOAD_TRACK;
 						return;
 					}
-					MM_GHOST_TAPE_PLAYING = MM_ALLOC_HIGH_MEM(MM_TRACK_SELECT_GHOST_TAPE_ALLOC_SIZE, MM_LOADED_GHOST_DATA);
 					memset(MM_GHOST_TAPE_PLAYING, 0, MM_TRACK_SELECT_GHOST_TAPE_CLEAR_SIZE);
 					MM_REPLAY_HUMAN_GHOST = 0;
+					MM_TrackSelect_PrepareGhosts();
 					SelectProfile_ToggleMode(SELECT_PROFILE_SCREEN_GHOST);
 					MM_DESIRED_MENU = &MM_MENU_GHOST_SELECTION;
 					return;
@@ -817,6 +817,13 @@ void MM_TrackSelect_MenuProc(struct RectMenu *menu)
 				GAME_TRACKER->numLaps = 1;
 			}
 		}
+	}
+	// Hash the track files once after scrolling stops. The load menu reuses this list.
+	if (!s_trackPicker.active && (GAME_TRACKER->gameMode1 & TIME_TRIAL) &&
+	    !s_trackCarousel.changeFrames && MM_TRACK_TRANSITION_STATE == IN_MENU &&
+	    (u32)MM_FRAME_COUNTER - s_trackCarousel.scrollStart >= MM_TRACK_VIDEO_PREVIEW_WAIT_FRAMES)
+	{
+		MM_TrackSelect_PrepareGhosts();
 	}
 	resetPreviewVideo = s_trackCarousel.changeFrames != 0 || MM_TRACK_TRANSITION_STATE == EXITING_MENU;
 	MM_TrackSelect_Video_State(resetPreviewVideo);

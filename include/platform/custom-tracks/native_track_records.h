@@ -23,9 +23,9 @@ int NativeTrackRecords_Load(const char *directory, const struct NativeTrackMetad
                             const struct NativeTrackRecordKey *key, void *data, size_t size);
 int NativeTrackRecords_Save(const char *directory, const struct NativeTrackMetadata *track,
                             const struct NativeTrackRecordKey *key, const void *data, size_t size);
-int NativeTrackRecords_LoadCurrent(enum NativeTrackRecordKind kind, const struct NativeTrackMetadata *track,
+int NativeTrackRecords_LoadCurrent(enum NativeTrackRecordKind kind, int slot, const struct NativeTrackMetadata *track,
                                    const struct NativeTrackRecordKey *key, void *data, size_t size);
-int NativeTrackRecords_SaveCurrent(enum NativeTrackRecordKind kind, const struct NativeTrackMetadata *track,
+int NativeTrackRecords_SaveCurrent(enum NativeTrackRecordKind kind, int slot, const struct NativeTrackMetadata *track,
                                    const struct NativeTrackRecordKey *key, const void *data, size_t size);
 
 #endif

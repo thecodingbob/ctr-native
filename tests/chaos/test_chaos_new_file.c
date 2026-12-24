@@ -25,10 +25,10 @@ static int s_titleReturns;
 static bool s_coop;
 static struct NativeTrackMetadata s_customRelicTrack;
 int NativeTrackRecords_Key(const struct NativeTrackMetadata *track, struct NativeTrackRecordKey *key) { (void)track; (void)key; return 0; }
-int NativeTrackRecords_LoadCurrent(enum NativeTrackRecordKind kind, const struct NativeTrackMetadata *track, const struct NativeTrackRecordKey *key, void *data, size_t size)
-{ (void)kind; (void)track; (void)key; (void)data; (void)size; return 0; }
-int NativeTrackRecords_SaveCurrent(enum NativeTrackRecordKind kind, const struct NativeTrackMetadata *track, const struct NativeTrackRecordKey *key, const void *data, size_t size)
-{ (void)kind; (void)track; (void)key; (void)data; (void)size; return 0; }
+int NativeTrackRecords_LoadCurrent(enum NativeTrackRecordKind kind, int slot, const struct NativeTrackMetadata *track, const struct NativeTrackRecordKey *key, void *data, size_t size)
+{ (void)kind; (void)slot; (void)track; (void)key; (void)data; (void)size; return 0; }
+int NativeTrackRecords_SaveCurrent(enum NativeTrackRecordKind kind, int slot, const struct NativeTrackMetadata *track, const struct NativeTrackRecordKey *key, const void *data, size_t size)
+{ (void)kind; (void)slot; (void)track; (void)key; (void)data; (void)size; return 0; }
 // These saves are retail adventures.
 void AdventureSlots_ResetCard(void) {}
 void AdventureSession_EndCustom(void) {}
@@ -588,6 +588,20 @@ static void TestCustomGhostValidation(void)
 	packets[0] = GHOST_OP_POSITION;
 	header->characterID = GAME_CHARACTER_COUNT;
 	CTR_TEST_CHECK(!GAMEPROG_CustomGhostValid(header), "an unknown character is rejected");
+	header->characterID = 0;
+	// Adjacent replay windows share their middle absolute position.
+	int deltas = GHOST_RECORD_INTERVAL_MASK_32;
+	int middle = GHOST_SIZE_POSITION + deltas;
+	memset(packets + GHOST_SIZE_POSITION, GHOST_OP_IDLE, deltas);
+	packets[middle] = GHOST_OP_POSITION;
+	memset(packets + middle + GHOST_SIZE_POSITION, GHOST_OP_IDLE, deltas + 1);
+	packets[2 * middle] = GHOST_OP_POSITION;
+	header->size = 2 * middle + GHOST_SIZE_POSITION;
+	CTR_TEST_CHECK(GAMEPROG_CustomGhostValid(header), "two full replay windows fit the cache");
+	packets[2 * middle] = GHOST_OP_IDLE;
+	packets[2 * middle + 1] = GHOST_OP_POSITION;
+	header->size++;
+	CTR_TEST_CHECK(!GAMEPROG_CustomGhostValid(header), "an extra sample in the second window exceeds the cache");
 }
 
 int main(void)

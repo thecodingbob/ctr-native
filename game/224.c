@@ -1,5 +1,6 @@
 #include <common.h>
 #include <character_icon.h>
+#include <level_info.h>
 
 enum TimeTrialEndMenuConstants
 {
@@ -449,7 +450,8 @@ show_menu:
 		GAME_MENU_READY = (GAME_MENU_READY | TT_MENU_READY_SHOW_MENU) & ~TT_MENU_READY_HIGH_SCORE_EXIT;
 		TT_FLAGS = 0;
 
-		if (TT_GHOST_TOO_BIG == 0)
+		if (!TT_GHOST_TOO_BIG && sdata->ptrGhostTapePlaying != NULL &&
+		    !(g_config.oneLapRaces && LevelInfo_Lookup(GAME_TRACKER->levelID).kind == LEVEL_INFO_CUSTOM))
 		{
 			RECTMENU_Show(&menu224);
 		}

@@ -4,7 +4,7 @@
 #include <game/custom-characters/character_adventure.h>
 #include <game/custom-characters/character_records.h>
 #include <platform/custom-tracks/native_track_library.h>
-#include <platform/custom-tracks/native_track_records.h>
+#include "CustomGhost.h"
 #include <platform/native_log.h>
 #include <stdlib.h>
 
@@ -77,11 +77,11 @@ struct HighScoreTrack *GAMEPROG_CustomHighScoreTrack(int levelID)
 	if (node->hasKey)
 	{
 		struct CustomHighScoreFile saved = {0};
-		bool loaded = NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_SCORES, metadata, &node->key, &saved, sizeof(saved));
+		bool loaded = NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_SCORES, 0, metadata, &node->key, &saved, sizeof(saved));
 		if (!loaded)
 		{
 			memset(&saved, 0, sizeof(saved));
-			loaded = NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_SCORES, metadata, &node->key, saved.entries, sizeof(saved.entries));
+			loaded = NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_SCORES, 0, metadata, &node->key, saved.entries, sizeof(saved.entries));
 		}
 		int valid = loaded;
 		for (int i = 0; valid && i < MEMCARD_HIGH_SCORE_ENTRIES_PER_MODE; i++)
@@ -110,7 +110,7 @@ void GAMEPROG_CustomSaveHighScore(int levelID)
 	struct CustomHighScoreFile saved;
 	memcpy(saved.entries, track->scoreEntry[0], sizeof(saved.entries));
 	memcpy(saved.characterIdentities, GAMEPROG_HighScoreIdentity(track->scoreEntry[0]), sizeof(saved.characterIdentities));
-	if (!NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_SCORES, metadata, &s_customRecordKey, &saved, sizeof(saved)))
+	if (!NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_SCORES, 0, metadata, &s_customRecordKey, &saved, sizeof(saved)))
 	{
 		Platform_LogWarn("[CUSTOM TRACK] Could not save time trial records for %s\n", metadata->identity);
 	}
@@ -143,10 +143,10 @@ uint64_t *GAMEPROG_HighScoreIdentity(const struct HighScoreEntry *entry)
 	return NULL;
 }
 
-/* Ghost data is untrusted on disk: bound packet reads and the 33-entry cache. */
+/* Ghost data is untrusted on disk: bound packet reads and the replay cache. */
 static int GAMEPROG_CustomGhostValid(const struct GhostHeader *ghost)
 {
-	enum { CUSTOM_GHOST_MAX_BYTES = 0x3dd4, CUSTOM_GHOST_PACKET_CAPACITY = 33 };
+	enum { CUSTOM_GHOST_MAX_BYTES = 0x3dd4, CUSTOM_GHOST_PACKET_CAPACITY = len(((struct GhostTape *)0)->packets) };
 	if (ghost == NULL || ghost->version != GHOST_TAPE_VERSION_RETAIL || ghost->size <= 0 ||
 	    ghost->size > CUSTOM_GHOST_MAX_BYTES ||
 	    ghost->characterID < 0 || ghost->characterID >= GAME_CHARACTER_COUNT || ghost->timeElapsedInRace <= 0)
@@ -164,7 +164,8 @@ static int GAMEPROG_CustomGhostValid(const struct GhostHeader *ghost)
 			if (positions != 0 && entries >= CUSTOM_GHOST_PACKET_CAPACITY) { return 0; }
 			length = GHOST_SIZE_POSITION;
 			positions++;
-			entries = positions > 1 ? 2 : 1;
+			// Replay starts the next window at this position, with no earlier samples.
+			entries = 1;
 		}
 		else if (op == GHOST_OP_ANIMATION) { length = GHOST_SIZE_ANIMATION; }
 		else if (op == GHOST_OP_BOOST) { length = GHOST_SIZE_BOOST; }
@@ -178,39 +179,76 @@ static int GAMEPROG_CustomGhostValid(const struct GhostHeader *ghost)
 	return positions >= 2;
 }
 
-int GAMEPROG_CustomLoadGhost(int levelID, struct GhostHeader *ghost)
+static bool GAMEPROG_ReadCustomGhost(const struct CustomGhostSlots *list, const struct NativeTrackMetadata *track, int slot,
+                                     struct GhostHeader *ghost)
 {
-	const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(NativeTrackLibrary_Current(), levelID);
-	struct NativeTrackRecordKey key;
-	if (ghost == NULL || g_config.oneLapRaces || track == NULL || !NativeTrackRecords_Key(track, &key))
-	{
-		return 0;
-	}
-	if (!NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_GHOST, track, &key, ghost, GHOST_RECORD_BUFFER_SIZE) ||
+	if (!NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_GHOST, slot, track, &list->key, ghost, GHOST_RECORD_BUFFER_SIZE) ||
 	    !GAMEPROG_CustomGhostValid(ghost))
 	{
 		memset(ghost, 0, GHOST_RECORD_BUFFER_SIZE);
-		return 0;
+		return false;
 	}
-	/* The on-disk runtime ID may belong to a different track this session. */
-	ghost->levelID = levelID;
-	return 1;
+	// The file's runtime level ID may refer to another track this session.
+	ghost->levelID = list->levelID;
+	return true;
 }
 
-int GAMEPROG_CustomSaveGhost(int levelID, const struct GhostHeader *ghost)
+bool GAMEPROG_ListCustomGhosts(struct CustomGhostSlots *list, int levelID, bool saving)
 {
 	const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(NativeTrackLibrary_Current(), levelID);
-	if (track == NULL || s_customRecordLevel != levelID || !s_customRecordKeyValid || !GAMEPROG_CustomGhostValid(ghost))
+	*list = (struct CustomGhostSlots){.levelID = levelID};
+	if (!track || g_config.oneLapRaces) { return false; }
+	if (saving)
 	{
-		return 0;
+		if (s_customRecordLevel != levelID || !s_customRecordKeyValid) { return false; }
+		list->key = s_customRecordKey;
+	}
+	else if (!NativeTrackRecords_Key(track, &list->key)) { return false; }
+
+	union { struct GhostHeader header; u8 bytes[GHOST_RECORD_BUFFER_SIZE]; } tape;
+	int empty = -1;
+	for (int slot = 0; slot < SELECT_PROFILE_GHOST_SLOT_COUNT; slot++)
+	{
+		if (!GAMEPROG_ReadCustomGhost(list, track, slot, &tape.header))
+		{
+			if (empty < 0) { empty = slot; }
+			continue;
+		}
+		int row = list->count++;
+		list->slot[row] = slot;
+		list->characters[row] = CustomCharacter_GhostIdentity(&tape.header);
+		list->profiles[row] = (struct GhostProfile){
+		    .trackID = levelID, .characterID = tape.header.characterID, .trackTime = tape.header.timeElapsedInRace,
+		};
+	}
+	if (empty >= 0) { list->slot[list->count] = empty; }
+	return true;
+}
+
+bool GAMEPROG_CustomLoadGhost(const struct CustomGhostSlots *list, int row, struct GhostHeader *ghost)
+{
+	if (!ghost || row < 0 || row >= list->count) { return false; }
+	const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(NativeTrackLibrary_Current(), list->levelID);
+	return track && GAMEPROG_ReadCustomGhost(list, track, list->slot[row], ghost);
+}
+
+bool GAMEPROG_CustomSaveGhost(const struct CustomGhostSlots *list, int row, const struct GhostHeader *ghost)
+{
+	const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(NativeTrackLibrary_Current(), list->levelID);
+	if (!track || row < 0 || row > list->count || row >= SELECT_PROFILE_GHOST_SLOT_COUNT ||
+	    s_customRecordLevel != list->levelID || !s_customRecordKeyValid || !GAMEPROG_CustomGhostValid(ghost) ||
+	    ghost->levelID != list->levelID)
+	{
+		return false;
 	}
 	unsigned char buffer[GHOST_RECORD_BUFFER_SIZE] = {0};
 	memcpy(buffer, ghost, sizeof(*ghost) + ghost->size);
-	if (!NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_GHOST, track, &s_customRecordKey, buffer, sizeof(buffer)))
+	if (!NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_GHOST, list->slot[row], track, &list->key, buffer, sizeof(buffer)))
 	{
 		Platform_LogWarn("[CUSTOM TRACK] Could not save ghost for %s\n", track->identity);
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 void GAMEPROG_AdvPercent(struct AdvProgress *adv)

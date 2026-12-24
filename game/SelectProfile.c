@@ -5,6 +5,8 @@
 #include <game/custom-characters/character_adventure.h>
 #include <game/custom-characters/character_records.h>
 #include <character_icon.h>
+#include <level_info.h>
+#include "CustomGhost.h"
 #include <text/content_text.h>
 
 // Defined with the profile load and save helpers further down.
@@ -564,14 +566,55 @@ void SelectProfile_AdvPickMode_MenuProc(struct RectMenu *menu)
 }
 
 
-void SelectProfile_DrawGhostProfile(struct GhostProfile *profile, int posX, int posY, u32 isHighlighted, int unused, u16 menuFlag, s16 isLoading,
+enum { SELECT_PROFILE_SAVE_COMPLETE_FRAMES = 60 };
+
+// Custom files never enter the memory card's shared profile list.
+static struct
+{
+	struct CustomGhostSlots list;
+	char title[256];
+	char characters[SELECT_PROFILE_GHOST_SLOT_COUNT][sizeof(((struct CustomCharacterSelection *)0)->identity)];
+	bool active;
+	bool ready;
+	bool failed;
+} s_customGhostMenu;
+
+int SelectProfile_PreviewCustomGhosts(int levelID)
+{
+	s_customGhostMenu.ready = GAMEPROG_ListCustomGhosts(&s_customGhostMenu.list, levelID, false);
+	return s_customGhostMenu.list.count;
+}
+
+static void SelectProfile_OpenCustomGhosts(int level, bool saving)
+{
+	struct CustomGhostSlots *list = &s_customGhostMenu.list;
+	s_customGhostMenu.active = true;
+	s_customGhostMenu.failed = false;
+	if (saving || !s_customGhostMenu.ready || list->levelID != level)
+	{
+		s_customGhostMenu.ready = GAMEPROG_ListCustomGhosts(list, level, saving);
+	}
+	LevelInfo_DisplayTitle(level, sdata->lngStrings, s_customGhostMenu.title, sizeof(s_customGhostMenu.title));
+	ContentText_Trim(s_customGhostMenu.title, 0xbc, FONT_SMALL);
+	for (int row = 0; row < list->count; row++)
+	{
+		const struct NativeCharacterMetadata *entry = CustomCharacter_FindRecordIdentity(list->characters[row]);
+		snprintf(s_customGhostMenu.characters[row], sizeof(s_customGhostMenu.characters[row]), "%s", entry ? entry->identity : "");
+	}
+	data.menuGhostSelection.rowSelected = 0;
+}
+
+static struct GhostProfile *SelectProfile_GhostProfiles(void)
+{
+	return s_customGhostMenu.active ? s_customGhostMenu.list.profiles : sdata->memcard.ghostProfile_memcard;
+}
+
+static void SelectProfile_DrawGhostProfile(struct GhostProfile *profile, int posX, int posY, u32 isHighlighted, int row, u16 menuFlag, s16 isLoading,
                                     s16 isUnavailable)
 {
 	struct GameTracker *gGT = sdata->gGT;
 	RECT profileRect;
 	RECT innerRect;
-
-	(void)unused;
 
 	profileRect.x = posX;
 	profileRect.y = posY;
@@ -594,13 +637,25 @@ void SelectProfile_DrawGhostProfile(struct GhostProfile *profile, int posX, int 
 	if (profile != NULL)
 	{
 		Color iconColor;
-		struct MetaDataLEV *mdLev = &data.metaDataLEV[profile->trackID];
+		char *title;
+		struct CharacterReference character;
+		if (s_customGhostMenu.active)
+		{
+			title = s_customGhostMenu.title;
+			character = Character_FromSavedID(profile->characterID);
+			if (s_customGhostMenu.characters[row][0]) { character.identity = s_customGhostMenu.characters[row]; }
+		}
+		else
+		{
+			title = sdata->lngStrings[data.metaDataLEV[profile->trackID].name_LNG];
+			character = Character_FromGhostProfile(profile);
+		}
 
 		ColorCode_SetPacked(&iconColor, (u32)sdata->ghostIconColor);
 
-		DecalFont_DrawLine(sdata->lngStrings[mdLev->name_LNG], posX + 0x64, posY + 0x1e, FONT_SMALL, JUSTIFY_CENTER | LIGHT_GREEN);
+		DecalFont_DrawLine(title, posX + 0x64, posY + 0x1e, FONT_SMALL, JUSTIFY_CENTER | LIGHT_GREEN);
 		DecalFont_DrawLine(RECTMENU_DrawTime(profile->trackTime), posX + 0x78, posY + 10, FONT_BIG, JUSTIFY_CENTER | PERIWINKLE);
-		RECTMENU_DrawPolyGT4(LOAD_GetCharacterIcon(Character_FromGhostProfile(profile)), posX + 8, posY + 5, &gGT->backBuffer->primMem, gGT->pushBuffer_UI.ptrOT, iconColor, iconColor, iconColor,
+		RECTMENU_DrawPolyGT4(LOAD_GetCharacterIcon(character), posX + 8, posY + 5, &gGT->backBuffer->primMem, gGT->pushBuffer_UI.ptrOT, iconColor, iconColor, iconColor,
 		                     iconColor, TRANS_50_DECAL, 0x1000);
 	}
 	else
@@ -657,6 +712,14 @@ void SelectProfile_ToggleMode(u32 mode)
 	sdata->selectProfileState.overwritePrompt = 0;
 	sdata->selectProfileState.timeoutPrompt = 0;
 	*SelectProfile_TimerSaveComplete() = 0;
+
+	s_customGhostMenu.active = false;
+	if (*SelectProfile_Mode() == SELECT_PROFILE_SCREEN_GHOST)
+	{
+		bool saving = sdata->memcardAction == SELECT_PROFILE_ACTION_SAVE;
+		int level = saving ? GAME_TRACKER->levelID : GAME_TRACKER->currLEV;
+		if (LevelInfo_Lookup(level).kind == LEVEL_INFO_CUSTOM) { SelectProfile_OpenCustomGhosts(level, saving); }
+	}
 
 	SelectProfile_UnMuteCursors();
 
@@ -747,7 +810,7 @@ u32 SelectProfile_InputLogic(struct RectMenu *menu, s16 numRows, u32 confirmFlag
 			OtherFX_Play(1, 1);
 			handled = 1;
 
-			if (sdata->mcScreenText == MC_SCREEN_WARNING_UNFORMATTED)
+			if (!s_customGhostMenu.active && sdata->mcScreenText == MC_SCREEN_WARNING_UNFORMATTED)
 			{
 				menu->rowSelected = 0;
 			}
@@ -1170,7 +1233,7 @@ static void SelectProfile_StartGhostSave(struct RectMenu *menu)
 
 static int SelectProfile_GhostRowCount(int *savedCount, b32 *canChooseEmptySlot)
 {
-	int count = sdata->memcard.numGhostProfilesSaved;
+	int count = s_customGhostMenu.active ? s_customGhostMenu.list.count : sdata->memcard.numGhostProfilesSaved;
 
 	if (count < 0)
 	{
@@ -1184,24 +1247,9 @@ static int SelectProfile_GhostRowCount(int *savedCount, b32 *canChooseEmptySlot)
 
 	*savedCount = count;
 
-	if (sdata->memcardAction == SELECT_PROFILE_ACTION_SAVE)
-	{
-		*canChooseEmptySlot = sdata->memoryCard_SizeRemaining >= SELECT_PROFILE_GHOST_SAVE_BYTES;
-		count += *canChooseEmptySlot;
-
-		if (count > SELECT_PROFILE_GHOST_SLOT_COUNT)
-		{
-			count = SELECT_PROFILE_GHOST_SLOT_COUNT;
-			*canChooseEmptySlot = false;
-		}
-	}
-	else
-	{
-		*canChooseEmptySlot = true;
-		count++;
-	}
-
-	return count;
+	bool hasSpace = s_customGhostMenu.active || sdata->memoryCard_SizeRemaining >= SELECT_PROFILE_GHOST_SAVE_BYTES;
+	*canChooseEmptySlot = sdata->memcardAction != SELECT_PROFILE_ACTION_SAVE || (hasSpace && count < SELECT_PROFILE_GHOST_SLOT_COUNT);
+	return count + *canChooseEmptySlot;
 }
 
 static void SelectProfile_ClampRow(struct RectMenu *menu, int rowCount)
@@ -1242,8 +1290,8 @@ static void SelectProfile_DrawGhostRows(struct RectMenu *menu, int rowCount, int
 	int yBase;
 	int titleEndY;
 	int subtitleVisible;
-	int rowCountWithEmpty = sdata->memcard.numGhostProfilesSaved + canChooseEmptySlot;
-	struct GhostProfile *profile = &sdata->memcard.ghostProfile_memcard[0];
+	int rowCountWithEmpty = savedCount + canChooseEmptySlot;
+	struct GhostProfile *profile = SelectProfile_GhostProfiles();
 
 	// NOTE(aalhendi): Retail tests the Adventure subtitle table here, but
 	// draws the Ghost subtitle table below.
@@ -1253,7 +1301,7 @@ static void SelectProfile_DrawGhostRows(struct RectMenu *menu, int rowCount, int
 	{
 		lineGap = 0x10;
 		yBase = 0x12;
-		if (sdata->memcardAction != SELECT_PROFILE_ACTION_SAVE)
+		if (!s_customGhostMenu.active && sdata->memcardAction != SELECT_PROFILE_ACTION_SAVE)
 		{
 			DecalFont_DrawMultiLine(sdata->lngStrings[LNG_INSERT_ANY_MEMORY_CARD_WITH_GHOST_DATA_IN], 0x100, 0xbe, 0x1ce, FONT_SMALL, JUSTIFY_CENTER | color);
 		}
@@ -1357,12 +1405,19 @@ static void SelectProfile_DrawOverwriteMenu(struct RectMenu *menu)
 
 	if (SelectProfile_IsGhostMode())
 	{
-		SelectProfile_DrawGhostProfile(&sdata->memcard.ghostProfile_memcard[sdata->memcard.ghostProfile_rowSelect], 0x9c, 0x3c, 0, 0, menu->drawStyle, 0, 0);
+		SelectProfile_DrawGhostProfile(&SelectProfile_GhostProfiles()[menu->rowSelected], 0x9c, 0x3c, 0, menu->rowSelected, menu->drawStyle, 0, 0);
 	}
 	else
 	{
 		SelectProfile_DrawAdvProfile(&SelectProfile_MemcardProfile()->advProgress[menu->rowSelected], 0x92, 0x3c, 0, menu->rowSelected, SelectProfile_CardSlotIsChaos(menu->rowSelected), menu->drawStyle);
 	}
+}
+
+static void SelectProfile_AskGhostOverwrite(void)
+{
+	data.menuOverwriteAdv.rowSelected = 1;
+	data.menuOverwriteGhost.rowSelected = 1;
+	*SelectProfile_AllProfiles_OverwritePrompt() = 1;
 }
 
 static int SelectProfile_ProcessOverwritePrompt(void)
@@ -1498,9 +1553,7 @@ static int SelectProfile_HandleSelection(struct RectMenu *menu, int rowCount)
 		{
 			if (menu->rowSelected < sdata->memcard.numGhostProfilesSaved)
 			{
-				data.menuOverwriteAdv.rowSelected = 1;
-				data.menuOverwriteGhost.rowSelected = 1;
-				*SelectProfile_AllProfiles_OverwritePrompt() = 1;
+				SelectProfile_AskGhostOverwrite();
 				sdata->memcard.ghostProfile_rowSelect = menu->rowSelected;
 				return 0;
 			}
@@ -1778,6 +1831,8 @@ static int SelectProfile_ShouldFinalize(void)
 
 static void SelectProfile_FinalizeGhost(struct RectMenu *menu)
 {
+	s_customGhostMenu.active = false;
+	s_customGhostMenu.ready = false;
 	SelectProfile_Destroy();
 
 	if (sdata->memcardAction == SELECT_PROFILE_ACTION_SAVE)
@@ -1899,10 +1954,80 @@ static void SelectProfile_FinalizeAdventure(struct RectMenu *menu)
 	}
 }
 
+static void SelectProfile_CustomGhostMenu(struct RectMenu *menu, int color)
+{
+	struct CustomGhostSlots *list = &s_customGhostMenu.list;
+	bool saving = sdata->memcardAction == SELECT_PROFILE_ACTION_SAVE;
+	b32 extra;
+	int savedCount;
+	int rows = SelectProfile_GhostRowCount(&savedCount, &extra);
+	if (*SelectProfile_TimerSaveComplete() > 0)
+	{
+		SelectProfile_DrawSaveCompleted(0x108, 0x64);
+		if (--*SelectProfile_TimerSaveComplete() == 0) { SelectProfile_FinalizeGhost(menu); }
+		return;
+	}
+
+	SelectProfile_ClampRow(menu, rows);
+	bool save = false;
+	if (*SelectProfile_AllProfiles_OverwritePrompt())
+	{
+		save = SelectProfile_ProcessOverwritePrompt();
+	}
+	else if (SelectProfile_InputLogic(menu, rows, 0))
+	{
+		int row = menu->rowSelected;
+		if (row < 0)
+		{
+			*SelectProfile_AllProfiles_ExitToPrevious() = 1;
+			SelectProfile_FinalizeGhost(menu);
+			return;
+		}
+		s_customGhostMenu.failed = false;
+		if (!saving)
+		{
+			bool replay = row < savedCount;
+			if (!replay) { memset(sdata->ptrGhostTapePlaying, 0, sizeof(struct GhostHeader)); }
+			if (!replay || GAMEPROG_CustomLoadGhost(list, row, sdata->ptrGhostTapePlaying))
+			{
+				sdata->boolReplayHumanGhost = replay;
+				SelectProfile_FinalizeGhost(menu);
+				return;
+			}
+			s_customGhostMenu.failed = true;
+		}
+		else if (row < savedCount) { SelectProfile_AskGhostOverwrite(); }
+		else { save = true; }
+	}
+
+	if (save)
+	{
+		if (s_customGhostMenu.ready && GAMEPROG_CustomSaveGhost(list, menu->rowSelected, sdata->GhostRecording.ptrGhost))
+		{
+			GAME_TRACKER->gameModeEnd |= PLAYER_GHOST_BEAT;
+			*SelectProfile_TimerSaveComplete() = SELECT_PROFILE_SAVE_COMPLETE_FRAMES;
+			return;
+		}
+		s_customGhostMenu.failed = true;
+	}
+	if (*SelectProfile_AllProfiles_OverwritePrompt()) { SelectProfile_DrawOverwriteMenu(menu); }
+	else { SelectProfile_DrawGhostRows(menu, rows, savedCount, extra, color); }
+	if (s_customGhostMenu.failed || (saving && !s_customGhostMenu.ready))
+	{
+		int message = saving ? LNG_CAN_NOT_SAVE_GHOST_DATA : LNG_NOT_AVAILABLE;
+		DecalFont_DrawLine(sdata->lngStrings[message], 0x100, 0xc8, FONT_SMALL, JUSTIFY_CENTER | RED);
+	}
+}
+
 // NOTE(aalhendi): Partial retail audit only; this large structured rewrite is not fully ASM-stamped.
 void SelectProfile_AllProfiles_MenuProc(struct RectMenu *menu)
 {
 	int color = ((menu->drawStyle & SELECT_PROFILE_DRAW_STYLE_GREEN) != 0) ? LIGHT_GREEN : ORANGE;
+	if (s_customGhostMenu.active && SelectProfile_IsGhostMode())
+	{
+		SelectProfile_CustomGhostMenu(menu, color);
+		return;
+	}
 	int savedGhostCount = sdata->memcard.numGhostProfilesSaved;
 	b32 canChooseEmptySlot = false;
 	int rowCount = SelectProfile_IsGhostMode() ? SelectProfile_GhostRowCount(&savedGhostCount, &canChooseEmptySlot) : 4;
@@ -2018,7 +2143,7 @@ draw_and_finish:
 			doSave = SelectProfile_SaveAdvProfile(menu->rowSelected);
 		}
 
-		*SelectProfile_AllProfiles_TimerSaveComplete() = 0x3c;
+		*SelectProfile_AllProfiles_TimerSaveComplete() = SELECT_PROFILE_SAVE_COMPLETE_FRAMES;
 	}
 
 	if (menu->funcState == RECTMENU_FUNC_STATE_UPDATE)

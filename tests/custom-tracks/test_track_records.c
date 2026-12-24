@@ -37,25 +37,47 @@ int main(void)
 	               "replacement returns the latest result");
 	CTR_TEST_SECTION("active memcard storage");
 	s_testMemcardRoot = memcards;
-	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_SCORES, &track, &first, score, sizeof(score)),
+	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_SCORES, 0, &track, &first, score, sizeof(score)),
 	               "scores create their directory under the active memcard root");
-	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_GHOST, &track, &first, score, sizeof(score)),
+	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_GHOST, 0, &track, &first, score, sizeof(score)),
 	               "ghosts create their own directory under the active memcard root");
 	char scoresDir[TRACK_RECORD_PATH_MAX], ghostsDir[TRACK_RECORD_PATH_MAX], path[TRACK_RECORD_PATH_MAX + 64];
-	CTR_TEST_CHECK(TrackRecords_CurrentDirectory(scoresDir, sizeof(scoresDir), NATIVE_TRACK_RECORD_SCORES) &&
-	               TrackRecords_CurrentDirectory(ghostsDir, sizeof(ghostsDir), NATIVE_TRACK_RECORD_GHOST),
+	CTR_TEST_CHECK(TrackRecords_CurrentDirectory(scoresDir, sizeof(scoresDir), NATIVE_TRACK_RECORD_SCORES, 0) &&
+	               TrackRecords_CurrentDirectory(ghostsDir, sizeof(ghostsDir), NATIVE_TRACK_RECORD_GHOST, 0),
 	               "both storage directories resolve");
-	CTR_TEST_CHECK(NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_GHOST, &track, &first, loaded, sizeof(loaded)) && loaded[0] == 17,
+	CTR_TEST_CHECK(NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_GHOST, 0, &track, &first, loaded, sizeof(loaded)) && loaded[0] == 17,
 	               "ghosts load from the active memcard root");
+	CTR_TEST_SECTION("independent custom ghost slots");
+	score[0] = 28;
+	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_GHOST, 1, &track, &first, score, sizeof(score)),
+	               "a second ghost saves alongside the original");
+	score[0] = 31;
+	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_GHOST, 1, &track, &first, score, sizeof(score)) &&
+	               NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_GHOST, 1, &track, &first, loaded, sizeof(loaded)) && loaded[0] == 31,
+	               "a selected slot can be overwritten and loaded");
+	CTR_TEST_CHECK(NativeTrackRecords_Load(ghostsDir, &track, &first, loaded, sizeof(loaded)) && loaded[0] == 17,
+	               "the original path still holds the first ghost");
+	struct NativeTrackMetadata other = track;
+	other.identity = "local:other";
+	struct NativeTrackRecordKey otherKey;
+	CTR_TEST_CHECK(NativeTrackRecords_Key(&other, &otherKey) &&
+	               !NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_GHOST, 1, &other, &otherKey, loaded, sizeof(loaded)),
+	               "another track with the same files cannot see the recording");
+	char secondDir[TRACK_RECORD_PATH_MAX];
+	TrackRecords_CurrentDirectory(secondDir, sizeof(secondDir), NATIVE_TRACK_RECORD_GHOST, 1);
+	TrackRecords_Path(path, sizeof(path), secondDir, &first);
+	SDL_RemovePath(path);
+	SDL_RemovePath(secondDir);
+	score[0] = 17;
 	s_testMemcardRoot = isolated;
-	CTR_TEST_CHECK(!NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_SCORES, &track, &first, loaded, sizeof(loaded)),
+	CTR_TEST_CHECK(!NativeTrackRecords_LoadCurrent(NATIVE_TRACK_RECORD_SCORES, 0, &track, &first, loaded, sizeof(loaded)),
 	               "an isolated memcard root does not read the normal records");
-	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_SCORES, &track, &first, score, sizeof(score)),
+	CTR_TEST_CHECK(NativeTrackRecords_SaveCurrent(NATIVE_TRACK_RECORD_SCORES, 0, &track, &first, score, sizeof(score)),
 	               "an isolated root writes separate records");
 	char isolatedDir[TRACK_RECORD_PATH_MAX];
-	CTR_TEST_CHECK(TrackRecords_CurrentDirectory(isolatedDir, sizeof(isolatedDir), NATIVE_TRACK_RECORD_SCORES),
+	CTR_TEST_CHECK(TrackRecords_CurrentDirectory(isolatedDir, sizeof(isolatedDir), NATIVE_TRACK_RECORD_SCORES, 0),
 	               "isolated records resolve under the active root");
-	CTR_TEST_CHECK(!NativeTrackRecords_SaveCurrent((enum NativeTrackRecordKind)99, &track, &first, score, sizeof(score)),
+	CTR_TEST_CHECK(!NativeTrackRecords_SaveCurrent((enum NativeTrackRecordKind)99, 0, &track, &first, score, sizeof(score)),
 	               "unknown record kinds are rejected");
 	WriteTrackFile(lev, "second revision");
 	CTR_TEST_CHECK(NativeTrackRecords_Key(&track, &changed) && changed.lev != first.lev, "changed level data selects a different revision");
