@@ -152,7 +152,7 @@ See the [language player guide](LANGUAGE.md) for setup and custom translations.
 | `remember_camera`       | `true` / `false`                              | Remember each player's L2 camera choice between races and game sessions, in `camera.ini`.                                            |
 | `loading_screen`        | `Vanilla` / `No text` / `Fade`                | Choose the checkered flag with or without loading text, or a fade to black for loading transitions.                                  |
 | `menu_animation_speed`  | `Vanilla` / `Fast` / `Extra Fast` / `Instant` | Speed of menu slide and fly-in transitions: `Fast` is 200% and `Extra Fast` is 400% of vanilla; `Instant` turns menu animations off. |
-| `rank_list`             | `Vanilla` / `Saphi` / `Expanded`              | Saphi dims distant rivals and shows all racers in one column for up to four karts, then two staggered columns. Vanilla and Expanded retain the original standings. |
+| `rank_list`             | `Vanilla` / `Saphi-like` / `Expanded`         | Saphi-like dims distant rivals and shows all racers in one column for up to four karts, then two staggered columns. Vanilla and Expanded retain the original standings. |
 | `show_reserves_meter`   | `true` / `false`                              | Show the in-game reserves meter                                                                                                      |
 | `live_pause_background` | `true` / `false`                              | Renders the paused 3D scene instead of the original static pause image                                                               |
 

@@ -49,7 +49,7 @@ static const ConfigEnumValue kBotSelectionModeValues[] = {
 };
 static const ConfigEnumValue kRankListValues[] = {
     {"Vanilla", RANK_LIST_VANILLA, LNG_EXPANDED_CONFIG_VANILLA},
-    {"Saphi", RANK_LIST_SAPHI, LNG_EXPANDED_CONFIG_SAPHI},
+    {"Saphi-like", RANK_LIST_SAPHI, LNG_EXPANDED_CONFIG_SAPHI},
     {"Expanded", RANK_LIST_EXPANDED, LNG_EXPANDED_PROFILE_EXPANDED},
 };
 

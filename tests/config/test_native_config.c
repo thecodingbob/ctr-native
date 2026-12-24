@@ -189,7 +189,7 @@ static void TestProfileStartup(void)
 	file = fopen(configPath, "w");
 	CTR_TEST_CHECK(file != NULL, "config fixture can be restored");
 	if (file == NULL) { remove(vanillaPath); remove(expandedPath); return; }
-	fputs("[Interface]\nshow_reserves_meter = false\nrank_list = Saphi\n", file);
+	fputs("[Interface]\nshow_reserves_meter = false\nrank_list = Saphi-like\n", file);
 	fclose(file);
 	g_config.skipIntro = false;
 	g_config.showReservesMeter = false;
