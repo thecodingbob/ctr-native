@@ -16,6 +16,7 @@ static u8 rgLUT[LUT_WIDTH * LUT_HEIGHT * 4];
 static u8 base[8][4], mip[2][4];
 static GLfloat requested;
 static int uploads, mipUploads;
+static int allocatedLayers, failedLevel = -1, rejectedLayers, allocations, deletions;
 static GLint minFilter, magFilter;
 static int g_cfg_bilinearFiltering;
 static bool checkEdges;
@@ -29,6 +30,8 @@ static int g_dbg_texturelessMode;
 #undef glTexParameteri
 #undef glTexParameterf
 #undef glTexImage3D
+#undef glGetTexLevelParameteriv
+#undef glGetError
 #undef glDeleteTextures
 #undef glActiveTexture
 #undef glTexSubImage3D
@@ -38,7 +41,7 @@ static int g_dbg_texturelessMode;
 #define glUniform1iv(...) ((void)0)
 #define glGetIntegerv(key, dst) (*(dst) = (key) == GL_MAX_ARRAY_TEXTURE_LAYERS ? 256 : 6)
 #define glGetFloatv(key, dst) (*(dst) = 32)
-#define glGenTextures(n, dst) (*(dst) = 1)
+#define glGenTextures(n, dst) (*(dst) = ++allocations)
 #define glBindTexture(...) ((void)0)
 #define glTexParameteri(target, key, value) RecordFilter(key, value)
 static void RecordFilter(GLenum key, GLint value)
@@ -53,9 +56,13 @@ static void RecordFilter(GLenum key, GLint value)
 	}
 }
 #define glTexParameterf(target, key, value) (requested = (value))
-#define glTexImage3D(target, level, ...) ((void)(level))
+#define glTexImage3D(target, level, fmt, w, h, depth, ...) \
+	(allocatedLayers = (level) == failedLevel || (depth) == rejectedLayers ? 0 : (depth))
+#define glGetTexLevelParameteriv(target, level, key, dst) (*(dst) = allocatedLayers)
+#define glGetError() GL_INVALID_VALUE
+#define Platform_LogWarn(...) ((void)0)
 #define glTexSubImage3D(target, level, x, y, z, w, h, depth, type, size, data) ((void)(z), RecordLevel(level, w, data))
-#define glDeleteTextures(...) ((void)0)
+#define glDeleteTextures(n, ptr) ((void)(*(ptr) && ++deletions))
 static GLenum activeTexture;
 static int activations;
 #define glActiveTexture(unit) (activations++, activeTexture = (unit))
@@ -90,6 +97,38 @@ static void RecordLevel(int level, int w, const u8 data[][4])
 }
 
 #include <platform/graphics/native_anisotropy.c>
+
+static void TestAllocationFallback(void)
+{
+	CTR_TEST_SECTION("Texture array allocation");
+	struct NativeLevelTriangle source = {.clut = 1, .uv = {1, 3, 2}};
+	struct NativeLevelTriangle draw = source;
+	s_filterLayers = 2048;
+	rejectedLayers = s_filterLayers;
+	allocations = deletions = 0;
+	NativeRenderer_PrepareLevelAnisotropy(&draw, 1);
+	CTR_TEST_CHECK(draw.format == FILTER_DECODED && allocatedLayers == rejectedLayers - 2 * FILTER_WAYS,
+	               "a rejected maximum retains all but one cache set");
+	CTR_TEST_CHECK(allocations == 2 && deletions == 1, "retry replaces the rejected array");
+	NativeFilter_Shutdown();
+	rejectedLayers = 0;
+	failedLevel = 1;
+	allocations = deletions = 0;
+	const int before = uploads;
+	draw = source;
+	NativeRenderer_PrepareLevelAnisotropy(&draw, 1);
+	NativeFilter_EndBatch();
+	NativeRenderer_PrepareLevelAnisotropy(&draw, 1);
+	CTR_TEST_CHECK(draw.format == source.format && draw.uv[0] == source.uv[0] && uploads == before,
+	               "failed mip chains preserve direct VRAM coordinates without uploads");
+	CTR_TEST_CHECK(allocations == 2 && deletions == 2, "partial arrays are released and later batches skip retries");
+	NativeFilter_Shutdown();
+	failedLevel = -1;
+	NativeRenderer_PrepareLevelAnisotropy(&draw, 1);
+	CTR_TEST_CHECK(draw.format == FILTER_DECODED && allocatedLayers == s_filterLayers && allocations == 3,
+	               "reinitialization restores full capacity when the maximum works");
+	NativeFilter_Shutdown();
+}
 
 static void TestMipChain(void)
 {
@@ -345,5 +384,7 @@ int main(void)
 	NativeFilter_EndBatch();
 	CTR_TEST_CHECK(activeTexture == GL_TEXTURE0 && draw.format == TF_4_BIT, "failed upload restores the default unit and keeps GPU feedback live");
 	NativeFilter_Shutdown();
+	s_vram.gpuNewerTiles[0] = 0;
+	TestAllocationFallback();
 	return CtrTest_Summary();
 }
