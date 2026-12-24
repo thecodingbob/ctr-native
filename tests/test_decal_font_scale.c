@@ -393,10 +393,17 @@ int main(void)
 	CTR_TEST_CHECK(image->code == NATIVE_SCREEN_IMAGE && image->blend && image->points[3].y == 50 &&
 	               image->uv[3][0] == 12 && image->uv[3][1] == 10, "raw icon stores native geometry and texture corners");
 	ResetDrawing();
+	DecalFont_DrawLineScaledOT("1", 100, 40, FONT_SMALL, ORANGE, FP(0.375), s_targetOT);
+	CTR_TEST_CHECK(image->code == NATIVE_SCREEN_GLYPH && image->glyph.bottom - image->glyph.top == 3.75f &&
+	               image->glyph.right - image->glyph.left == 4.5f, "small native digits preserve both fractional dimensions");
+	ResetDrawing();
 	g_config.renderer = RENDERER_PGXP;
 	DecalHUD_DrawPolyFT4(&s_icon, 100, 40, &s_buffer.primMem, s_originalOT, 1, FP(1));
 	CTR_TEST_CHECK_EQ(screenBindings, 4, "compatibility icon maintains all four shadow entries");
 	g_config.renderer = RENDERER_CLASSIC;
+	ResetDrawing();
+	DecalFont_DrawLineScaledOT("1", 100, 40, FONT_SMALL, ORANGE, FP(0.375), s_targetOT);
+	CTR_TEST_CHECK_EQ(s_glyphs[0].y2 - s_glyphs[0].y0, 4, "integer vertices round small digit heights to the nearest pixel");
 
 	CTR_TEST_SECTION("rotated menu arrows preserve their center");
 	for (int aspect = 0; aspect < 4; aspect++)

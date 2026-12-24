@@ -78,6 +78,8 @@ internal int UI_Rank_GetDamageColor(int driverIndex)
 	return color.r | ((u32)color.g << 8) | ((u32)color.b << 16);
 }
 
+#include "UI_RankList.c"
+
 void UI_DrawRankedDrivers(void)
 {
 	int driverIndex;
@@ -88,6 +90,16 @@ void UI_DrawRankedDrivers(void)
 
 	if (numPlyr == 1)
 	{
+		// A layout selected during pause starts at the current standings.
+		static bool wasSaphi;
+		const bool saphi = g_config.rankList == RANK_LIST_SAPHI && !IS_BOSS_RACE(gGT->gameMode1);
+		const bool changed = saphi != wasSaphi;
+		wasSaphi = saphi;
+		if (saphi)
+		{
+			UI_Rank_DrawList(gGT, changed || gGT->elapsedEventTime == 0);
+			return;
+		}
 		if (numPlyr + gGT->numBotsNextGame > UI_RANK_DRIVER_COUNT)
 		{
 			// Read the live standings, not the eight-slot retail animation table.
@@ -124,6 +136,11 @@ void UI_DrawRankedDrivers(void)
 			}
 			numRacers++;
 
+			if (changed && gGT->elapsedEventTime != 0)
+			{
+				data.rankIconsTransitionTimer[driverIndex] = 0;
+				data.rankIconsCurr[driverIndex] = driver->driverRank;
+			}
 			if (data.rankIconsTransitionTimer[driverIndex] == 0)
 			{
 				data.rankIconsDesired[driverIndex] = driver->driverRank;

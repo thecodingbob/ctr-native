@@ -2,22 +2,51 @@
 #include <common.h>
 
 struct sData sdata_static;
+NativeConfig g_config;
 struct Data data;
 static struct GameTracker s_tracker;
 static struct DB s_buffer;
-static struct Driver s_drivers[8];
+static struct Driver s_drivers[RACE_FIELD_CONFIG_MAX_RACERS];
+static bool s_visible[RACE_FIELD_CONFIG_MAX_RACERS];
+static bool s_custom;
+static int s_playerRank;
+static SVec2 s_number;
+static int s_numberScale;
 static int s_labels;
 static int s_portraits;
 
+#include <game/widescreen.c>
 #include <game/UI/rank/UI_Rank.c>
 
 void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 {
 	(void)font;
-	(void)flags;
+	if (s_custom)
+	{
+		int rank = atoi(text) - 1;
+		CTR_TEST_CHECK((unsigned)rank < len(s_visible), "rank number fits the field");
+		if ((unsigned)rank < len(s_visible))
+		{
+			CTR_TEST_CHECK(!s_visible[rank], "each position appears once");
+			s_visible[rank] = true;
+			CTR_TEST_CHECK_EQ(flags, rank == s_playerRank ? ORANGE_RED : PERIWINKLE,
+			                  "the player's number is distinct from the race clock color");
+		}
+		s_labels++;
+		return;
+	}
 	CTR_TEST_CHECK_EQ(text[0], '1' + s_labels, "rank labels are consecutive");
 	CTR_TEST_CHECK(x == 0x34 && y == 0x38 + s_labels * 0x1b, "labels retain retail placement");
 	s_labels++;
+}
+
+void DecalFont_DrawLineScaledOT(char *text, s16 x, s16 y, s16 font, s16 flags, s32 scale, u32 *ot)
+{
+	CTR_TEST_CHECK(s_custom && font == FONT_SMALL, "Saphi uses the small rank font");
+	s_number = (SVec2){.x = x, .y = y};
+	s_numberScale = scale;
+	CTR_TEST_CHECK(ot == s_tracker.pushBuffer_UI.ptrOT, "numbers stay on the HUD layer");
+	DecalFont_DrawLine(text, x, y, font, flags);
 }
 
 struct CharacterReference Character_FromDriver(int driver)
@@ -27,18 +56,37 @@ struct CharacterReference Character_FromDriver(int driver)
 
 struct Icon *LOAD_GetCharacterIcon(struct CharacterReference character)
 {
-	CTR_TEST_CHECK_EQ(character.baseID, s_portraits, "rank portraits resolve the actual driver's identity");
+	if (s_custom)
+	{
+		CTR_TEST_CHECK(s_visible[s_drivers[character.baseID].driverRank], "portrait belongs to a visible driver");
+	}
+	else
+	{
+		CTR_TEST_CHECK_EQ(character.baseID, s_portraits, "rank portraits resolve the actual driver's identity");
+	}
 	return NULL;
 }
 
 void UI_DrawDriverIcon(struct Icon *icon, s16 x, s16 y, struct PrimMem *prim, u32 *ot, char transparency, s16 scale, u32 color)
 {
 	(void)icon; (void)prim; (void)ot; (void)transparency; (void)color;
-	CTR_TEST_CHECK(x == 0x14 && y == 0x39 + s_portraits * 0x1b && scale == FP(1), "portraits retain retail placement and size");
+	if (s_custom)
+	{
+		const int width = FP_Mult(43, scale);
+		const int inset = Widescreen_CenteredEdgeShift(width);
+		CTR_TEST_CHECK_EQ(s_number.x - x, inset + (width - 2 * inset) * 3 / 4, "number moves horizontally with its portrait");
+		CTR_TEST_CHECK_EQ(s_number.y - y, -FP_Mult(2, scale), "number moves vertically with its portrait");
+		CTR_TEST_CHECK_EQ(s_numberScale, scale, "font and portrait share a single scale");
+		CTR_TEST_CHECK(s_number.y >= 44 && y + FP_Mult(25, scale) <= 171, "the list clears the clock and large rank");
+	}
+	else
+	{
+		CTR_TEST_CHECK(x == 0x14 && y == 0x39 + s_portraits * 0x1b && scale == FP(1), "portraits retain retail placement and size");
+	}
 	s_portraits++;
 }
 
-// This fixture draws stationary solo standings, not transitions or multiplayer progress.
+// Only the retail layout uses the angular transition.
 void UI_Lerp2D_Angular(SVec2 *pos, s16 from, s16 to, s16 frame)
 {
 	(void)pos; (void)from; (void)to; (void)frame;
@@ -73,9 +121,15 @@ static void CheckField(int racers, u32 mode, int expectedRows)
 	{
 		s_drivers[i].driverRank = i;
 		s_drivers[i].driverID = i;
-		data.rankIconsCurr[i] = i;
+		if (i < UI_RANK_DRIVER_COUNT)
+		{
+			data.rankIconsCurr[i] = i;
+		}
 		s_tracker.drivers[i] = i < racers ? &s_drivers[i] : NULL;
 	}
+	s_drivers[0].driverRank = s_playerRank;
+	s_drivers[s_playerRank].driverRank = 0;
+	memset(s_visible, 0, sizeof(s_visible));
 	s_labels = 0;
 	s_portraits = 0;
 	UI_DrawRankedDrivers();
@@ -88,6 +142,7 @@ int main(void)
 	sdata->gGT = &s_tracker;
 	s_tracker.numPlyrCurrGame = 1;
 	s_tracker.backBuffer = &s_buffer;
+	data.font_charPixWidth[FONT_SMALL] = 13;
 
 	CTR_TEST_SECTION("small solo fields leave no orphaned rank labels");
 	CheckField(2, 0, 2);
@@ -96,6 +151,112 @@ int main(void)
 	CheckField(4, 0, 4);
 	CheckField(8, 0, 4);
 	CheckField(2, ADVENTURE_BOSS, 2);
+	g_config.rankList = RANK_LIST_EXPANDED;
+	CheckField(8, 0, 4);
+	g_config.rankList = RANK_LIST_SAPHI;
+	CheckField(2, ADVENTURE_BOSS, 2);
+	s_custom = true;
+	CTR_TEST_SECTION("Saphi staggered grid");
+	int previousScale = FP(1);
+	for (int count = 2; count <= RACE_FIELD_CONFIG_MAX_RACERS; count++)
+	{
+		struct RankList list = {0};
+		UI_Rank_Saphi(&list, count);
+		const int columns = count <= 4 ? 1 : 2;
+		const int aboveList = list.slots[0].y + list.numberOffset.y - 44;
+		const int belowList = 171 - list.slots[count - 1].y - FP_Mult(25, list.scale);
+		CTR_TEST_CHECK(abs(belowList - aboveList - 6) <= 1, "the complete list sits three pixels above center");
+		if (columns == 2)
+		{
+			CTR_TEST_CHECK(list.slots[0].x < list.slots[1].x && list.slots[0].y < list.slots[1].y,
+			               "second position is right of and lower than first");
+		}
+		CTR_TEST_CHECK(count <= UI_RANK_DRIVER_COUNT ? list.scale == FP(1) : list.scale < previousScale,
+		               "portraits and numbers never exceed Vanilla size and shrink beyond eight karts");
+		for (int rank = columns; rank < count; rank++)
+		{
+			const SVec2 *above = &list.slots[rank - columns];
+			const SVec2 *slot = &list.slots[rank];
+			CTR_TEST_CHECK(slot->x == above->x && slot->y > above->y + FP_Mult(25, list.scale),
+			               "each new row clears the portrait above it");
+		}
+		previousScale = list.scale;
+		s_playerRank = count - 1;
+		CheckField(count, 0, count);
+	}
+	CTR_TEST_SECTION("Saphi number and column spacing follow the aspect ratio");
+	for (int aspect = 0; aspect <= 3; aspect++)
+	{
+		g_config.aspectRatio = aspect;
+		for (int count = 2; count <= RACE_FIELD_CONFIG_MAX_RACERS; count++)
+		{
+			struct RankList list = {0};
+			UI_Rank_Saphi(&list, count);
+			if (count <= 4)
+			{
+				CTR_TEST_CHECK_EQ(list.slots[0].x, list.slots[count - 1].x, "small fields use one column");
+			}
+			else
+			{
+				const int width = FP_Mult(43, list.scale);
+				const int inset = Widescreen_CenteredEdgeShift(width);
+				const int lastLeft = (count - 1) / 2 * 2;
+				const int textWidth = Widescreen_ScaleWidth(FP_Mult(lastLeft >= 9 ? 26 : 13, list.scale));
+				const int gap = list.slots[1].x + inset - list.slots[lastLeft].x - list.numberOffset.x - textWidth;
+				CTR_TEST_CHECK(gap > 0 && abs(gap * 5 - (width - 2 * inset)) < 5,
+				               "the widest left label clears the next portrait by a fifth of its visible width");
+			}
+			for (int rank = 0; rank < count; rank++)
+			{
+				const SVec2 *slot = &list.slots[rank];
+				const int width = FP_Mult(43, list.scale);
+				PolyFT4 portrait = {0};
+				portrait.v[0].pos.x = slot->x;
+				portrait.v[1].pos.x = slot->x + width;
+				Widescreen_CompressNative(&portrait);
+				CTR_TEST_CHECK_EQ(slot->x + list.numberOffset.x, portrait.v[0].pos.x + (portrait.v[1].pos.x - portrait.v[0].pos.x) * 3 / 4,
+				                  "one- and two-digit labels follow the drawn portrait edge");
+			}
+		}
+	}
+	g_config.aspectRatio = 0;
+	CTR_TEST_SECTION("portrait and rank move together during a pass");
+	s_playerRank = 0;
+	CheckField(8, 0, 8);
+	s_tracker.elapsedEventTime = 100;
+	s_playerRank = 3;
+	for (int frame = 0; frame < UI_RANK_TRANSITION_FRAMES; frame++)
+	{
+		CheckField(8, 0, 8);
+	}
+	CTR_TEST_SECTION("returning to Vanilla during a race");
+	s_custom = false;
+	s_playerRank = 0;
+	g_config.rankList = RANK_LIST_VANILLA;
+	s_tracker.elapsedEventTime = 100;
+	data.rankIconsTransitionTimer[0] = 2;
+	data.rankIconsDesired[0] = 1;
+	CheckField(8, 0, 4);
+	CTR_TEST_CHECK_EQ(data.rankIconsTransitionTimer[0], 0, "returning from Saphi cancels old retail movement");
+	CTR_TEST_SECTION("distance and transitions");
+	struct Driver player = {.lapIndex = 1, .distanceToFinish_curr = 990};
+	struct Driver rival = {.distanceToFinish_curr = 10};
+	CTR_TEST_CHECK(UI_Rank_Tint(&rival, &player, 1000, 0x808080) > 0x707070, "finish line neighbors stay bright");
+	CTR_TEST_CHECK_EQ(UI_Rank_Tint(&rival, &player, 1000, 0xff), 0xff, "damage flash overrides shading");
+	player.lapIndex = 0;
+	rival.actionsFlagSet = ACTION_BEHIND_START_LINE;
+	const u32 near = UI_Rank_Tint(&rival, &player, 1000, 0x808080);
+	CTR_TEST_CHECK(near > 0x707070, "a driver still on the starting grid stays bright");
+	rival.actionsFlagSet = 0;
+	CTR_TEST_CHECK(UI_Rank_Tint(&rival, &player, 1000, 0x808080) < near, "distant racers are dimmer");
+	CTR_TEST_CHECK_EQ(UI_Rank_Tint(&player, &player, 1000, 0x808080), 0x808080, "player remains at full brightness");
+	struct RankMotion motion = {0};
+	UI_Rank_Move(&motion, (SVec2){0}, true);
+	for (int frame = 1; frame <= UI_RANK_TRANSITION_FRAMES; frame++)
+	{
+		SVec2 point = UI_Rank_Move(&motion, (SVec2){.x = 40, .y = 20}, false);
+		CTR_TEST_CHECK(point.x == frame * 8 && point.y == frame * 4, "a swap slides across both axes");
+	}
 	CTR_TEST_SECTION("damage colors wrap each channel independently");
 	const s16 timers[] = {-100, -30, -1, 0, 1, 30, 100};
 	for (u32 i = 0; i < len(timers); i++)
