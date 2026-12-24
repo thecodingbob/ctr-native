@@ -37,13 +37,13 @@ void RB_CrateAny_ThTick_Grow(struct Thread *t)
 	{
 		modelID = crateInst->model->id;
 
-		if ((modelID == STATIC_TIME_CRATE_01) || (modelID == STATIC_TIME_CRATE_02) || (modelID == STATIC_TIME_CRATE_03))
+		if (crateObj->cooldown < 0 || (modelID == STATIC_TIME_CRATE_01) || (modelID == STATIC_TIME_CRATE_02) || (modelID == STATIC_TIME_CRATE_03))
 		{
 			crateInst->thread = 0;
 			t->flags |= THREAD_FLAG_DEAD;
 		}
 
-		// if cooldown is not done (about a second long)
+		// Wait before starting the normal growth animation.
 		if (crateObj->cooldown != 0)
 		{
 			// if cooldown not paused,

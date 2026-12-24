@@ -13,6 +13,17 @@
 #include <platform/text/native_text_runtime.h>
 #include <text/namespace_Lng.h>
 
+static const ConfigEnumValue kCrateRespawnValues[] = {
+    {"0s", 0, 0}, {"0.5s", 1, 0}, {"1s", 2, 0},
+    {"1.5s", 3, 0}, {"2s", 4, 0}, {"2.5s", 5, 0},
+    {"3s", 6, 0}, {"3.5s", 7, 0}, {"4s", 8, 0},
+    {"4.5s", 9, 0}, {"5s", 10, 0}, {"5.5s", 11, 0},
+    {"6s", 12, 0}, {"6.5s", 13, 0}, {"7s", 14, 0},
+    {"7.5s", 15, 0}, {"8s", 16, 0}, {"8.5s", 17, 0},
+    {"9s", 18, 0}, {"9.5s", 19, 0}, {"10s", 20, 0},
+    {"Never", CRATE_RESPAWN_NEVER, LNG_EXPANDED_CONFIG_NEVER},
+};
+
 static const ConfigEnumValue kMaskModeValues[] = {
     {"Normal", MASK_MODE_NORMAL, LNG_EXPANDED_CONFIG_NORMAL},
     {"Random", MASK_MODE_RANDOM, LNG_EXPANDED_RANDOM},
@@ -372,6 +383,26 @@ const ConfigEntry g_configEntries[] = {
         .max = RACE_FIELD_CONFIG_MAX_RACERS,
         .step = 1,
         .intSuffix = ""
+    },
+    {
+        .section = CONFIG_SECTION_RACE,
+        .key = "starting_position",
+        .lngKey = LNG_EXPANDED_CONFIG_STARTING_POSITION,
+        .type = CFG_INT,
+        .valuePtr = &g_config.startingPosition,
+        .dynamicMax = &g_config.raceKartCount,
+        .min = 1, .max = RACE_FIELD_CONFIG_MAX_RACERS, .step = 1,
+        .intSuffix = ""
+    },
+    {
+        .section = CONFIG_SECTION_RACE,
+        .key = "crate_respawn",
+        .lngKey = LNG_EXPANDED_CONFIG_CRATE_RESPAWN,
+        .type = CFG_ENUM,
+        .valuePtr = &g_config.crateRespawnHalfSeconds,
+        .enumValues = kCrateRespawnValues,
+        .numEnumValues = sizeof(kCrateRespawnValues) / sizeof(kCrateRespawnValues[0]),
+        .validateEnum = true
     },
     {
         .section = CONFIG_SECTION_RACE,
@@ -799,6 +830,26 @@ static void NativeConfig_ResetDisabledDeveloperHacks(void)
     }
 }
 
+static void NativeConfig_ClampDependentValues(void)
+{
+    if (g_config.raceKartCount < RACE_FIELD_CONFIG_MIN_RACERS)
+    {
+        g_config.raceKartCount = RACE_FIELD_CONFIG_MIN_RACERS;
+    }
+    if (g_config.raceKartCount > RACE_FIELD_CONFIG_MAX_RACERS)
+    {
+        g_config.raceKartCount = RACE_FIELD_CONFIG_MAX_RACERS;
+    }
+    if (g_config.startingPosition < 1)
+    {
+        g_config.startingPosition = 1;
+    }
+    else if (g_config.startingPosition > g_config.raceKartCount)
+    {
+        g_config.startingPosition = g_config.raceKartCount;
+    }
+}
+
 void NativeConfig_ApplyDependencies(const ConfigEntry *changedEntry)
 {
     if (changedEntry == NULL)
@@ -806,6 +857,10 @@ void NativeConfig_ApplyDependencies(const ConfigEntry *changedEntry)
         return;
     }
 
+    if (changedEntry->valuePtr == &g_config.raceKartCount)
+    {
+        NativeConfig_ClampDependentValues();
+    }
     if (changedEntry->valuePtr == &g_config.developerHacksEnabled)
     {
         NativeConfig_ResetDisabledDeveloperHacks();
@@ -851,6 +906,7 @@ ConfigLoadResult NativeConfig_ReadPresetDefaults(const char *path)
     if (result == CONFIG_LOAD_OK)
     {
         g_config = candidate;
+        NativeConfig_ClampDependentValues();
     }
     return result;
 }
@@ -904,6 +960,7 @@ ConfigLoadResult NativeConfig_Load(void)
     ConfigLoadResult result = NativeConfig_ReadFile(path, &g_config, NativeConfig_ConfigDestination, g_configEntries,
                                                     g_numConfigEntries, CONFIG_PARSE_COMPATIBLE,
                                                     NativeConfig_ParseLanguageOverride, entryRead);
+    NativeConfig_ClampDependentValues();
     g_config.audioSaved = NativeConfig_AnyRead(CONFIG_SECTION_AUDIO, entryRead);
     if (result != CONFIG_LOAD_OK)
     {

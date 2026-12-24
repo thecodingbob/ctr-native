@@ -3,6 +3,12 @@
 
 #include <stdbool.h>
 
+enum
+{
+    CRATE_RESPAWN_DEFAULT = 2,
+    CRATE_RESPAWN_NEVER = 21,
+};
+
 enum NativePresentationMode
 {
 	NATIVE_PRESENT_ORIGINAL,
@@ -30,6 +36,8 @@ typedef struct {
     bool allowOxideStationMultiplayer; // false = retail 1P-only restriction, true = allow multiplayer
     bool allowRaceTracksInBattle; // false = battle arenas only, true = select race tracks in battle mode
     bool extendedMultiplayer; // allow 3P/4P Arcade races and the configured field in multiplayer
+    int startingPosition;
+    int crateRespawnHalfSeconds;
     int raceKartCount;          // total requested karts, including players
     int botSelectionMode;         // BOT_SELECTION_PREDETERMINED (default), RANDOM_UNLOCKED, or RANDOM_ALL
     bool skipHints;             // false = off (default), true = skip all mask hints in adventure mode
@@ -168,12 +176,18 @@ typedef struct ConfigEntry {
     ConfigType type;
     void *valuePtr;             // points into g_config (e.g. &g_config.skipIntro)
     int min, max, step;         // slider bounds, ignored for CFG_BOOL/CFG_ENUM
+    const int *dynamicMax;      // optional live bound, applied after INI parsing
     const ConfigEnumValue *enumValues;  // value-name pairs for CFG_ENUM
     int numEnumValues;                  // number of entries in enumValues
     bool validateEnum;         // Require a listed value even in user configuration.
     bool availableDuringPause; // false = visible but read-only while a session is paused
     const char *intSuffix; // CFG_INT display suffix; NULL uses "%"
 } ConfigEntry;
+
+static inline int ConfigEntry_Max(const ConfigEntry *entry)
+{
+    return entry->dynamicMax && *entry->dynamicMax < entry->max ? *entry->dynamicMax : entry->max;
+}
 
 // CFG_ACTION and CFG_SUBSECTION have no g_config backing or file representation.
 // CFG_ACTION exists only to

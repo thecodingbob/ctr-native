@@ -33,6 +33,12 @@ static int RB_CrateAny_Collide(struct Instance *crateInst, struct Thread *collid
 	return result;
 }
 
+static int RB_CrateRespawnFrames(void)
+{
+	int delay = g_config.crateRespawnHalfSeconds;
+	return delay == CRATE_RESPAWN_NEVER ? -1 : delay * CTR_FRAMES_PER_SECOND / 2;
+}
+
 int RB_CrateWeapon_ThCollide(struct Thread *crateThread, struct Thread *collidingTh, void *funcThCollide, struct ScratchpadStruct *sps)
 {
 	struct InstanceBirthParams birth;
@@ -56,7 +62,7 @@ int RB_CrateWeapon_ThCollide(struct Thread *crateThread, struct Thread *collidin
 
 	if ((crateObj->cooldown == 0) && ((crateInst->scale.x == 0) || (crateInst->scale.x == 0x1000)))
 	{
-		crateObj->cooldown = 0x1e;
+		crateObj->cooldown = RB_CrateRespawnFrames();
 
 		if (crateInst->scale.x == 0x1000)
 		{
@@ -223,7 +229,7 @@ int RB_CrateFruit_ThCollide(struct Thread *crateThread, struct Thread *colliding
 
 	if ((crateObj->cooldown == 0) && ((crateInst->scale.x == 0) || (crateInst->scale.x == 0x1000)))
 	{
-		crateObj->cooldown = 0x1e;
+		crateObj->cooldown = RB_CrateRespawnFrames();
 		if (crateInst->scale.x == 0x1000)
 		{
 			crateInst->scale.x = 0;

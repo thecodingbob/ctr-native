@@ -523,9 +523,11 @@ static void MM_MenuProc_Config(struct RectMenu *menu)
 				}
 			}
 
-			if (e->type == CFG_INT)
+			if (e->type == CFG_INT &&
+			    FullScreenMenu_OptionAdjust(e->valuePtr, (u32)pad->buttonsTapped, (u32)pad->buttonsHeldCurrFrame,
+			                                e->min, ConfigEntry_Max(e), e->step))
 			{
-				FullScreenMenu_OptionAdjust((int *)e->valuePtr, (u32)pad->buttonsTapped, (u32)pad->buttonsHeldCurrFrame, e->min, e->max, e->step);
+				NativeConfig_ApplyDependencies(e);
 			}
 		}
 

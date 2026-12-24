@@ -234,4 +234,27 @@ static inline void RaceField_CompactSpawnOrder(char *order, int racerCount)
 	}
 }
 
+// Move player one within the admitted grid, preserving everyone else's order.
+static inline void RaceField_SetStartingPosition(char *order, int count, int mode, b32 newGrid, int position)
+{
+	if (!newGrid || position < 1 || count < 2 || (mode & (ARCADE_MODE | ADVENTURE_MODE)) != ARCADE_MODE)
+	{
+		return;
+	}
+	int target = position > count ? count - 1 : position - 1;
+	int previous = order[0];
+	for (int i = 1; i < count; i++)
+	{
+		if (order[i] >= target && order[i] < previous)
+		{
+			order[i]++;
+		}
+		else if (order[i] <= target && order[i] > previous)
+		{
+			order[i]--;
+		}
+	}
+	order[0] = target;
+}
+
 #endif

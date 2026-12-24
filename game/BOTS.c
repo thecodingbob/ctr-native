@@ -400,7 +400,8 @@ void BOTS_Adv_AdjustDifficulty(int racerCount)
 	// Adventure co-op uses the Adventure grid, not the versus tables.
 	const b32 cupRace = (gameMode2 & CUP_ANY_KIND) != 0 || (gameMode1 & ADVENTURE_CUP) != 0;
 	const b32 carriesGrid = sdata->loadedRaceFieldSize > 0 ? cupRace : (gameMode2 & CUP_ANY_KIND) != 0;
-	if (!carriesGrid || gGT->cup.trackIndex == 0)
+	const bool newGrid = !carriesGrid || gGT->cup.trackIndex == 0;
+	if (newGrid)
 	{
 		if (!MainGameEnd_IsCoopRace(gGT))
 		{
@@ -446,6 +447,7 @@ void BOTS_Adv_AdjustDifficulty(int racerCount)
 			                       BOTS_AdventureChampionDriver(gGT, racerCount), &sdata->advRng);
 		}
 		RaceField_CompactSpawnOrder(sdata->kartSpawnOrderArray, racerCount);
+		RaceField_SetStartingPosition(sdata->kartSpawnOrderArray, racerCount, gameMode1, newGrid, g_config.startingPosition);
 	}
 
 	// Extra slots repeat the LEV formation, so they also repeat its path
