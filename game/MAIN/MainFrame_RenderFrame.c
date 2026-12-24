@@ -3,7 +3,7 @@
 #include "../Autosave.h"
 #include <platform/native_bench.h>
 #include "../UI/UI_FinalLap.h"
-#include "../UI/UI_CupStandings.h"
+#include "../UI/rank/UI_CupStandings.h"
 #include "../DotLights.h"
 #include "../RenderWeather/WeatherFrame.h"
 #include "../RenderWeather/RedBeakerRain.h"

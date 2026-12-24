@@ -1,6 +1,6 @@
 #include <shared/ctr_test.h>
-#include <game/UI/UI_CupPoints.h>
-#include <game/UI/UI_ResultGrid.h>
+#include <game/UI/rank/UI_CupPoints.h>
+#include <game/UI/rank/UI_ResultGrid.h>
 
 static const int retail[] = {9, 6, 3, 1, 0, 0, 0, 0};
 

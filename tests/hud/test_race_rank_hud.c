@@ -9,7 +9,7 @@ static struct Driver s_drivers[8];
 static int s_labels;
 static int s_portraits;
 
-#include <game/UI/UI_Rank.c>
+#include <game/UI/rank/UI_Rank.c>
 
 void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 {

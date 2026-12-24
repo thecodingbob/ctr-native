@@ -1,5 +1,5 @@
 #include <shared/ctr_test.h>
-#include <game/UI/UI_CupStandings.c>
+#include <game/UI/rank/UI_CupStandings.c>
 
 struct Data data;
 struct sData sdata_static;
