@@ -12,11 +12,28 @@ static bool s_custom;
 static int s_playerRank;
 static SVec2 s_number;
 static int s_numberScale;
+static char s_rankText[3];
+static int s_rankFlags;
 static int s_labels;
 static int s_portraits;
+static int s_arrows;
 
 #include <game/widescreen.c>
 #include <game/UI/rank/UI_Rank.c>
+
+static struct { struct IconGroup group; struct Icon *icons[UI_RANK_ARROW + 1]; } s_hud;
+static struct Icon s_arrow;
+static SVec2 s_arrowPosition;
+
+void DecalHUD_Arrow2D(struct Icon *icon, s32 x, s32 y, struct PrimMem *prim, u32 *ot,
+                      Color c0, Color c1, Color c2, Color c3, u8 transparency, s16 scale, u16 rotation)
+{
+	(void)prim; (void)ot; (void)c1; (void)c2; (void)c3; (void)transparency; (void)scale;
+	CTR_TEST_CHECK(icon == &s_arrow && rotation == 0 && c0.r > c0.b, "yellow HUD arrow points right");
+	CTR_TEST_CHECK(x > 0 && y > 44 && y < 171 && s_portraits == 0, "arrow marks the human driver");
+	s_arrowPosition = (SVec2){.x = x, .y = y};
+	s_arrows++;
+}
 
 void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 {
@@ -29,8 +46,13 @@ void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 		{
 			CTR_TEST_CHECK(!s_visible[rank], "each position appears once");
 			s_visible[rank] = true;
-			CTR_TEST_CHECK_EQ(flags, rank == s_playerRank ? ORANGE_RED : PERIWINKLE,
-			                  "the player's number is distinct from the race clock color");
+			const bool expanded = g_config.rankList == RANK_LIST_EXPANDED;
+			int color = !expanded && rank == s_playerRank ? ORANGE_RED : PERIWINKLE;
+			if (expanded && (s_tracker.driversInRaceOrder[rank]->actionsFlagSet & ACTION_RACE_FINISHED))
+			{
+				color = RED;
+			}
+			CTR_TEST_CHECK_EQ(flags, color, "rank labels use the layout color and left alignment");
 		}
 		s_labels++;
 		return;
@@ -42,11 +64,23 @@ void DecalFont_DrawLine(char *text, s16 x, s16 y, s16 font, s16 flags)
 
 void DecalFont_DrawLineScaledOT(char *text, s16 x, s16 y, s16 font, s16 flags, s32 scale, u32 *ot)
 {
-	CTR_TEST_CHECK(s_custom && font == FONT_SMALL, "Saphi uses the small rank font");
-	s_number = (SVec2){.x = x, .y = y};
-	s_numberScale = scale;
+	CTR_TEST_CHECK(s_custom && font == FONT_SMALL, "custom lists use the small rank font");
 	CTR_TEST_CHECK(ot == s_tracker.pushBuffer_UI.ptrOT, "numbers stay on the HUD layer");
-	DecalFont_DrawLine(text, x, y, font, flags);
+	if (!s_rankText[0])
+	{
+		s_number = (SVec2){.x = x, .y = y};
+		s_numberScale = scale;
+		s_rankFlags = flags;
+		s_rankText[0] = text[0];
+		s_rankText[1] = text[1];
+	}
+	else
+	{
+		CTR_TEST_CHECK(x > s_number.x && x - s_number.x < 13.0 * scale / FP(1) * Widescreen_GetFactor() / 1000,
+		               "Expanded digits are closer than the normal small font advance");
+		CTR_TEST_CHECK(y == s_number.y && scale == s_numberScale && flags == s_rankFlags, "both digits share a baseline and style");
+		s_rankText[1] = text[0];
+	}
 }
 
 struct CharacterReference Character_FromDriver(int driver)
@@ -58,6 +92,8 @@ struct Icon *LOAD_GetCharacterIcon(struct CharacterReference character)
 {
 	if (s_custom)
 	{
+		DecalFont_DrawLine(s_rankText, s_number.x, s_number.y, FONT_SMALL, s_rankFlags);
+		s_rankText[0] = '\0';
 		CTR_TEST_CHECK(s_visible[s_drivers[character.baseID].driverRank], "portrait belongs to a visible driver");
 	}
 	else
@@ -74,9 +110,23 @@ void UI_DrawDriverIcon(struct Icon *icon, s16 x, s16 y, struct PrimMem *prim, u3
 	{
 		const int width = FP_Mult(43, scale);
 		const int inset = Widescreen_CenteredEdgeShift(width);
-		CTR_TEST_CHECK_EQ(s_number.x - x, inset + (width - 2 * inset) * 3 / 4, "number moves horizontally with its portrait");
-		CTR_TEST_CHECK_EQ(s_number.y - y, -FP_Mult(2, scale), "number moves vertically with its portrait");
-		CTR_TEST_CHECK_EQ(s_numberScale, scale, "font and portrait share a single scale");
+		if (g_config.rankList == RANK_LIST_EXPANDED)
+		{
+			CTR_TEST_CHECK_EQ(s_number.x, x + width - inset, "all ranks start at the visible right edge of the portrait");
+			CTR_TEST_CHECK(s_numberScale <= FP(1) && (scale == FP(1) || s_numberScale > scale),
+			               "Expanded enlarges compact labels up to vanilla size");
+			if (s_portraits == 0)
+			{
+				CTR_TEST_CHECK_EQ(s_arrowPosition.x + Widescreen_ScaleWidth(8), x + inset, "arrow follows the visible left edge");
+				CTR_TEST_CHECK_EQ(s_arrowPosition.y, y + FP_Mult(25, scale) / 2, "arrow stays centered during a pass");
+			}
+		}
+		else
+		{
+			CTR_TEST_CHECK_EQ(s_number.x - x, inset + (width - 2 * inset) * 3 / 4, "number moves horizontally with its portrait");
+			CTR_TEST_CHECK_EQ(s_number.y - y, -FP_Mult(2, scale), "number moves vertically with its portrait");
+			CTR_TEST_CHECK_EQ(s_numberScale, scale, "Saphi-like font and portrait share a single scale");
+		}
 		CTR_TEST_CHECK(s_number.y >= 44 && y + FP_Mult(25, scale) <= 171, "the list clears the clock and large rank");
 	}
 	else
@@ -129,12 +179,78 @@ static void CheckField(int racers, u32 mode, int expectedRows)
 	}
 	s_drivers[0].driverRank = s_playerRank;
 	s_drivers[s_playerRank].driverRank = 0;
+	for (int i = 0; i < racers; i++)
+	{
+		s_tracker.driversInRaceOrder[s_drivers[i].driverRank] = &s_drivers[i];
+	}
 	memset(s_visible, 0, sizeof(s_visible));
 	s_labels = 0;
 	s_portraits = 0;
+	s_arrows = 0;
 	UI_DrawRankedDrivers();
+	CTR_TEST_CHECK_EQ(s_arrows, s_custom && g_config.rankList == RANK_LIST_EXPANDED, "only Expanded marks the player once");
 	CTR_TEST_CHECK_EQ(s_labels, expectedRows, "only occupied visible positions get a label");
 	CTR_TEST_CHECK_EQ(s_portraits, expectedRows, "the displayed ranks have matching portraits");
+}
+
+static void TestExpanded(void)
+{
+	CTR_TEST_SECTION("Expanded podium and sliding window");
+	s_hud.group.numIcons = len(s_hud.icons);
+	s_hud.icons[UI_RANK_ARROW] = &s_arrow;
+	s_tracker.iconGroup[UI_RANK_HUD_GROUP] = &s_hud.group;
+	g_config.rankList = RANK_LIST_EXPANDED;
+	s_custom = true;
+	for (int count = 2; count <= RACE_FIELD_CONFIG_MAX_RACERS; count++)
+	{
+		for (s_playerRank = 0; s_playerRank < count; s_playerRank++)
+		{
+			CheckField(count, 0, count < 8 ? count : 8);
+			CTR_TEST_CHECK(s_visible[s_playerRank], "the player never leaves the window");
+			CTR_TEST_CHECK(s_visible[0] && s_visible[1] && (count < 3 || s_visible[2]), "the podium stays visible");
+			if (count > 8)
+			{
+				int first = s_playerRank <= 5 ? 3 : s_playerRank - 2;
+				if (first + 5 > count)
+				{
+					first = count - 5;
+				}
+				for (int rank = first; rank < first + 5; rank++)
+				{
+					CTR_TEST_CHECK(s_visible[rank], "five consecutive positions follow the player");
+				}
+			}
+		}
+	}
+	s_playerRank = 15;
+	s_drivers[6].damageColorTimer = 4;
+	s_drivers[1].actionsFlagSet = ACTION_RACE_FINISHED;
+	s_drivers[0].actionsFlagSet = ACTION_RACE_FINISHED;
+	CheckField(16, 0, 8);
+	s_drivers[0].actionsFlagSet = 0;
+	CTR_TEST_CHECK_EQ(s_drivers[6].damageColorTimer, 3, "offscreen damage advances exactly once");
+	s_drivers[1].actionsFlagSet = 0;
+	s_drivers[6].damageColorTimer = 0;
+	CTR_TEST_SECTION("Expanded across aspect ratios and window changes");
+	for (int aspect = 0; aspect <= 3; aspect++)
+	{
+		g_config.aspectRatio = aspect;
+		s_playerRank = 0;
+		CheckField(4, 0, 4);
+		s_playerRank = 5;
+		CheckField(16, 0, 8);
+		s_tracker.elapsedEventTime = 100;
+		s_playerRank = 6;
+		for (int frame = 0; frame < UI_RANK_TRANSITION_FRAMES; frame++)
+		{
+			CheckField(16, 0, 8);
+			CTR_TEST_CHECK(!s_visible[3] && s_visible[8], "the first scroll exchanges fourth for ninth");
+		}
+		s_tracker.elapsedEventTime = 0;
+	}
+	g_config.aspectRatio = 0;
+	s_playerRank = 0;
+	s_custom = false;
 }
 
 int main(void)
@@ -143,6 +259,7 @@ int main(void)
 	s_tracker.numPlyrCurrGame = 1;
 	s_tracker.backBuffer = &s_buffer;
 	data.font_charPixWidth[FONT_SMALL] = 13;
+	data.font_charPixHeight[FONT_SMALL] = 8;
 
 	CTR_TEST_SECTION("small solo fields leave no orphaned rank labels");
 	CheckField(2, 0, 2);
@@ -152,7 +269,8 @@ int main(void)
 	CheckField(8, 0, 4);
 	CheckField(2, ADVENTURE_BOSS, 2);
 	g_config.rankList = RANK_LIST_EXPANDED;
-	CheckField(8, 0, 4);
+	CheckField(2, ADVENTURE_BOSS, 2);
+	TestExpanded();
 	g_config.rankList = RANK_LIST_SAPHI;
 	CheckField(2, ADVENTURE_BOSS, 2);
 	s_custom = true;

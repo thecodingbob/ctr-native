@@ -1,12 +1,11 @@
-#include <platform/custom-characters/native_character_library.h>
-
 // Project Saphi's Rank List reads across each row, with the right column slightly lower.
 internal void UI_Rank_Saphi(struct RankList *list, int count)
 {
-	enum { GAP_DIVISOR = 5, CLOCK_BOTTOM = 44, POSITION_TOP = 171, LIFT = 3, ROW_GAP = 1 };
+	enum { GAP_DIVISOR = 5, ROW_GAP = 1 };
 	const int columns = count <= UI_RANK_VISIBLE_ARCADE_COUNT ? 1 : 2;
 	const int fittedScale = FP(1.05) * UI_RANK_DRIVER_COUNT / count;
 	list->scale = fittedScale > UI_RANK_ICON_SCALE ? UI_RANK_ICON_SCALE : fittedScale;
+	list->numberScale = list->scale;
 	const int height = FP_Mult(NATIVE_CHARACTER_ICON_HEIGHT - 1, list->scale);
 	const int step = height + ROW_GAP;
 
@@ -25,11 +24,12 @@ internal void UI_Rank_Saphi(struct RankList *list, int count)
 	const int stagger = step / 3;
 	const int lastY = last / columns * step + last % columns * stagger;
 	const int bottom = lastY + height;
-	const int firstY = (CLOCK_BOTTOM + POSITION_TOP - bottom - list->numberOffset.y) / 2 - LIFT;
+	const int firstY = UI_Rank_FirstY(bottom, list->numberOffset.y);
 	for (int rank = 0; rank < count; rank++)
 	{
 		const int column = rank % columns;
 		const int x = UI_RANK_ICON_X + column * columnStep;
+		list->visible[rank] = true;
 		list->slots[rank] = (SVec2){.x = x, .y = firstY + rank / columns * step + column * stagger};
 	}
 }

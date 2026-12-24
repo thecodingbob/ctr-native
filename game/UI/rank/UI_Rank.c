@@ -91,13 +91,13 @@ void UI_DrawRankedDrivers(void)
 	if (numPlyr == 1)
 	{
 		// A layout selected during pause starts at the current standings.
-		static bool wasSaphi;
-		const bool saphi = g_config.rankList == RANK_LIST_SAPHI && !IS_BOSS_RACE(gGT->gameMode1);
-		const bool changed = saphi != wasSaphi;
-		wasSaphi = saphi;
-		if (saphi)
+		static int previousStyle;
+		const int style = IS_BOSS_RACE(gGT->gameMode1) ? RANK_LIST_VANILLA : g_config.rankList;
+		const bool changed = style != previousStyle;
+		previousStyle = style;
+		if (style != RANK_LIST_VANILLA)
 		{
-			UI_Rank_DrawList(gGT, changed || gGT->elapsedEventTime == 0);
+			UI_Rank_DrawList(gGT, style, changed || gGT->elapsedEventTime == 0);
 			return;
 		}
 		if (numPlyr + gGT->numBotsNextGame > UI_RANK_DRIVER_COUNT)
