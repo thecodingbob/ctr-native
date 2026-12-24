@@ -1,4 +1,5 @@
 #include <shared/ctr_test_scratch.h>
+#include <platform/custom-characters/native_character_voice.c>
 #include <platform/native_audio.c>
 #include <platform/native_task.c>
 
@@ -286,6 +287,29 @@ int main(void)
 	               "refreshing the library invalidates the old clip even when its path is unchanged");
 	NativeAudio_LoadCharacterVoices(NULL, 0);
 	CTR_TEST_CHECK_EQ(NativeAudio_GetXATrackLength(NATIVE_XA_GAME, 0), 3, "the next roster drops the old custom clip and falls back");
+	CTR_TEST_SECTION("OtherFX samples used as queued character lines");
+	CtrTestScratch_Open(directory, sizeof(directory), "test_xa_cache", "voice.sfx");
+	NativeAudio_SetDeterministicRenderMode(1);
+	snprintf(s_path, sizeof(s_path), "%svoice.sfx", directory);
+	u8 sample[8 + 3 * NATIVE_AUDIO_ADPCM_BLOCK_BYTES] = {4, 224, 0xce, 5};
+	sample[8 + NATIVE_AUDIO_ADPCM_BLOCK_BYTES + 1] = ADPCM_LOOP_END;
+	sample[8 + NATIVE_AUDIO_ADPCM_BLOCK_BYTES + 2] = 0x21;
+	if (!SDL_SaveFile(s_path, sample, sizeof(sample))) { CtrTest_Bail("write sample fixture"); }
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 0, 100, 100) &&
+	               s_audio.xa.frameCount == 2 * NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK &&
+	               s_audio.xa.sampleRate == (0x5ce * 44100 >> 12), "a sample plays at its bank pitch up to its end flag");
+	NativeAudio_LoadCharacterVoices(paths, 2);
+	NativeAudio_FinishCharacterVoices(true);
+	CtrTestScratch_Remove("test_xa_cache", "voice.sfx");
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 0, 0x3fff, 0x3fff) &&
+	               NativeAudio_GetXAPcmSampleAtFrameNoLock(0, 28) == 4096 &&
+	               NativeAudio_GetXAPcmSampleAtFrameNoLock(1, 29) == 8192,
+	               "both channels decode the cached sample after the silent initial block");
+	s16 frames[256 * NATIVE_AUDIO_CHANNELS] = {0};
+	NativeAudio_RenderFrames(frames, 256);
+	bool audible = false;
+	for (size_t i = 0; i < SDL_arraysize(frames); i++) { audible |= frames[i] != 0; }
+	CTR_TEST_CHECK(audible, "a queued sampled voice reaches the stereo mix");
 	NativeAudio_Shutdown();
 	return CtrTest_Summary();
 }

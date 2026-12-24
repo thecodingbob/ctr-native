@@ -89,22 +89,27 @@ static enum ExpandedLngString CharacterAppended_Scan(struct CharacterAppendedFil
 }
 
 /* The retail racer whose name the model's contains, longest first ("robotpolar" is polar's),
-   else the first racer. Review can change it. */
-static int CharacterAppended_GuessBase(const struct NativeCharacterImport *batch, const char *name)
+   else the first racer. Blended names may keep only a retail prefix. Review can change it. */
+static int CharacterAppended_GuessBase(const struct NativeCharacterImport *batch, const char *name, bool allowPrefix)
 {
-	int best = 0;
+	enum { PREFIX_LENGTH = 3 };
+	int best = 0, prefix = -1;
 	size_t bestLength = 0;
 	for (size_t slot = 0; slot < batch->slots; slot++)
 	{
 		struct NativeCharacterRetailSource source = {0};
 		size_t length = batch->retail((int)slot, &source) ? strlen(source.fileName) : 0;
+		if (allowPrefix && length > PREFIX_LENGTH && !SDL_strncasecmp(name, source.fileName, PREFIX_LENGTH))
+		{
+			prefix = prefix == -1 ? (int)slot : -2;
+		}
 		if (length > bestLength && SDL_strcasestr(name, source.fileName) != NULL)
 		{
 			best = (int)slot;
 			bestLength = length;
 		}
 	}
-	return best;
+	return !bestLength && prefix >= 0 ? prefix : best;
 }
 
 /* A group is a character when it has a racing model left; a podium pose alone is not one. */
@@ -257,7 +262,7 @@ enum ExpandedLngString NativeCharacterImport_DiscoverAppendedEntries(struct Nati
 		{
 			size_t added = batch->count;
 			error = CharacterAppended_Directory(directory, sizeof(directory), key, folder, cancel) ?
-			        CharacterFolder_AddPackage(batch, work, folder, label, directory, CharacterAppended_GuessBase(batch, model->name), cancel) :
+			        CharacterFolder_AddPackage(batch, work, folder, label, directory, CharacterAppended_GuessBase(batch, model->name, false), cancel) :
 			        LNG_EXPANDED_IMPORT_INVALID_FILES;
 			if (batch->count > added)
 			{

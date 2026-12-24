@@ -5,6 +5,8 @@
  * adds candidates has found them; an error stops the run. Included by native_content_import.c
  * after struct ContentImportJob. */
 
+#include "../../custom-characters/import/xdelta/character_attempt_embedded_models.c"
+
 struct XdeltaRun
 {
 	struct ContentImportJob *job;
@@ -178,7 +180,7 @@ static enum ExpandedLngString XdeltaCharacter_ShortVoices(struct XdeltaRun *run)
 
 static enum ExpandedLngString XdeltaCharacter_AppendedEntries(struct XdeltaRun *run)
 {
-	enum ExpandedLngString error = CharacterAppended_ExtractEntries(run->work, &run->job->cancel);
+	enum ExpandedLngString error = CharacterAppended_ExtractEntries(run->job->characters, run->work, &run->job->cancel);
 	return error != LNG_RESULT_OK ? error :
 	       NativeCharacterImport_DiscoverAppendedEntries(run->job->characters, run->work, &run->job->cancel);
 }
@@ -222,6 +224,11 @@ static enum ExpandedLngString XdeltaCharacter_Textures(struct XdeltaRun *run)
 	return NativeCharacterImport_CollectTextures(run->job->characters, run->work, &run->job->cancel);
 }
 
+static enum ExpandedLngString XdeltaCharacter_Embedded(struct XdeltaRun *run)
+{
+	return Embedded_Discover(run->job->characters, run->work, run->music, &run->job->cancel);
+}
+
 /* Characters: the attempts that find them, each followed by the steps that complete
  * what the earlier ones found (short voices, then names, portraits, voice lines and textures).
  * Only named extraction can identify standalone racer resources. */
@@ -235,6 +242,7 @@ static enum ExpandedLngString XdeltaAttempts_Characters(struct XdeltaRun *run)
 		{"portraits", LNG_EXPANDED_CONTENT_LOG_CHARACTER_PORTRAITS, XdeltaCharacter_Icons, false, XdeltaRun_CharacterIconCount},
 		{"portraits and voice lines", LNG_EXPANDED_CONTENT_LOG_PORTRAITS_VOICES, XdeltaCharacter_Resources, false, XdeltaRun_ResourceCount},
 		{"textures", LNG_EXPANDED_CONTENT_LOG_TEXTURES, XdeltaCharacter_Textures, false, XdeltaRun_TextureCount},
+		{"embedded models", LNG_EXPANDED_CONTENT_LOG_APPENDED_CHARACTERS, XdeltaCharacter_Embedded, false, XdeltaRun_CharacterCount},
 	};
 	struct ContentImportJob *job = run->job;
 	job->characters = NativeCharacterImport_Create(job->retail);

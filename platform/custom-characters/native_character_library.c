@@ -1,3 +1,4 @@
+#include <platform/native_bytes.h>
 #include <platform/custom-characters/native_character_library.h>
 #include <platform/custom-characters/native_character_model.h>
 #include <platform/native_ini.h>
@@ -311,13 +312,17 @@ int NativeCharacterLibrary_ReadIcon(const struct NativeCharacterMetadata *metada
 
 int NativeCharacterLibrary_ReadIconFiles(const char *pixelPath, const char *palettePath, unsigned short *pixels)
 {
-	unsigned char packed[NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT / 2], clut[32];
-	if (pixelPath == NULL || palettePath == NULL || pixels == NULL || !NativeCharacterLibrary_ReadExact(pixelPath, packed, sizeof(packed)) ||
-	    !NativeCharacterLibrary_ReadExact(palettePath, clut, sizeof(clut))) { return 0; }
-	for (size_t i = 0; i < NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT; i++)
+	enum { PIXELS = NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT };
+	unsigned char packed[PIXELS], clut[256 * 2];
+	SDL_PathInfo info;
+	if (!pixelPath || !palettePath || !pixels || !SDL_GetPathInfo(pixelPath, &info)) { return 0; }
+	bool wide = info.size == PIXELS;
+	if (!NativeCharacterLibrary_ReadExact(pixelPath, packed, wide ? PIXELS : PIXELS / 2) ||
+	    !NativeCharacterLibrary_ReadExact(palettePath, clut, wide ? sizeof(clut) : 16 * 2)) { return 0; }
+	for (size_t i = 0; i < PIXELS; i++)
 	{
-		unsigned int index = (packed[i / 2] >> ((i % 2) * 4)) & 15;
-		pixels[i] = (unsigned short)((unsigned int)clut[index * 2] | (unsigned int)clut[index * 2 + 1] << 8);
+		unsigned int index = wide ? packed[i] : (packed[i / 2] >> ((i % 2) * 4)) & 15;
+		pixels[i] = (unsigned short)NativeBytes_ReadLE16(clut + index * 2);
 	}
 	return 1;
 }
@@ -356,26 +361,7 @@ int NativeCharacterLibrary_ReadVoice(const char *directory, int index, struct Na
 	return NativeCharacterLibrary_ReadVoiceFile(NativeCharacterLibrary_GetVoicePath(directory, index, 0), sample);
 }
 
-int NativeCharacterLibrary_ReadVoiceFile(const char *path, struct NativeCharacterVoiceSample *sample)
-{
-	if (sample == NULL) { return 0; }
-	memset(sample, 0, sizeof(*sample));
-	if (path == NULL) { return 0; }
-	SDL_PathInfo info;
-	if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size <= 8 || info.size > 512 * 1024 || (info.size - 8) % 16 != 0) { return 0; }
-	size_t size = 0;
-	unsigned char *bytes = SDL_LoadFile(path, &size);
-	if (bytes == NULL || size != info.size) { SDL_free(bytes); return 0; }
-	sample->flags = bytes[0];
-	sample->volume = bytes[1];
-	sample->pitch = (unsigned short)((unsigned int)bytes[2] | (unsigned int)bytes[3] << 8);
-	sample->duration = (unsigned short)((unsigned int)bytes[6] | (unsigned int)bytes[7] << 8);
-	sample->size = size - 8;
-	sample->data = malloc(sample->size);
-	if (sample->data != NULL) { memcpy(sample->data, bytes + 8, sample->size); }
-	SDL_free(bytes);
-	return sample->data != NULL;
-}
+#include "native_character_voice.c"
 
 static SDL_EnumerationResult SDLCALL NativeCharacterLibrary_Visit(void *userdata, const char *directory, const char *name)
 {

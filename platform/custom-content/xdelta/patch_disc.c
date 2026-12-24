@@ -37,7 +37,10 @@ static int PatchDisc_Sector(FILE *file, uint32_t lba, unsigned char *data)
 	return 1;
 }
 
-static int PatchDisc_Find(FILE *file, const char *path, uint32_t *lba, uint32_t *bytes)
+typedef bool (*PatchDiscVisitor)(void *context, FILE *file, const char *name, uint32_t lba, uint32_t size);
+
+/* With a visitor, enumerate files in the root. Otherwise resolve one path. */
+static int PatchDisc_Walk(FILE *file, const char *path, uint32_t *lba, uint32_t *bytes, PatchDiscVisitor visit, void *context)
 {
 	unsigned char data[PATCH_DISC_DATA_BYTES];
 	if (!PatchDisc_Sector(file, 16, data) || data[0] != 1 || data[6] != 1 || memcmp(data + 1, "CD001", 5) != 0 ||
@@ -66,6 +69,17 @@ static int PatchDisc_Find(FILE *file, const char *path, uint32_t *lba, uint32_t 
 			{
 				return 0;
 			}
+			if (visit)
+			{
+				if (!(data[at + 25] & 2))
+				{
+					char name[UINT8_MAX + 1];
+					memcpy(name, data + at + 33, data[at + 32]);
+					name[data[at + 32]] = '\0';
+					if (!visit(context, file, name, NativeBytes_ReadLE32(data + at + 2), NativeBytes_ReadLE32(data + at + 10))) { return 0; }
+				}
+				continue;
+			}
 			if (data[at + 32] == nameLength &&
 			    SDL_strncasecmp((const char *)data + at + 33, path, nameLength) == 0 &&
 			    ((data[at + 25] & 2) != 0) == (slash != NULL))
@@ -85,12 +99,34 @@ static int PatchDisc_Find(FILE *file, const char *path, uint32_t *lba, uint32_t 
 			}
 		}
 	}
-	return 0;
+	return visit != NULL;
+}
+
+static int PatchDisc_Find(FILE *file, const char *path, uint32_t *lba, uint32_t *bytes)
+{
+	return PatchDisc_Walk(file, path, lba, bytes, NULL, NULL);
 }
 
 static int PatchDisc_FindBig(FILE *file, uint32_t *lba, uint32_t *bytes)
 {
 	return PatchDisc_Find(file, "BIGFILE.BIG;1", lba, bytes) && *bytes >= 8 && *bytes <= 512 * 1024 * 1024;
+}
+
+static unsigned char *PatchDisc_LoadExtent(FILE *file, uint32_t lba, uint32_t bytes, SDL_AtomicInt *cancel)
+{
+	unsigned char *result = SDL_malloc(bytes);
+	unsigned char sector[PATCH_DISC_DATA_BYTES];
+	for (size_t at = 0; result && at < bytes; at += PATCH_DISC_DATA_BYTES)
+	{
+		size_t n = SDL_min(bytes - at, sizeof(sector));
+		if (SDL_GetAtomicInt(cancel) || !PatchDisc_Sector(file, lba + (uint32_t)(at / PATCH_DISC_DATA_BYTES), sector))
+		{
+			SDL_free(result);
+			return NULL;
+		}
+		memcpy(result + at, sector, n);
+	}
+	return result;
 }
 
 static unsigned char *PatchDisc_Load(const char *image, const char *path, size_t limit, size_t *size, SDL_AtomicInt *cancel)
@@ -102,20 +138,8 @@ static unsigned char *PatchDisc_Load(const char *image, const char *path, size_t
 	unsigned char *result = NULL;
 	if (PatchDisc_Find(file, path, &lba, &bytes) && bytes <= limit)
 	{
-		result = SDL_malloc(bytes);
-		unsigned char sector[PATCH_DISC_DATA_BYTES];
-		for (uint32_t at = 0; result != NULL && at < bytes; at += PATCH_DISC_DATA_BYTES)
-		{
-			size_t n = bytes - at < sizeof(sector) ? bytes - at : sizeof(sector);
-			if (SDL_GetAtomicInt(cancel) || !PatchDisc_Sector(file, lba + at / PATCH_DISC_DATA_BYTES, sector))
-			{
-				SDL_free(result);
-				result = NULL;
-				break;
-			}
-			memcpy(result + at, sector, n);
-		}
-		if (result != NULL) { *size = bytes; }
+		result = PatchDisc_LoadExtent(file, lba, bytes, cancel);
+		if (result) { *size = bytes; }
 	}
 	fclose(file);
 	return result;

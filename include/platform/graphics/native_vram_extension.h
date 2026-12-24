@@ -5,8 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Places 4-bit textures in the VRAM extension below the PS1 rows, so retail data is never
-   touched. Pages take the extension and palettes the last page of it. A model layout that
+/* Places indexed textures in the VRAM extension below the PS1 rows, so retail data is never
+   touched. Palettes occupy the bottom right corner of the extension. A model layout that
    is still to be placed is local: it names a page and a palette of its own images. */
 enum
 {
@@ -16,11 +16,13 @@ enum
 	NATIVE_VRAM_EXTENSION_PALETTE_WORDS = 16,
 	NATIVE_VRAM_EXTENSION_PALETTE_LIMIT = 1024,
 	/* Where the pools live: extension pages are 16 columns of two rows from this row.
-	   The last page of the bank holds the palettes instead, four per row. */
+	   A 256-colour palette fills one row of 16 consecutive CTX1 slots. */
 	NATIVE_VRAM_EXTENSION_BANK_Y = 512,
-	NATIVE_VRAM_EXTENSION_PALETTE_X = 960,
-	NATIVE_VRAM_EXTENSION_PALETTE_Y = 768,
-	NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS = 4,
+	NATIVE_VRAM_EXTENSION_WIDE_WORDS = 256,
+	NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS = NATIVE_VRAM_EXTENSION_WIDE_WORDS / NATIVE_VRAM_EXTENSION_PALETTE_WORDS,
+	NATIVE_VRAM_EXTENSION_PALETTE_X = 1024 - NATIVE_VRAM_EXTENSION_WIDE_WORDS,
+	NATIVE_VRAM_EXTENSION_PALETTE_Y = 1024 - NATIVE_VRAM_EXTENSION_PALETTE_LIMIT / NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS,
+	NATIVE_VRAM_EXTENSION_8BIT = 0x80,
 	/* Layout page bits: the extension bit selects the rows below the PS1 ones; a local
 	   layout has the local bit, never used by retail layouts or patches, with the page
 	   index in the low bits. The other bits (blend mode) are kept. */

@@ -21,7 +21,9 @@ static bool VramExtension_FindPaletteRun(unsigned int count, unsigned int *first
 	unsigned int run = 0;
 	for (unsigned int i = 0; i < NATIVE_VRAM_EXTENSION_PALETTE_LIMIT; i++)
 	{
-		run = s_paletteUsed[i] ? 0 : run + 1;
+		/* A bundle large enough to hold wide palettes starts on a row boundary. */
+		if (s_paletteUsed[i]) { run = 0; }
+		else if (run || count < NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS || i % NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS == 0) { run++; }
 		if (run == count)
 		{
 			*first = i + 1 - count;
@@ -52,7 +54,12 @@ bool NativeVramExtension_Place(struct NativeVramExtensionPlace *place, const str
 	if (images->paletteCount != 0 && !VramExtension_FindPaletteRun(images->paletteCount, &first)) { return false; }
 	for (size_t slot = 0; slot < NATIVE_VRAM_EXTENSION_PAGE_LIMIT && place->pageCount < images->pageCount; slot++)
 	{
-		if (!s_pageUsed[slot]) { place->pageSlot[place->pageCount++] = (uint8_t)slot; s_pageUsed[slot] = true; }
+		if (s_pageUsed[slot]) { continue; }
+		unsigned int x = slot % VRAM_EXTENSION_PAGE_COLUMNS * NATIVE_VRAM_EXTENSION_PAGE_WIDTH;
+		unsigned int y = NATIVE_VRAM_EXTENSION_BANK_Y + slot / VRAM_EXTENSION_PAGE_COLUMNS * NATIVE_VRAM_EXTENSION_PAGE_HEIGHT;
+		if (x >= NATIVE_VRAM_EXTENSION_PALETTE_X && y + images->pageHeights[place->pageCount] > NATIVE_VRAM_EXTENSION_PALETTE_Y) { continue; }
+		place->pageSlot[place->pageCount++] = (uint8_t)slot;
+		s_pageUsed[slot] = true;
 	}
 	place->paletteFirst = first;
 	place->paletteCount = images->paletteCount;
@@ -101,6 +108,9 @@ bool NativeVramExtension_BindLayouts(const struct NativeVramExtensionPlace *plac
 		unsigned char *layout = (unsigned char *)model + layouts[i];
 		uint16_t page = (uint16_t)NativeBytes_ReadLE16(layout + VRAM_EXTENSION_LAYOUT_PAGE), clut = (uint16_t)NativeBytes_ReadLE16(layout + VRAM_EXTENSION_LAYOUT_CLUT);
 		if ((page & NATIVE_VRAM_EXTENSION_PAGE_MASK) >= place->pageCount || clut >= place->paletteCount) { return false; }
+		if ((page & NATIVE_VRAM_EXTENSION_8BIT) &&
+		    ((place->paletteFirst + clut) % NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS != 0 ||
+		     (unsigned int)clut + NATIVE_VRAM_EXTENSION_PALETTE_COLUMNS > place->paletteCount)) { return false; }
 		NativeBytes_WriteLE16(layout + VRAM_EXTENSION_LAYOUT_PAGE, VramExtension_BoundPage(place, page));
 		NativeBytes_WriteLE16(layout + VRAM_EXTENSION_LAYOUT_CLUT, VramExtension_BoundClut(place, clut));
 	}

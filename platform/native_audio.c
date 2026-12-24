@@ -1,5 +1,6 @@
 #include <macros.h>
 #include <platform/native_audio.h>
+#include <platform/custom-characters/native_character_library.h>
 #include <platform/graphics/native_frame_clock.h>
 #include <platform/native_assets.h>
 #include <platform/native_task.h>
@@ -242,6 +243,8 @@ enum NativeAudioXaSourceKind
 // Temporary source used while building the selected track's compressed cache.
 struct NativeAudioXaSource
 {
+	u8 *sampleData;
+	int sampleRate;
 	const struct NativeAudioXaPreparedStream *cached;
 	const u8 *resident;
 	FILE *file;
@@ -1855,6 +1858,7 @@ internal int NativeAudio_DecodeXASectorStereo(const u8 *sector, int sectorBase, 
 
 internal void NativeAudio_XaSourceClose(struct NativeAudioXaSource *src)
 {
+	free(src->sampleData);
 	if (src->file != NULL)
 	{
 		fclose(src->file);
@@ -1954,10 +1958,39 @@ internal int NativeAudio_XaSourceReadSectors(struct NativeAudioXaSource *src, in
 internal int NativeAudio_FindCachedCharacter(const char *path, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source);
 internal int NativeAudio_FindCachedVoice(int language, int category, int track, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source);
 
-/* Imported clips are local raw XA sectors, isolated from the retail stream. */
+/* A voice role can also refer to an OtherFX sample. Keep its original SPU
+   blocks and pitch, and report duration in the same sector units as XA. */
+static int NativeAudio_OpenCharacterSample(const char *path, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source)
+{
+	enum { SECTORS_PER_SECOND = 150 };
+	struct NativeCharacterVoiceSample sample;
+	if (!NativeCharacterLibrary_ReadVoiceFile(path, &sample)) { return 0; }
+	if (!sample.pitch || sample.pitch > NATIVE_AUDIO_PITCH_STEP_MAX)
+	{
+		free(sample.data);
+		return 0;
+	}
+	for (size_t i = 0; i < sample.size; i += NATIVE_AUDIO_ADPCM_BLOCK_BYTES)
+	{
+		if (sample.data[i + 1] & ADPCM_LOOP_END)
+		{
+			sample.size = i + NATIVE_AUDIO_ADPCM_BLOCK_BYTES;
+			break;
+		}
+	}
+	source->sampleData = sample.data;
+	source->totalSectors = (int)(sample.size / NATIVE_AUDIO_ADPCM_BLOCK_BYTES);
+	source->sampleRate = (int)(((u32)sample.pitch * NATIVE_AUDIO_SAMPLE_RATE) >> NATIVE_AUDIO_PITCH_SAMPLE_SHIFT);
+	int frames = source->totalSectors * NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK;
+	*info = (struct NativeAudioXaTrackInfo){.numSectors = (frames * SECTORS_PER_SECOND + source->sampleRate - 1) / source->sampleRate};
+	return 1;
+}
+
 internal int NativeAudio_OpenCharacterFile(const char *path, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source)
 {
 	memset(source, 0, sizeof(*source));
+	const char *extension = strrchr(path, '.');
+	if (extension && SDL_strcasecmp(extension, ".sfx") == 0) { return NativeAudio_OpenCharacterSample(path, info, source); }
 	source->file = fopen(path, "rb");
 	if (source->file == NULL) { return 0; }
 	long size;
@@ -2068,6 +2101,18 @@ internal int NativeAudio_PrepareXAStream(struct NativeAudioXaSource *src, int ch
 		prepared->sectors = malloc(bytes);
 		if (prepared->sectors == NULL) { return 0; }
 		memcpy(prepared->sectors, src->cached->sectors, bytes);
+		return 1;
+	}
+
+	if (src->sampleData)
+	{
+		prepared->sectors = src->sampleData;
+		src->sampleData = NULL;
+		prepared->sectorSize = NATIVE_AUDIO_ADPCM_BLOCK_BYTES;
+		prepared->sectorCount = src->totalSectors;
+		prepared->frameCount = src->totalSectors * NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK;
+		prepared->sampleRate = src->sampleRate;
+		prepared->numChannels = 1;
 		return 1;
 	}
 
@@ -2233,7 +2278,15 @@ internal int NativeAudio_XaStreamDecodeNextSectorNoLock(void)
 	}
 	else
 	{
-		if (!NativeAudio_DecodeXASectorMono(src, xs->sectorBase, &xs->adpcm, &tmp))
+		if (xs->sectorSize == NATIVE_AUDIO_ADPCM_BLOCK_BYTES)
+		{
+			for (int i = 0; i < NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK; i++)
+			{
+				int nibble = (src[2 + i / 2] >> (4 * (i % 2))) & 15;
+				tmp.samples[tmp.count++] = (s16)NativeAudio_DecodeAdpcmNibble(src[0], nibble, &xs->adpcm.old[0], &xs->adpcm.older[0]);
+			}
+		}
+		else if (!NativeAudio_DecodeXASectorMono(src, xs->sectorBase, &xs->adpcm, &tmp))
 		{
 			return 0;
 		}

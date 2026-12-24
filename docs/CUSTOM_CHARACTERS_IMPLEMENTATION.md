@@ -29,13 +29,15 @@ job and transaction shared with tracks and the shared menu helpers are in the
   landing), `taunt_1`–`2` (mine drop, boss taunts), `protected_1`–`2` (hit blocked by a
   shield, mask or invincibility), `overtake_1`–`2` and `attack_1`–`2` (weapon launch).
   The three unused race placement lines that end each retail set are not imported and
-  always play retail. The importer names each file after its key (`audio/<key>.sfx` or `.xa`).
+  always play retail. Several roles can reference the same file.
 
 Asset paths are relative to the character directory; absolute paths and `..`
 components are rejected. Voices live directly in `audio/`. Racing models are
-standalone CTR files. Icons contain 44×26 indexed pixels, low nibble first, and
-16 little-endian PS1 palette words. Short voices contain eight bytes of HOWL
-OtherFX metadata followed by SPU ADPCM; voice lines are channel-isolated XA clips.
+standalone CTR files. Icons contain 44×26 indexed pixels, either 4-bit (low nibble
+first) or 8-bit, and respectively 16 or 256 little-endian PS1 palette words.
+Short voices use `.sfx` files containing eight bytes of HOWL OtherFX metadata
+followed by SPU ADPCM. Queued voice lines accept channel-isolated `.xa` clips
+or `.sfx` samples. The latter play at the pitch stored in the OtherFX header.
 
 `NativeCharacterLibrary_RefreshAssets` scans at startup, so random opponents do
 not require visiting selection first, after imports and on **Custom Content >
@@ -134,6 +136,18 @@ tables, animations); a value-range scan relocates words that only look like poin
 crashed the Models screen. Retail models in the pack equal their files, except where the patch
 changed their texture layouts; those are offered like any other model.
 
+For consecutive `MP29` entries, `character_memory_pack_bindings.c` looks for
+56-byte mip resources immediately followed by sorted 20-byte bindings from
+layout addresses to image and palette IDs. Both tables reference the second
+pack. A matching named 4-bit portrait identifies a playable model. An adjacent
+`<name>_lod` supplies its medium detail. This excludes the retail model cache
+in Swap Team Racing 1.46 Collision Test. The first mip (up to 32×32 texels)
+and its CLUT occupy temporary VRAM coordinates for the shared texture packer.
+If no linked character is found, ordinary memory pack discovery still runs.
+Display names come from adjacent label and key strings. When the two differ
+and no full retail name matches, a unique three-letter prefix can suggest
+the editable base (for example, Polar for Podile's internal key `polodile`).
+
 Racers appended to the BIGFILE use `NativeCharacterImport_DiscoverAppendedEntries`, after
 the slot detector. The content patch job writes every appended entry whose header
 `NativeCharacterModel_RacerNames` accepts to `work/appended-models`. Models are
@@ -198,6 +212,24 @@ The detector also imports changed portraits and voice resources:
   patched set are preserved, including unchanged lines, independently of the chosen
   fallback base. A wholly unchanged set is not bundled. `native_xa_table.h` owns
   the bounds/schema shared with playback.
+
+The embedded models attempt scans bounded root-level `.BIN` files for a
+relative HI model and an optional preceding `_npc` podium model sharing the
+same pointer base. It looks for a reverse-ordered VRAM upload table directly
+before its pixels, converts the rectangles to `CTV1` and recognizes adjacent
+4-bit or 8-bit portrait and palette uploads. It handles one bundle per file.
+
+The embedded voice collector recognizes a MIPS effect selector that computes
+`first + (event % count)` in the code preceding the models. It reads the
+divisor and base from the instructions and checks root files for a HOWL
+signature. The range must fit the queued voice slots and reference new
+OtherFX records whose samples all occur in a single added bank. Missing or
+ambiguous matches leave the existing fallback intact.
+
+OtherFX records do not label retail events. The importer assigns variants
+by position, sharing the first queued boost and hurt samples with their
+immediate counterparts. Short ranges cycle and spare slots take additional
+samples. Each sample is stored once as an SFX file.
 
 Unsupported optional resources and wholly unchanged resource sets retain retail fallback.
 Source slot identity is stored separately from the review's editable base. As for
@@ -504,7 +536,7 @@ come from the package's own bundle, below.
 
 ### Textures
 
-Racing models draw 4-bit textures from VRAM pages and palettes that retail loads once
+Racing models draw indexed textures from VRAM pages and palettes that retail loads once
 (`packs/shared.vrm`). A patch that retextures a character changes that VRAM, or has its
 own code upload rectangles into it, so the importer rebuilds what the patch's VRAM held
 for each candidate (`platform/custom-characters/import/xdelta/character_collect_textures.c`, run by
@@ -517,15 +549,17 @@ for each candidate (`platform/custom-characters/import/xdelta/character_collect_
   layouts resolve beyond the shared VRAM, the nearest after the model's entry on a tie.
 - A layout counts when its texel rectangle and palette are on the canvas. The character is
   repacked when any counted layout reads words that differ from the unpatched canvas.
-- Counted layouts' rectangles are merged per source page, packed into as few 256x256 pages
-  as possible, and each layout gets the moved vertices, a local page and a local palette
-  index. Layouts of other color modes, or reading nothing known, are left alone.
+- Counted layouts share pages of 64 words per row and 256 rows. Each row holds
+  256 four-bit or 128 eight-bit texels. The packer leaves wider layouts, other
+  color modes and unresolved layouts unchanged.
 - `textures.ctx` (`native_character_textures.h`) holds the pages' pixels and the palettes;
   the model files are rewritten once it is written.
 
 At load, `LOAD_ReadCustomCharacterFile` calls `NativeCharacterTextures_Bind` for each model
 file. Binding is per package: the first model takes free pages of the VRAM extension and
-free palette slots of the bank's last page (`native_vram_extension.h`), uploads the pixels with `LoadImage`, and every model of the
+free palette slots in the lower right corner (`native_vram_extension.h`). A
+256-color palette occupies a complete row of 16 slots. Binding uploads the
+pixels with `LoadImage`, and every model of the
 package then gets its layouts rewritten with the real page and palette. Previews and the
 review candidate release their bind; driver models are released with the character model
 cache at each level load (`NativeCharacterTextures_Reset`). Without free space, or with a
