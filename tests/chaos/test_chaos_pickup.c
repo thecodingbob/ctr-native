@@ -117,6 +117,23 @@ static void TestCrates(void)
 		sps.Input1.modelID = DYNAMIC_BOMB;
 		contacts[i](&crate, &weaponThread, &sps);
 		CTR_TEST_CHECK_EQ(s_pickups, 2, "a weapon-owned crate reward is not direct pickup contact");
+		if (i < 2)
+		{
+			RB_CrateAny_ThTick_Grow(&crateThread);
+			CTR_TEST_CHECK_EQ(crate.scale.x, 0x100, "zero delay still starts normal growth");
+			crate.scale = (SVec3){0x1000, 0x1000, 0x1000};
+			sps.Input1.modelID = DYNAMIC_PLAYER;
+			g_config.crateRespawnHalfSeconds = 1;
+			contacts[i](&crate, &driverThread, &sps);
+			CTR_TEST_CHECK_EQ(object.cooldown, 15, "half a second waits fifteen ticks");
+			crate.scale = (SVec3){0x1000, 0x1000, 0x1000};
+			object.cooldown = 0;
+			g_config.crateRespawnHalfSeconds = CRATE_RESPAWN_NEVER;
+			contacts[i](&crate, &driverThread, &sps);
+			RB_CrateAny_ThTick_Grow(&crateThread);
+			CTR_TEST_CHECK(crate.thread == NULL && crate.scale.x == 0, "Never releases the growth thread without regrowing");
+			g_config.crateRespawnHalfSeconds = 0;
+		}
 	}
 }
 

@@ -507,6 +507,32 @@ static void TestRaceKartCount(void)
 	CTR_TEST_CHECK_EQ(g_config.raceKartCount, 8, "the default requests the retail field");
 	char path[512];
 	NativePath_Join(path, sizeof(path), NativeStr8_FromCString(s_testBaseDir), NATIVE_STR8_LIT("config.ini"));
+	CTR_TEST_CHECK(initial.startingPosition == 1 && initial.crateRespawnHalfSeconds == 2, "retail grid and one second delay by default");
+	const char ini[] = "[Race]\nstarting_position = 12\nkart_count = 5\ncrate_respawn = Never\n";
+	CTR_TEST_CHECK(SDL_SaveFile(path, ini, strlen(ini)) && NativeConfig_Load() == CONFIG_LOAD_OK &&
+	               g_config.startingPosition == 5 && g_config.crateRespawnHalfSeconds == CRATE_RESPAWN_NEVER,
+	               "file order does not affect the grid limit or Never");
+	g_config.raceKartCount = 3;
+	for (int i = 0; i < g_numConfigEntries; i++)
+	{
+		const ConfigEntry *entry = &g_configEntries[i];
+		if (entry->valuePtr == &g_config.raceKartCount)
+		{
+			CTR_TEST_CHECK_EQ(ConfigEntry_Max(entry), 16, "a fixed slider retains its absolute maximum");
+			NativeConfig_ApplyDependencies(entry);
+		}
+		if (entry->valuePtr == &g_config.startingPosition)
+		{
+			CTR_TEST_CHECK_EQ(ConfigEntry_Max(entry), 3, "the menu uses the current kart count");
+			g_config.raceKartCount = 8;
+			CTR_TEST_CHECK_EQ(ConfigEntry_Max(entry), 8, "increasing the field expands the slider immediately");
+			g_config.raceKartCount = 3;
+		}
+	}
+	CTR_TEST_CHECK_EQ(g_config.startingPosition, 3, "reducing the kart count adjusts the selected slot immediately");
+	const char legacy[] = "[Race]\nstarting_position = 0\n";
+	CTR_TEST_CHECK(SDL_SaveFile(path, legacy, strlen(legacy)) && NativeConfig_Load() == CONFIG_LOAD_OK &&
+	               g_config.startingPosition == 1, "an old zero position loads as first place");
 	const int values[] = {2, 12, 16};
 	for (int i = 0; i < (int)len(values); i++)
 	{
@@ -527,6 +553,8 @@ static void TestShippedPresets(void)
 	g_config.skipIntro = true;
 	g_config.raceKartCount = 8;
 	g_config.requestedRenderer = RENDERER_PGXP;
+	g_config.startingPosition = 6;
+	g_config.crateRespawnHalfSeconds = CRATE_RESPAWN_NEVER;
 	CTR_TEST_CHECK(NativeConfig_ApplyPresetFile(CTR_PRESET_SOURCE_DIR "/expanded.ini") == CONFIG_LOAD_OK,
 	               "shipped Expanded preset is valid");
 	CTR_TEST_CHECK(g_config.fxaa && g_config.expandedModes && g_config.unlockNitrosOxide &&
@@ -543,6 +571,8 @@ static void TestShippedPresets(void)
 	               g_config.bossCutscenes == BOSS_CUTSCENES_UNSKIPPABLE && g_config.loadingScreen == LOADING_SCREEN_VANILLA,
 	               "Vanilla preset restores the corresponding options");
 	CTR_TEST_CHECK_EQ(g_config.raceKartCount, 8, "Vanilla restores the default field");
+	CTR_TEST_CHECK(g_config.startingPosition == 6 && g_config.crateRespawnHalfSeconds == CRATE_RESPAWN_NEVER,
+	               "switching presets preserves a valid starting position and crate delay");
 	CTR_TEST_CHECK_EQ(g_config.requestedRenderer, RENDERER_CLASSIC, "Vanilla restores Classic");
 	g_config = initial;
 }

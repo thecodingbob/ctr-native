@@ -447,8 +447,22 @@ static void TestExpandedItemRanks(void)
 	}
 }
 
+static void TestStartingPosition(void)
+{
+	char order[] = {2, 0, 1};
+	RaceField_SetStartingPosition(order, 3, ARCADE_MODE, true, 1);
+	CTR_TEST_CHECK(order[0] == 0 && order[1] == 1 && order[2] == 2, "pole shifts the other drivers back");
+	RaceField_SetStartingPosition(order, 3, ADVENTURE_MODE | ARCADE_MODE, true, 3);
+	CTR_TEST_CHECK(order[0] == 0, "Adventure always keeps its grid");
+	RaceField_SetStartingPosition(order, 3, ARCADE_MODE, true, 16);
+	CTR_TEST_CHECK(order[0] == 2 && order[1] == 0 && order[2] == 1, "the admitted field bounds the requested slot");
+	RaceField_SetStartingPosition(order, 3, ARCADE_MODE, false, 1);
+	CTR_TEST_CHECK(order[0] == 2, "later cup races preserve the previous finish order");
+}
+
 int main(void)
 {
+	TestStartingPosition();
 	TestExpandedItemRanks();
 	TestExtraPoolSlots();
 	TestNormalRaceGrid();

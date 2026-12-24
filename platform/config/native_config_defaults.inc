@@ -12,6 +12,8 @@
 .allowRaceTracksInBattle = false,
 .extendedMultiplayer = false,
 .raceKartCount = RACE_FIELD_CONFIG_DEFAULT_RACERS,
+.startingPosition = 1,
+.crateRespawnHalfSeconds = CRATE_RESPAWN_DEFAULT,
 .botSelectionMode = BOT_SELECTION_PREDETERMINED,
 .skipHints = false,
 .bossCutscenes = BOSS_CUTSCENES_UNSKIPPABLE,
