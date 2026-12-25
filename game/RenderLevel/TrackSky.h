@@ -31,6 +31,22 @@ static inline const struct TrackSkyTable *TrackSky_Table(const struct Level *lev
 	return (ST1_GETPOINTERS(level->ptrSpawnType1))[ST1_CREDITS];
 }
 
+static inline u16 TrackSky_CheckpointQuad(const struct Level *level, const struct Driver *driver)
+{
+	int checkpoint = driver ? driver->checkpoint.currentIndex : 0;
+	if (checkpoint >= level->cnt_restart_points) { checkpoint = 0; }
+	return level->checkpointQuads[checkpoint];
+}
+
+static inline void TrackSky_InitObjects(const struct Level *level, const struct Driver *driver, struct CameraDC *camera)
+{
+	// The countdown can start before either the camera or the kart has a contact quad.
+	if (camera->visInstSrc || camera->ptrQuadBlock || driver->underDriver) { return; }
+	const struct QuadBlock *blocks = level->ptr_mesh_info->ptrQuadBlockArray;
+	const struct PVS *pvs = blocks[TrackSky_CheckpointQuad(level, driver)].pvs;
+	if (pvs) { camera->visInstSrc = pvs->visInstSrc; }
+}
+
 static inline unsigned TrackSky_Area(const struct Level *level, const struct TrackSkyTable *table, const struct Driver *driver)
 {
 	const struct mesh_info *mesh = level->ptr_mesh_info;
@@ -41,9 +57,7 @@ static inline unsigned TrackSky_Area(const struct Level *level, const struct Tra
 		return table->indices[offset / sizeof(*quad)];
 	}
 	// An airborne driver may temporarily have no contact quad.
-	int checkpoint = driver ? driver->checkpoint.currentIndex : 0;
-	if (checkpoint >= level->cnt_restart_points) { checkpoint = 0; }
-	return table->indices[level->checkpointQuads[checkpoint]];
+	return table->indices[TrackSky_CheckpointQuad(level, driver)];
 }
 
 // One allocation holds the global union, area masks, missing faces and view outputs.

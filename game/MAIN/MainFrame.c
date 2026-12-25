@@ -731,6 +731,7 @@ void MainFrame_VisMemFullFrame(struct GameTracker *gGT, struct Level *level)
 		if ((level->configFlags & TRACK_SKY_VALID) && gGT->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE)
 		{
 			TrackSky_Update(gGT, level, driver);
+			TrackSky_InitObjects(level, driver, camDC);
 		}
 		if (driverQuad != NULL)
 		{

@@ -224,6 +224,15 @@ static void TestTrackCamera(void)
 	CTR_TEST_CHECK(TrackSky_Area(&file.level, table, &driver) == 1, "an airborne driver uses the checkpoint area");
 	driver.checkpoint.currentIndex = 1;
 	CTR_TEST_CHECK(TrackSky_Area(&file.level, table, &driver) == 0, "the next checkpoint can cross an area boundary");
+	struct CameraDC camera = {0};
+	struct Instance *objects[2] = {0};
+	struct PVS start = {.visInstSrc = objects};
+	file.blocks[7].pvs = &start;
+	TrackSky_InitObjects(&file.level, &driver, &camera);
+	CTR_TEST_CHECK(camera.visInstSrc == objects, "the grid uses checkpoint objects before the first contact");
+	camera.visInstSrc = objects + 1;
+	TrackSky_InitObjects(&file.level, &driver, &camera);
+	CTR_TEST_CHECK(camera.visInstSrc == objects + 1, "the checkpoint never replaces an established object list");
 }
 
 int main(void)
