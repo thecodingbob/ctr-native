@@ -142,6 +142,17 @@ static void TestSurfaceVisibility(void)
 	LevelSectors_Prepare(&job);
 	CTR_TEST_CHECK(!results[0].surface.farthest, "refresh near transition on the next view");
 	CTR_TEST_CHECK(results[0].minimum == 100 && results[0].depth[8] == 100, "near grids keep all nine depths");
+	job.threshold--;
+	job.bspThreshold = 99;
+	LevelSectors_Prepare(&job);
+	CTR_TEST_CHECK(!results[0].gridPrepared, "distant rectangle skips inner depths");
+	job.bspThreshold = 100;
+	LevelSectors_Prepare(&job);
+	CTR_TEST_CHECK(results[0].gridPrepared, "extended BSP distance keeps the grid");
+	job.bspThreshold = 99;
+	surface.repeat = LEVEL_REPEAT_GRID;
+	LevelSectors_Prepare(&job);
+	CTR_TEST_CHECK(results[0].gridPrepared && results[0].depth[8] == 100, "distant repeated grid still uses inner depths");
 	job.matrix.t[2] = UINT16_MAX;
 	LevelSectors_Prepare(&job);
 	CTR_TEST_CHECK(results[0].surface.farthest == UINT16_MAX, "saturated ordering depth");

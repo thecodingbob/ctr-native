@@ -16,6 +16,7 @@ struct LevelSectorResult
 	struct LevelSurfaceResult faces[len(sDrawLevelOvr1PGridFaceIndices)];
 	u16 depth[len(((struct QuadBlock *)0)->index)];
 	u16 minimum;
+	bool gridPrepared;
 };
 
 struct LevelSectorJob
@@ -25,7 +26,7 @@ struct LevelSectorJob
 	const struct LevelMesh *mesh;
 	const struct LevVertex *vertices;
 	MATRIX matrix;
-	int threshold;
+	int threshold, bspThreshold;
 	struct LevelSectorResult *results;
 };
 
@@ -56,6 +57,17 @@ static inline struct LevelSurfaceResult LevelSectors_Face(const struct LevelSurf
 	return result;
 }
 
+static inline u16 LevelSectors_GridDepth(s64 depth)
+{
+	return depth > 0 && depth <= UINT16_MAX ? (u16)depth : 0;
+}
+
+static inline bool LevelSectors_NeedsGrid(struct LevelSurfaceResult result, enum LevelRepeat repeat)
+{
+	return !result.outside && (!result.farthest || repeat == LEVEL_REPEAT_GRID ||
+	                           (repeat != LEVEL_REPEAT_NONE && result.first != result.second));
+}
+
 static inline struct LevelSurfaceResult LevelSectors_Project(const struct LevelSectorJob *job, size_t number, struct LevelSectorResult *grid)
 {
 	const struct LevelSurface *surface = &job->mesh->surfaces[number];
@@ -69,59 +81,47 @@ static inline struct LevelSurfaceResult LevelSectors_Project(const struct LevelS
 	int farthest = 0;
 	bool coarse = true;
 	const bool detailed = grid && surface->directGrid;
-	const int count = detailed ? len(grid->depth) : 4;
-	if (detailed)
+	struct LevelSurfaceResult result = {0};
+	u16 minimum = UINT16_MAX;
+	for (int i = 0; i < 4; i++)
 	{
-		grid->minimum = UINT16_MAX;
-	}
-	for (int i = 0; i < count; i++)
-	{
-		const SVec3 *v = &job->vertices[indices[i]].pos;
-		const s64 depth = LevelSectors_Depth(&job->matrix, v);
+		const s64 depth = LevelSectors_Depth(&job->matrix, &job->vertices[indices[i]].pos);
 		if (detailed)
 		{
-			// Zero rejects the whole grid, including overflow. The outer
-			// rectangle instead uses a saturated ordering depth.
-			grid->depth[i] = depth > 0 && depth <= UINT16_MAX ? (u16)depth : 0;
-			if (grid->depth[i] < grid->minimum)
-			{
-				grid->minimum = grid->depth[i];
-			}
+			grid->depth[i] = LevelSectors_GridDepth(depth);
+			if (grid->depth[i] < minimum) { minimum = grid->depth[i]; }
 		}
-		if (i < 4)
+		if (depth < job->threshold || depth <= 0)
 		{
-			if (depth < job->threshold || depth <= 0)
-			{
-				if (!detailed)
-				{
-					return (struct LevelSurfaceResult){0};
-				}
-				coarse = false;
-			}
-			if (depth > farthest)
-			{
-				farthest = depth > UINT16_MAX ? UINT16_MAX : (int)depth;
-			}
+			if (!detailed) { return result; }
+			coarse = false;
 		}
+		if (depth > farthest) { farthest = depth > UINT16_MAX ? UINT16_MAX : (int)depth; }
 	}
-	if (detailed && grid->minimum)
+	if (coarse)
 	{
-		for (int i = 0; i < (int)len(grid->faces); i++)
-		{
-			grid->faces[i] = LevelSectors_Face(surface, i, job->vertices, indices, view->eye, grid->depth, surface->doubleSided);
-		}
+		const SVec3 *anchor = &job->vertices[indices[1]].pos;
+		result.farthest = farthest;
+		result.first = surface->doubleSided || LevelSurface_Front(surface->normal[0], view->eye, anchor);
+		result.second = surface->doubleSided || LevelSurface_Front(surface->normal[1], view->eye, anchor);
 	}
-	if (!coarse)
+	if (!detailed) { return result; }
+	// Extended draw distance keeps BSP grids beyond the rectangle LOD.
+	grid->gridPrepared = minimum <= job->bspThreshold || LevelSectors_NeedsGrid(result, surface->repeat);
+	if (!grid->gridPrepared) { return result; }
+	grid->minimum = minimum;
+	for (int i = 4; i < (int)len(grid->depth); i++)
 	{
-		return (struct LevelSurfaceResult){0};
+		const s64 depth = LevelSectors_Depth(&job->matrix, &job->vertices[indices[i]].pos);
+		grid->depth[i] = LevelSectors_GridDepth(depth);
+		if (grid->depth[i] < grid->minimum) { grid->minimum = grid->depth[i]; }
+		if (!grid->minimum) { return result; }
 	}
-
-	const SVec3 *anchor = &job->vertices[indices[1]].pos;
-	const bool both = surface->doubleSided;
-	return (struct LevelSurfaceResult){
-		.farthest = farthest,
-		.first = both || LevelSurface_Front(surface->normal[0], view->eye, anchor),
-		.second = both || LevelSurface_Front(surface->normal[1], view->eye, anchor)};
+	for (int i = 0; i < (int)len(grid->faces); i++)
+	{
+		grid->faces[i] = LevelSectors_Face(surface, i, job->vertices, indices, view->eye, grid->depth, surface->doubleSided);
+	}
+	return result;
 }
 
 static void LevelSectors_Prepare(void *context)

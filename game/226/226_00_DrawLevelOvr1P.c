@@ -8009,8 +8009,7 @@ static bool DrawLevelOvr1P_SubmitSurface(struct PushBuffer *pb, struct PrimMem *
 	const struct LevelSurfaceResult result = preparedSurfaces ? preparedSurfaces[number].surface : LevelSectors_Project(job, number, NULL);
 	const int farthest = result.farthest;
 	const enum LevelRepeat repeat = residentMesh.surfaces[number].repeat;
-	if (!result.outside && (!farthest || repeat == LEVEL_REPEAT_GRID ||
-	                        (repeat != LEVEL_REPEAT_NONE && result.first != result.second)))
+	if (LevelSectors_NeedsGrid(result, repeat))
 	{
 		*transitionRepeat = repeat;
 		return false;
@@ -8567,7 +8566,9 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 		return false;
 	}
 	const int minimum = inlineDetail ? DrawLevelOvr1P_GetDepthClipThreshold() : lod->topLevelNearDepthThreshold;
-	if (preparedSurfaces && !animated)
+	// BSP lists can request a grid even when the dynamic path would draw a rectangle.
+	const bool preparedGrid = preparedSurfaces && !animated && preparedSurfaces[number].gridPrepared;
+	if (preparedGrid)
 	{
 		const struct LevelSectorResult *result = &preparedSurfaces[number];
 		if (!result->minimum || result->minimum < minimum)
@@ -8609,7 +8610,7 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 	for (int face = 0; face < 4; face++)
 	{
 		const int *corners = sDrawLevelOvr1PGridFaceIndices[face];
-		const struct LevelSurfaceResult visible = preparedSurfaces && !animated
+		const struct LevelSurfaceResult visible = preparedGrid
 		    ? preparedSurfaces[number].faces[face]
 		    : LevelSectors_Face(surface, face, vertices, indices, residentMesh.surfaceView.eye, depth, both);
 		bool first = both || visible.first;

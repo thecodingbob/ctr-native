@@ -388,6 +388,7 @@ static bool RenderLevel_StartSectors(struct GameTracker *game, struct Level *lev
 	RenderLevelLod_Init1P(&lod, game->levelID, game->gameMode1, camera->distanceToScreen_PREV,
 	                      g_config.increaseDrawDistance);
 	sectorJob.threshold = lod.depthScale;
+	sectorJob.bspThreshold = lod.bspLodDistanceThreshold;
 	sectorJob.matrix = camera->matrix_ViewProj;
 	sectorJob.vertices = residentVertices;
 	sectorJob.mesh = &residentMesh;
