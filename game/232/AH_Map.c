@@ -144,7 +144,7 @@ void AH_Map_LoadSave_Full(s32 inputX, s32 inputY, const SVec2 *positions, char *
 			SVec2 *point = transformed + i;
 			s32 x = (((((positions[i].x * cos) >> 12) + ((positions[i].y * sin) >> 12)) * (s16)scaleX) >> 12) + 6;
 			s32 y;
-			point->x = posX + x;
+			point->x = posX + Widescreen_ScaleWidth(x);
 			y = (((((positions[i].y * cos) >> 12) - ((positions[i].x * sin) >> 12)) * scale) >> 12) + 4;
 			point->y = posY + y;
 		}
@@ -154,10 +154,11 @@ void AH_Map_LoadSave_Full(s32 inputX, s32 inputY, const SVec2 *positions, char *
 		for (i = 0; i < 5; i++)
 		{
 			{
+				const s32 outlineX = Widescreen_ScaleWidth(AH_SAVE_PRIM_OFFSETS[i].x);
 				s16 j;
 				for (j = 0; j < 4; j++)
 				{
-					drawPos[j].x = basePos[j].x + AH_SAVE_PRIM_OFFSETS[i].x;
+					drawPos[j].x = basePos[j].x + outlineX;
 
 					drawPos[j].y = basePos[j].y + AH_SAVE_PRIM_OFFSETS[i].y;
 				}
