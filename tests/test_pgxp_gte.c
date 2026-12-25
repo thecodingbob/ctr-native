@@ -174,6 +174,44 @@ static void TestProjectedTriangle(void)
 	}
 }
 
+static void TestProjectedQuad(void)
+{
+	CTR_TEST_SECTION("quad winding matches two ordered triangles including partial bindings");
+	const s16 p[4][2] = {{-2, 7}, {-2, 7}, {8, -4}, {9, 6}};
+	for (int mode = RENDERER_CLASSIC; mode <= RENDERER_PGXP; mode++)
+	{
+		g_config.renderer = mode;
+		for (unsigned bindings = 0; bindings < 1u << len(p); bindings++)
+		{
+			NativePgxp_EndFrame();
+			for (unsigned i = 0; i < len(p); i++)
+			{
+				if (bindings & (1u << i))
+				{
+					const u32 xy = CTR_PackS16Pair(p[i][0], p[i][1]);
+					NativePgxp_SetShadow(p[i], (NativePgxpVertex){p[i][0] + 0.25f * i, p[i][1], 10.0f + i, xy});
+				}
+			}
+			NativeProjection_Project(-1.75f, 7.5f, 20.0f, CTR_PackS16Pair(-2, 7));
+			NativeProjectionRegister initial[3], expected[3];
+			memcpy(initial, s_projection.fifo, sizeof(initial));
+			const s32 first = NativeGte_NclipProjectedTriangle(p[0], p[1], p[2]);
+			const s32 second = NativeGte_NclipProjectedTriangle(p[3], p[1], p[2]);
+			memcpy(expected, s_projection.fifo, sizeof(expected));
+			memcpy(s_projection.fifo, initial, sizeof(initial));
+			C2_SXY0 = C2_SXY1 = C2_SXY2 = 0;
+			C2_FLAG = 1;
+			m_sf = 1;
+			s32 a, b;
+			NativeGte_NclipProjectedQuad(p[0], p[1], p[2], p[3], &a, &b);
+			CTR_TEST_CHECK(a == first && b == second && C2_MAC0 == second && !C2_FLAG && !m_sf, "both windings and final GTE state");
+			CTR_TEST_CHECK(C2_SXY0 == CTR_ReadU32LE(p[3]) && C2_SXY1 == CTR_ReadU32LE(p[1]) && C2_SXY2 == CTR_ReadU32LE(p[2]),
+			               "the second triangle supplies the final packed coordinates");
+			CTR_TEST_CHECK(!memcmp(expected, s_projection.fifo, sizeof(expected)), "exact FIFO after the shared edge");
+		}
+	}
+}
+
 static void TestSharedLevelVertices(void)
 {
 	CTR_TEST_SECTION("Shared level projections preserve RTPT state across slots and views");
@@ -512,6 +550,7 @@ int main(void)
 	TestLevelFourthVertex();
 	TestSharedLevelVertices();
 	TestProjectedTriangle();
+	TestProjectedQuad();
 	TestSelectedBanks();
 	TestEvictedClipTransform();
 	return CtrTest_Summary();

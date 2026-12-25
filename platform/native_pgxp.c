@@ -588,6 +588,27 @@ void NativePgxp_GteLoadSXY(int reg, const void *src, u32 value)
 	}
 }
 
+// Both triangles share B and C. Only the final D/B/C register state survives.
+// On partial hits the ordered writes below can recover missing bindings.
+CTR_SSE_MATH bool NativePgxp_TryLoadQuad(const s16 *a, const s16 *b, const s16 *c, const s16 *d, s32 *first, s64 *second)
+{
+	const NativePgxpVertex *v0 = NativePgxp_FindShadow(a, CTR_ReadU32LE(a));
+	const NativePgxpVertex *v1 = NativePgxp_FindShadow(b, CTR_ReadU32LE(b));
+	const NativePgxpVertex *v2 = NativePgxp_FindShadow(c, CTR_ReadU32LE(c));
+	const NativePgxpVertex *v3 = NativePgxp_FindShadow(d, CTR_ReadU32LE(d));
+	if (!v0 || !v1 || !v2 || !v3)
+	{
+		return false;
+	}
+	*first = (s32)NativeProjection_Area(v0, v1, v2);
+	*second = NativeProjection_Area(v3, v1, v2);
+	s_projection.fifo[0].vertex = *v3;
+	s_projection.fifo[1].vertex = *v1;
+	s_projection.fifo[2].vertex = *v2;
+	s_projection.fifo[0].valid = s_projection.fifo[1].valid = s_projection.fifo[2].valid = 1;
+	return true;
+}
+
 void NativePgxp_LoadTriangle(const void *a, const void *b, const void *c, u32 sxy0, u32 sxy1, u32 sxy2)
 {
 	const NativePgxpVertex *vertices[3] = {

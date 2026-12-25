@@ -80,6 +80,7 @@ void NativePgxp_GteReadSXY(int reg, u32 value);
 // evicted; a helper that re-loads a stored SXY register has the address and does.
 void NativePgxp_GteLoadSXY(int reg, const void *src, u32 value);
 void NativePgxp_LoadTriangle(const void *a, const void *b, const void *c, u32 sxy0, u32 sxy1, u32 sxy2);
+bool NativePgxp_TryLoadQuad(const s16 *a, const s16 *b, const s16 *c, const s16 *d, s32 *first, s64 *second);
 // Memory side: `dst` is the address of a packed SXY word, or of a primitive's x
 // field, and `value` the packed SXY being stored there.
 void NativePgxp_StoreGteSXY(const void *dst, int reg, u32 value);
