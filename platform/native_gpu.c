@@ -1020,14 +1020,10 @@ internal enum NativeClutBlend NativeGpu_TextureBlend(TexFormat format, int clut)
 	return NativeRenderer_ClutBlend((u16)clut, format == TF_8_BIT);
 }
 
-// Only single-pass primitives can share a draw without reordering STP texels.
-static inline bool NativeGpu_CanAppend(const GPUDrawSplit *a, const GPUDrawSplit *b)
+static inline bool NativeGpu_SameDrawState(const GPUDrawSplit *a, const GPUDrawSplit *b)
 {
-	return a->geometry == b->geometry && !a->psxTexturedSemiTrans && !b->psxTexturedSemiTrans && !b->clearBeforeDraw &&
-	       (a->blendMode == b->blendMode ||
-	        (a->blendMode == BM_NONE && b->blendMode == BM_AVERAGE_STP) ||
-	        (a->blendMode == BM_AVERAGE_STP && b->blendMode == BM_NONE)) &&
-	       a->textureId == b->textureId && NativeGpu_SameShader(a->texFormat, b->texFormat) &&
+	return a->geometry == b->geometry && !b->clearBeforeDraw && a->textureId == b->textureId &&
+	       NativeGpu_SameShader(a->texFormat, b->texFormat) &&
 	       (a->texFormat != TF_32_BIT_RGBA || (a->overrideWidth == b->overrideWidth && a->overrideHeight == b->overrideHeight)) &&
 	       a->drawPrimMode == b->drawPrimMode && a->psxTextureOutputSTP == b->psxTextureOutputSTP &&
 	       a->psxDrawMaskSet == b->psxDrawMaskSet && a->textureSource == b->textureSource &&
@@ -1036,6 +1032,16 @@ static inline bool NativeGpu_CanAppend(const GPUDrawSplit *a, const GPUDrawSplit
 	       a->drawOnScreen == b->drawOnScreen && a->interlaced == b->interlaced &&
 	       !memcmp(&a->clip, &b->clip, sizeof(RECT16)) &&
 	       !memcmp(&a->display, &b->display, sizeof(RECT16));
+}
+
+// Only single-pass primitives can share a draw without reordering STP texels.
+static inline bool NativeGpu_CanAppend(const GPUDrawSplit *a, const GPUDrawSplit *b)
+{
+	return !a->psxTexturedSemiTrans && !b->psxTexturedSemiTrans &&
+	       (a->blendMode == b->blendMode ||
+	        (a->blendMode == BM_NONE && b->blendMode == BM_AVERAGE_STP) ||
+	        (a->blendMode == BM_AVERAGE_STP && b->blendMode == BM_NONE)) &&
+	       NativeGpu_SameDrawState(a, b);
 }
 
 static inline bool NativeGpu_HasPrimitiveSpace(void)
@@ -1149,6 +1155,13 @@ internal void AddSpriteSplit(bool semiTrans, bool framebufferFeedback)
 	s_gpu.spritePrimitive = false;
 }
 
+static inline void NativeGpu_DrawSinglePass(const GPUDrawSplit *split)
+{
+	NativeRenderer_SetBlendMode(split->blendMode);
+	NativeRenderer_SetPSXTextureSemiTransPass(split->blendMode == BM_AVERAGE_STP ? NATIVE_STP_COMBINED : NATIVE_STP_ALL);
+	NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3, split->geometry);
+}
+
 void DrawSplit(const GPUDrawSplit *split)
 {
 	if (split->debugText)
@@ -1215,9 +1228,7 @@ void DrawSplit(const GPUDrawSplit *split)
 	}
 	else
 	{
-		NativeRenderer_SetBlendMode(split->blendMode);
-		NativeRenderer_SetPSXTextureSemiTransPass(split->blendMode == BM_AVERAGE_STP ? NATIVE_STP_COMBINED : NATIVE_STP_ALL);
-		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3, split->geometry);
+		NativeGpu_DrawSinglePass(split);
 	}
 
 	// Presentation and effect passes expect filled triangles.
@@ -1382,6 +1393,7 @@ void DrawAllSplits()
 	                                  s_gpu.levelTriangles, s_gpu.levelCount);
 
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_SUBMIT_SPLITS);
+	const GPUDrawSplit *bound = NULL;
 	for (int i = 1; i <= s_gpu.splitIndex; i++)
 	{
 		if (!s_skipScreenRaster || !s_gpu.splits[i].drawOnScreen)
@@ -1404,7 +1416,19 @@ void DrawAllSplits()
 					i++;
 				}
 			}
-			DrawSplit(split);
+			// Water and terrain often alternate every few triangles. Keep draw
+			// order and depth writes intact while reusing the common state.
+			if (bound && !split->psxTexturedSemiTrans && split->blendMode != BM_AVERAGE_STP &&
+			    NativeGpu_SameDrawState(bound, split))
+			{
+				NativeGpu_DrawSinglePass(split);
+			}
+			else
+			{
+				DrawSplit(split);
+				bound = split->geometry == NATIVE_GEOMETRY_LEVEL && split->drawOnScreen && !split->debugText &&
+				        !split->style.wireframe && split->clip.w > 0 && split->clip.h > 0 ? split : NULL;
+			}
 		}
 	}
 

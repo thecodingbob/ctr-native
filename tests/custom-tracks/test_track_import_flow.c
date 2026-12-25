@@ -321,11 +321,11 @@ struct NativeTrackRegistry *NativeTrackLibrary_Scan(const char *directory, struc
 	struct NativeTrackRegistry *registry = NativeTrackRegistry_Create();
 	if (s_noTracks) { return registry; }
 	struct NativeTrackMetadata track = {.identity = "local:track", .title = "Track", .levPath = "track.lev", .vrmPath = "track.vrm",
-	                                    .scaPath = s_musicAvailable == 1 ? "track.sca" : NULL, .author = "Author"};
+	                                    .musicPath = s_musicAvailable == 1 ? "track.sca" : NULL, .author = "Author"};
 	NativeTrackRegistry_Add(registry, &track, NULL);
 	if (s_musicAvailable)
 	{
-		struct NativeTrackMetadata other = {.identity = "local:other", .title = "Other", .levPath = "other.lev", .vrmPath = "other.vrm", .scaPath = "other.sca"};
+		struct NativeTrackMetadata other = {.identity = "local:other", .title = "Other", .levPath = "other.lev", .vrmPath = "other.vrm", .musicPath = "other.sca"};
 		NativeTrackRegistry_Add(registry, &other, NULL);
 	}
 	return registry;
@@ -936,7 +936,7 @@ int main(void)
 	s_musicIdentity[0] = '\0';
 	s_installedRegistry = NativeTrackRegistry_Create();
 	struct NativeTrackMetadata installed = {.identity = "local:installed", .title = "Installed", .levPath = "installed.lev",
-	                                        .vrmPath = "installed.vrm", .scaPath = "installed.sca"};
+	                                        .vrmPath = "installed.vrm", .musicPath = "installed.sca"};
 	NativeTrackRegistry_Add(s_installedRegistry, &installed, NULL);
 	CTR_TEST_SECTION("adventure file");
 	MM_ContentImport_Open(CONTENT_IMPORT_ADVENTURE_FILE);

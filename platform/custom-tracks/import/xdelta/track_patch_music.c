@@ -165,6 +165,16 @@ static void PatchMusic_Write32(unsigned char *p, size_t n)
 	for (int i = 0; i < 4; i++) { p[i] = (unsigned char)(n >> (i * 8)); }
 }
 
+static const unsigned char *PatchMusic_Song(const struct PatchHowl *h, unsigned int songID, size_t *size)
+{
+	if (songID >= h->songs) { return NULL; }
+	size_t offset = (size_t)NativeBytes_ReadLE16(h->bytes.data + h->offsets + (h->banks + songID) * 2) * PATCH_SCA_SECTOR;
+	if (!PatchMusic_Range(h->bytes.size, offset, 8)) { return NULL; }
+	*size = NativeBytes_ReadLE32(h->bytes.data + offset);
+	if (*size < 8 || *size > 65536 || !PatchMusic_Range(h->bytes.size, offset, *size)) { return NULL; }
+	return h->bytes.data + offset;
+}
+
 static unsigned char *PatchMusic_BuildSca(const struct PatchMusic *m, int level, size_t *size)
 {
 	*size = 0;
@@ -173,12 +183,10 @@ static unsigned char *PatchMusic_BuildSca(const struct PatchMusic *m, int level,
 	unsigned int bankID = m->exe.data[PATCH_MUSIC_BANK_TABLE + level];
 	unsigned int songID = m->exe.data[PATCH_MUSIC_SONG_TABLE + level];
 	struct PatchBank bank;
-	if (!PatchMusic_Bank(h, bankID, &bank) || songID >= h->songs) { return NULL; }
-	size_t songOffset = (size_t)NativeBytes_ReadLE16(h->bytes.data + h->offsets + (h->banks + songID) * 2) * PATCH_SCA_SECTOR;
-	if (!PatchMusic_Range(h->bytes.size, songOffset, 8)) { return NULL; }
-	size_t songSize = NativeBytes_ReadLE32(h->bytes.data + songOffset);
-	if (songSize < 8 || songSize > 65536 || !PatchMusic_Range(h->bytes.size, songOffset, songSize) ||
-	    !PatchMusic_Compatible(&m->original, h, &bank, h->bytes.data + songOffset, songSize)) { return NULL; }
+	if (!PatchMusic_Bank(h, bankID, &bank)) { return NULL; }
+	size_t songSize;
+	const unsigned char *song = PatchMusic_Song(h, songID, &songSize);
+	if (!song || !PatchMusic_Compatible(&m->original, h, &bank, song, songSize)) { return NULL; }
 	size_t bankEnd = (12 + bank.size + 3) & ~(size_t)3;
 	size_t songEnd = (bankEnd + 8 + songSize + 3) & ~(size_t)3;
 	size_t total = songEnd + 8 + bank.count * 2;
@@ -190,7 +198,7 @@ static unsigned char *PatchMusic_BuildSca(const struct PatchMusic *m, int level,
 	memcpy(out + 12, h->bytes.data + bank.offset, bank.size);
 	memcpy(out + bankEnd, "CSEQ", 4);
 	PatchMusic_Write32(out + bankEnd + 4, songSize);
-	memcpy(out + bankEnd + 8, h->bytes.data + songOffset, songSize);
+	memcpy(out + bankEnd + 8, song, songSize);
 	memcpy(out + songEnd, "SIZE", 4);
 	PatchMusic_Write32(out + songEnd + 4, bank.count * 2);
 	for (unsigned int i = 0; i < bank.count; i++)

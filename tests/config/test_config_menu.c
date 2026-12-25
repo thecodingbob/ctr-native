@@ -1036,7 +1036,7 @@ static void TestTrackImportMenu(void)
 	UpdateMenu();
 	CTR_TEST_CHECK(s_allModesY == s_trackDetailRows[1], "all detected modes fit on the same visible row");
 	s_trackFixture.detectedModes = NATIVE_TRACK_DETECTED_TIME_TRIAL;
-	s_trackFixture.scaPath = "fixture.sca";
+	s_trackFixture.musicPath = "fixture.sca";
 	s_lastMenuSound = -1;
 	SetInput(BTN_CROSS, 0);
 	UpdateMenu();
@@ -1044,7 +1044,7 @@ static void TestTrackImportMenu(void)
 	CTR_TEST_CHECK(s_lastMenuSound == 1, "opening track details uses the shared confirmation sound");
 	CTR_TEST_CHECK(s_musicPreviewRequests == 1 && s_previewRetail == -1 && s_previewTrack == &s_trackFixture,
 	               "opening track details previews the selected custom music");
-	s_trackFixture.scaPath = NULL;
+	s_trackFixture.musicPath = NULL;
 	s_trackNumberDraws = 0;
 	SetInput(BTN_CROSS, 0);
 	UpdateMenu();

@@ -2195,18 +2195,23 @@ internal int NativeCheckpoint_ValidateHeader(const struct NativeCheckpointHeader
 		}
 	}
 
+	u32 legacyDelta = 0;
 	for (i = 0; i < header->regionCount; i++)
 	{
 		const struct NativeCheckpointRegion *region = &header->regions[i];
 		const struct NativeCheckpointRegion *liveRegion = &liveHeader.regions[i];
 		const u32 end = region->offset + region->size;
 
+		// Audio v5 predates the music stream snapshot. Only subsequent offsets shift.
+		const u32 audioDelta = (u32)(NativeAudio_GetStateSize() - NativeAudio_V5StateSize());
+		bool legacyAudio = region->kind == NATIVE_CHECKPOINT_REGION_NATS && region->size == liveRegion->size - audioDelta;
 		const b32 sizeValid = region->kind == NATIVE_CHECKPOINT_REGION_CHAR ? region->size <= liveRegion->size : region->size == liveRegion->size;
 
-		if ((region->kind != liveRegion->kind) || (region->offset != liveRegion->offset) || !sizeValid)
+		if ((region->kind != liveRegion->kind) || (region->offset != liveRegion->offset - legacyDelta) || (!sizeValid && !legacyAudio))
 		{
 			return 0;
 		}
+		if (legacyAudio) { legacyDelta = audioDelta; }
 		if ((region->size == 0) || (region->offset < sizeof(*header)) || (end < region->offset) || (end > header->size))
 		{
 			return 0;

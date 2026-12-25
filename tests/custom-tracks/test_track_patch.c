@@ -7,6 +7,7 @@
 #include <platform/custom-tracks/native_track_registry.c>
 #include <platform/custom-tracks/native_track_library.c>
 #include <platform/custom-tracks/native_track_validate.c>
+#include <platform/custom-tracks/native_track_map.c>
 #include <platform/custom-tracks/native_track_file.c>
 #include <platform/custom-tracks/import/folder/track_folder_import.c>
 #include <platform/custom-characters/native_character_model.c>
@@ -188,8 +189,10 @@ static void PatchTest_Review(const char *root, const char *source)
 	CTR_TEST_CHECK(PatchTest_PrepareCandidate(prepared, source, "discard"),
 	               "a third candidate can be excluded while retaining its music");
 	char sca[PATCH_PATH_BYTES];
-	ContentImport_Path(sca, prepared, "candidate/track.sca");
+	ContentImport_Path(sca, prepared, "candidate/track.xa");
 	CtrTest_WriteFile(sca, "first", 5);
+	ContentImport_Path(sca, prepared, "candidate/track-final.xa");
+	CtrTest_WriteFile(sca, "last", 4);
 	ContentImport_Path(sca, prepared, "other/track.sca");
 	CtrTest_WriteFile(sca, "second", 6);
 	ContentImport_Path(sca, prepared, "discard/track.sca");
@@ -217,7 +220,15 @@ static void PatchTest_Review(const char *root, const char *source)
 	SDL_free(musicBytes);
 	ContentImport_Path(sca, library, "discard");
 	CTR_TEST_CHECK(!SDL_GetPathInfo(sca, &info), "the excluded candidate is not published");
+	ContentImport_Path(sca, library, "candidate/track.xa");
+	CTR_TEST_CHECK(!SDL_GetPathInfo(sca, &info), "an SCA selection replaces the original XA pair");
 	ContentImport_Path(sca, library, "other/track.sca");
+	CTR_TEST_CHECK(!SDL_GetPathInfo(sca, &info), "an XA selection replaces the original bank");
+	ContentImport_Path(sca, library, "other/track-final.xa");
+	musicBytes = SDL_LoadFile(sca, &musicSize);
+	CTR_TEST_CHECK(musicBytes && musicSize == 4 && !memcmp(musicBytes, "last", 4), "the final lap follows the normal stream");
+	SDL_free(musicBytes);
+	ContentImport_Path(sca, library, "other/track.xa");
 	musicBytes = SDL_LoadFile(sca, &musicSize);
 	CTR_TEST_CHECK(musicBytes != NULL && musicSize == 5 && memcmp(musicBytes, "first", 5) == 0,
 	               "crossed selections do not overwrite their staged sources");
@@ -696,6 +707,390 @@ static void PatchTest_InstalledCopies(const char *root)
 	NativeTrackRegistry_Destroy(registry);
 }
 
+static void PatchTest_AppendedMap(const char *root)
+{
+	CTR_TEST_SECTION("appended map icons and projection");
+	enum { TABLE = 96, DEFS = 160, OFFSET = 64 };
+	unsigned char rc[OFFSET + AM_PROJECTION + AM_PAIR] = "RC08";
+	CtrTest_PutLE32(rc + 4, sizeof(rc));
+	CtrTest_PutLE32(rc + AM_RC_DEFS, DEFS);
+	CtrTest_PutLE32(rc + AM_RC_MAP, OFFSET);
+	unsigned char *projection = rc + OFFSET;
+	projection[0] = projection[2] = 100;
+	projection[8] = 2;
+	projection[10] = 1;
+	for (unsigned i = 0; i < 2; i++)
+	{
+		unsigned char *icon = projection + AM_PROJECTION + i * AM_ICON;
+		icon[0] = 'a' + i;
+		CtrTest_PutLE32(icon + 16, UINT32_MAX);
+		icon[24] = 2;
+		icon[27] = 1;
+		icon[29] = 1;
+	}
+	CTR_TEST_CHECK(!TrackAppended_MapPair(rc, sizeof(rc) - 1, OFFSET), "truncated icon pair rejected");
+	unsigned char vrm[PATCH_TEST_VRM_BYTES];
+	PatchTest_VrmBytes(vrm, 1);
+	const unsigned char *entries[] = {vrm, rc};
+	const size_t sizes[] = {sizeof(vrm), sizeof(rc)};
+	char path[PATCH_PATH_BYTES];
+	ContentImport_Path(path, root, "map.big");
+	PatchTest_WriteBig(path, entries, sizes, 2);
+	size_t bytes = PATCH_TEST_LEV_BYTES;
+	unsigned char *lev = SDL_malloc(bytes);
+	if (!lev) { CtrTest_Bail("map level"); }
+	PatchTest_LevBytes(lev, 0, false);
+	CtrTest_PutLE32(lev + 4 + AM_SPAWN, TABLE);
+	CtrTest_PutLE32(lev + 4 + 16, DEFS + 4);
+	TrackAppended_Map(path, 0, true, &lev, &bytes);
+	CTR_TEST_CHECK(bytes == PATCH_TEST_LEV_BYTES, "another level's sidecar ignored");
+	CtrTest_PutLE32(lev + 4 + 16, DEFS);
+	TrackAppended_Map(path, 0, true, &lev, &bytes);
+	struct NativeTrackMap image;
+	if (!NativeTrackMap_Decode(&image, lev, bytes, vrm, sizeof(vrm))) { CtrTest_Bail("sidecar map decode"); }
+	unsigned char *base = lev + 4;
+	uint32_t payload = NativeBytes_ReadLE32(lev);
+	unsigned relocated = 0;
+	for (uint32_t j = 0; j < NativeBytes_ReadLE32(base + payload); j += 4)
+	{
+		relocated += NativeBytes_ReadLE32(base + payload + 4 + j) == AM_SPAWN;
+	}
+	CTR_TEST_CHECK(relocated == 1, "spawn pointer is relocated exactly once");
+	uint32_t spawn = NativeBytes_ReadLE32(base + AM_SPAWN);
+	uint32_t map = NativeBytes_ReadLE32(base + spawn + 4);
+	CTR_TEST_CHECK(image.width == 2 && image.height == 2 && !memcmp(base + map, projection, AM_PROJECTION),
+	               "sidecar projection and both texture halves survive");
+	unsigned char *expanded = SDL_realloc(lev, bytes + AM_PAIR);
+	if (!expanded) { CtrTest_Bail("inline map"); }
+	lev = expanded;
+	base = lev + 4;
+	memmove(base + map + AM_PROJECTION + AM_PAIR, base + map + AM_PROJECTION, bytes - 4 - map - AM_PROJECTION);
+	memcpy(base + map + AM_PROJECTION, projection + AM_PROJECTION, AM_PAIR);
+	CtrTest_PutLE32(lev, NativeBytes_ReadLE32(lev) + AM_PAIR);
+	bytes += AM_PAIR;
+	base[NativeBytes_ReadLE32(base + AM_ICONS)] = 'x';
+	TrackAppended_Map(path, 0, false, &lev, &bytes);
+	CTR_TEST_CHECK(lev[4 + NativeBytes_ReadLE32(lev + 4 + AM_ICONS)] == 'a' &&
+	               NativeTrackMap_Decode(&image, lev, bytes, vrm, sizeof(vrm)), "inline icons replace stale entries with retail IDs");
+	SDL_free(lev);
+}
+
+static void PatchTest_RecordedMotion(void)
+{
+	CTR_TEST_SECTION("recorded pickup layout");
+	struct RecordedActor items[RM_ITEMS] = {{.motion = {.kind = TRACK_MOTION_GUIDE, .count = RM_ROUTE_COUNT}}};
+	RecordedMotion_PickupActors(items, 100, 200);
+	CTR_TEST_CHECK(items[0].model == 100 && !items[0].motion.kind && !items[0].motion.count &&
+	               items[RM_ITEMS - 1].model == 200, "a missing guide leaves only static pickups");
+	unsigned char points[(RM_POOL + RM_MAIN) * RM_ROUTE_POINT] = {0};
+	unsigned char *rows = points + RM_POOL * RM_ROUTE_POINT;
+	for (unsigned i = 0; i < RM_MAIN; i++)
+	{
+		CtrTest_PutLE32(rows + i * RM_ROUTE_POINT, i % RM_ROW * 320);
+	}
+	CTR_TEST_CHECK(RecordedMotion_Grid(points, sizeof(points)) == rows &&
+	               RecordedMotion_Point(rows, RM_MAIN) == points, "extra pickups use the separate spawn pool");
+	CTR_TEST_CHECK(!RecordedMotion_Grid(points, sizeof(points) - 1), "missing pickup rejects the grid");
+	unsigned char def[PROP_DEF] = {0}, hit[RM_BSP] = {0};
+	RecordedMotion_Pickup(def, hit, rows + RM_ROUTE_POINT, RM_QUESTION);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + 60) == RM_QUESTION && NativeBytes_ReadLE16(hit + 16) == 320 &&
+	               NativeBytes_ReadLE16(hit + 18) == RM_CENTER && NativeBytes_ReadLE32(hit + 24) == RM_RADIUS * RM_RADIUS,
+	               "retail touch bounds follow the crate");
+	CTR_TEST_SECTION("recorded scenery pose conversion");
+	unsigned char samples[2 * RM_SAMPLE] = {0};
+	NativeBytes_WriteLE16(samples + 6, RM_ONE);
+	NativeBytes_WriteLE16(samples + RM_SAMPLE, 400);
+	NativeBytes_WriteLE16(samples + RM_SAMPLE + 10, RM_ONE);
+	struct NativeTrackPose pose = {0};
+	CTR_TEST_CHECK(RecordedMotion_Quaternion(&pose, samples, samples + RM_SAMPLE) &&
+	               pose.position[0] == 200 && pose.rotation[0][2] == RM_ONE && pose.rotation[2][0] == -RM_ONE,
+	               "half-ticks use normalized rotations and interpolated positions");
+	memset(samples, 0, sizeof(samples));
+	CTR_TEST_CHECK(!RecordedMotion_Quaternion(&pose, samples, samples), "zero-length rotations are rejected");
+	unsigned char route[RM_ROUTE_COUNT * RM_ROUTE_POINT] = {0};
+	for (int i = 0; i < RM_ROUTE_COUNT; i++) { CtrTest_PutLE32(route + i * RM_ROUTE_POINT + 8, i * 500); }
+	CTR_TEST_CHECK(RecordedMotion_Route(route, sizeof(route)) == route, "guide route uses increasing distances");
+	CTR_TEST_CHECK(!RecordedMotion_Route(route, sizeof(route) - 1), "truncated guide route rejected");
+}
+
+static void PatchTest_SharedRoad(void)
+{
+	CTR_TEST_SECTION("shared visibility masks on appended roads");
+	enum { ARRAY = 0x200, BLOCKS = 5, MASK = 0x400, PVS = MASK + 4 };
+	unsigned char payload[0x440] = {0};
+	CtrTest_PutLE32(payload + 0x148, 2);
+	CtrTest_PutLE32(payload + 0x14c, 0x180);
+	CtrTest_PutLE32(payload + PVS + 4, MASK);
+	for (int i = 0; i < BLOCKS; i++)
+	{
+		unsigned char *quad = payload + ARRAY + i * LEV_QUADBLOCK_BYTES;
+		CtrTest_PutLE32(quad + 0x44, PVS);
+		CtrTest_PutLE32(quad + LEV_QUADBLOCK_TEXTURES, 0x1a0);
+		NativeBytes_WriteLE16(quad + 0x12, i == 3 ? 0x1040 : 0x1000);
+		quad[0x3e] = i < 2 ? 0 : i == 4 ? 0xff : 1;
+	}
+	payload[MASK] = 1;
+	CtrTest_PutLE32(payload + PVS + 4, MASK + 1);
+	TrackAppended_RestoreRoad(payload, sizeof(payload), ARRAY, BLOCKS);
+	CTR_TEST_CHECK(payload[MASK] == 1, "packed masks are left alone");
+	CtrTest_PutLE32(payload + PVS + 4, MASK);
+	TrackAppended_RestoreRoad(payload, sizeof(payload), ARRAY, BLOCKS);
+	CTR_TEST_CHECK(payload[MASK] == 5, "only the absent road section becomes visible");
+}
+
+static void PatchTest_TaggedLev(void)
+{
+	CTR_TEST_SECTION("shared single-layout textures in a regular relocation map");
+	enum { MESH = 0x20, LAYOUT = MESH + LEV_MESH_BYTES, BLOCK = 0x80, PAYLOAD = 0x200,
+	       SLOT = BLOCK + LEV_QUADBLOCK_TEXTURES, LOW = BLOCK + LEV_LOW_TEXTURE };
+	const uint32_t slots[] = {0, MESH + 12, SLOT, SLOT + 4, SLOT + 8, LOW};
+	unsigned char file[PAYLOAD + 8 + sizeof(slots)] = {0};
+	unsigned char *src = file + 4, *map = src + PAYLOAD;
+	CtrTest_PutLE32(file, PAYLOAD);
+	CtrTest_PutLE32(src, MESH);
+	CtrTest_PutLE32(src + MESH, 1);
+	CtrTest_PutLE32(src + MESH + 12, BLOCK);
+	src[LAYOUT] = 77;
+	CtrTest_PutLE32(src + SLOT, LAYOUT + 2);
+	CtrTest_PutLE32(src + SLOT + 4, LAYOUT + 2);
+	CtrTest_PutLE32(src + SLOT + 8, 0x101);
+	CtrTest_PutLE32(src + LOW, LAYOUT);
+	CtrTest_PutLE32(map, sizeof(slots));
+	for (size_t i = 0; i < SDL_arraysize(slots); i++) { CtrTest_PutLE32(map + 4 + i * 4, slots[i]); }
+	size_t size = 0;
+	unsigned char *lev = TrackAppended_ExpandLev(file, sizeof(file), &size);
+	CTR_TEST_CHECK(lev && size == sizeof(file) + 4 * LEV_LAYOUT_BYTES &&
+	               NativeBytes_ReadLE32(lev + 4 + SLOT) == PAYLOAD && NativeBytes_ReadLE32(lev + 8 + SLOT) == PAYLOAD &&
+	               NativeBytes_ReadLE32(lev + 12 + SLOT) == 0x101 && NativeBytes_ReadLE32(lev + 4 + LOW) == LAYOUT,
+	               "two faces share one expanded group and animation and low references survive");
+	for (int i = 0; lev && i < 4; i++)
+	{
+		CTR_TEST_CHECK(!memcmp(lev + 4 + PAYLOAD + i * LEV_LAYOUT_BYTES, src + LAYOUT, LEV_LAYOUT_BYTES),
+		               "all distances use the same texture");
+	}
+	SDL_free(lev);
+	CtrTest_PutLE32(src + SLOT, PAYLOAD - 2);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file), &size), "reject a truncated layout");
+	CtrTest_PutLE32(src + SLOT, LAYOUT + 2);
+	CtrTest_PutLE32(map + 12, SLOT - 4);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file), &size), "reject an unmapped face");
+}
+
+static void PatchTest_CompressedLev(void)
+{
+	CTR_TEST_SECTION("compressed level pointer tables and inline textures");
+	enum { MESH = 0x20, LAYOUT = MESH + LEV_MESH_BYTES, BLOCK = 0x80, PAYLOAD = 0x200,
+	       SLOT = BLOCK + LEV_QUADBLOCK_TEXTURES, LOW = BLOCK + LEV_LOW_TEXTURE };
+	unsigned char file[PAYLOAD + 8 + 8] = {0};
+	unsigned char *src = file + 4, *map = src + PAYLOAD;
+	CtrTest_PutLE32(file, PAYLOAD);
+	CtrTest_PutLE32(src, MESH);
+	CtrTest_PutLE32(src + MESH, 1);
+	CtrTest_PutLE32(src + MESH + 12, BLOCK);
+	src[LAYOUT] = 77;
+	CtrTest_PutLE32(src + SLOT, 0x80400004 + LAYOUT);
+	CtrTest_PutLE32(src + LOW, 0x80400004 + LAYOUT);
+	CtrTest_PutLE32(map, LEV_DELTA_FLAG | 8);
+	NativeBytes_WriteLE16(map + 6, UINT16_MAX);
+	CtrTest_PutLE32(map + 8, MESH + 12);
+	size_t size = 0;
+	unsigned char *lev = TrackAppended_ExpandLev(file, sizeof(file), &size);
+	CTR_TEST_CHECK(lev && NativeTrackValidate_Lev(lev, size) && NativeBytes_ReadLE32(lev + 4 + SLOT) == PAYLOAD &&
+	               NativeBytes_ReadLE32(lev + 4 + LOW) == LAYOUT && NativeBytes_ReadLE32(lev + 4 + NativeBytes_ReadLE32(lev)) == 16,
+	               "absolute mid and low addresses become local slots in the expanded pointer table");
+	for (int i = 0; i < LEV_TEXTURE_LODS; i++)
+	{
+		CTR_TEST_CHECK(lev && lev[4 + PAYLOAD + i * LEV_LAYOUT_BYTES] == 77, "all texture depths use the supplied layout");
+	}
+	SDL_free(lev);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file) - 1, &size), "a truncated extended delta is rejected");
+	CtrTest_PutLE32(src + LOW, 0x80400004 + PAYLOAD);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file), &size), "a layout outside the original payload is rejected");
+	CtrTest_PutLE32(src + LOW, 0);
+	CtrTest_PutLE32(src + SLOT, LAYOUT);
+	CtrTest_PutLE32(map, LEV_DELTA_FLAG | 12);
+	NativeBytes_WriteLE16(map + 6, MESH + 12);
+	NativeBytes_WriteLE16(map + 8, SLOT - MESH - 12);
+	lev = TrackAppended_ExpandLev(file, sizeof(file) - 2, &size);
+	CTR_TEST_CHECK(lev && NativeBytes_ReadLE32(lev) == PAYLOAD && NativeBytes_ReadLE32(lev + 4 + SLOT) == LAYOUT &&
+	               NativeBytes_ReadLE32(lev + 4 + PAYLOAD + 12) == SLOT, "relative layouts only need delta expansion");
+	SDL_free(lev);
+	NativeBytes_WriteLE16(map + 8, PAYLOAD);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file) - 2, &size), "overflowing slot deltas are rejected");
+}
+
+static void PatchTest_OverlayProps(void)
+{
+	CTR_TEST_SECTION("streamed scenery converted into level visibility lists");
+	enum { FIX_MESH = 0x194, FIX_QUAD = 0x1c0, FIX_PVS = 0x280, FIX_MODELS = 0x290, FIX_FIRST = 0x2a0, FIX_SECOND = 0x2c0,
+	       FIX_DEFS = 0x300, FIX_LIST = 0x380, FIX_LENGTH = 0x400, FIX_TABLE = 44 };
+	const uint32_t slots[] = {0, 16, 24, 36, FIX_MESH + 12, FIX_QUAD + 0x44, FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x44,
+	                          FIX_PVS + 8, FIX_MODELS, FIX_MODELS + 4, FIX_DEFS + 16, FIX_DEFS + PROP_DEF + 16, FIX_LIST, FIX_LIST + 4};
+	const uint32_t targets[] = {FIX_MESH, FIX_DEFS, FIX_MODELS, FIX_LIST, FIX_QUAD, FIX_PVS, FIX_PVS, FIX_LIST + 4, FIX_FIRST, FIX_SECOND, FIX_FIRST, FIX_SECOND, FIX_DEFS, FIX_DEFS + PROP_DEF};
+	enum { FIX_MOTION = FIX_TABLE + 12 };
+	unsigned char file[FIX_LENGTH + 8 + sizeof(slots)] = {0}, overlay[FIX_MOTION + 20] = {0};
+	unsigned char *base = file + 4;
+	CtrTest_PutLE32(file, FIX_LENGTH);
+	CtrTest_PutLE32(base + FIX_LENGTH, sizeof(slots));
+	for (size_t i = 0; i < SDL_arraysize(slots); i++)
+	{
+		CtrTest_PutLE32(base + slots[i], targets[i]);
+		CtrTest_PutLE32(base + FIX_LENGTH + 4 + i * 4, slots[i]);
+	}
+	CtrTest_PutLE32(base + 12, 2);
+	CtrTest_PutLE32(base + 20, 2);
+	CtrTest_PutLE32(base + FIX_MESH, 2);
+	NativeBytes_WriteLE16(base + FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x2c, 16000);
+	NativeBytes_WriteLE16(base + FIX_FIRST + 16, UINT16_MAX);
+	NativeBytes_WriteLE16(base + FIX_SECOND + 16, UINT16_MAX);
+	CtrTest_PutLE32(base + FIX_DEFS + PROP_FLAGS, PROP_HIDDEN);
+	CtrTest_PutLE32(overlay + FIX_TABLE, 0x80400004 + FIX_FIRST);
+	CtrTest_PutLE32(overlay + FIX_TABLE + 4, 0x80400004 + FIX_SECOND);
+	NativeBytes_WriteLE16(overlay + FIX_TABLE + 8, 4096);
+	NativeBytes_WriteLE16(overlay + FIX_TABLE + 10, 8192);
+	NativeBytes_WriteLE16(overlay + PROP_RECORD, 9000);
+	overlay[PROP_RECORD + 10] = 1;
+	NativeBytes_WriteLE16(overlay + PROP_RECORD + 8, 1);
+	enum { FIX_HEADER = 0x390 };
+	CtrTest_PutLE32(base + FIX_SECOND + 20, FIX_HEADER);
+	NativeBytes_WriteLE16(base + FIX_HEADER + 24, 20000);
+	NativeBytes_WriteLE16(overlay + PROP_RECORD * 2, 20000);
+	struct TrackProps props = {0};
+	CTR_TEST_CHECK(TrackProps_Level(&props, file) && TrackProps_Table(&props, overlay, sizeof(overlay)) &&
+	               props.reserved == 1 && props.count == 3, "the table matches the model sequence and hidden pool");
+	size_t size = 0;
+	unsigned char bank[24 + 2 * 32 + 4] = {0};
+	NativeBytes_WriteLE16(bank + 16, 0x8003);
+	NativeBytes_WriteLE16(bank + 18, 32);
+	CtrTest_PutLE32(bank + 20, 0x80000058);
+	CtrTest_PutLE32(bank + 24 + 24, 28);
+	CtrTest_PutLE32(bank + 24 + 32 + 24, 28);
+	CTR_TEST_CHECK(!TrackProps_ReadBank(&props.banks[1], bank, sizeof(bank) - 1, 1) &&
+	               TrackProps_ReadBank(&props.banks[1], bank, sizeof(bank), 1), "each variant requires a complete delta table");
+	TrackProps_PrepareBanks(&props);
+	props.banks[1].slot = FIX_HEADER + 60;
+	unsigned char *lev = TrackProps_Expand(&props, file, &size);
+	SDL_free(props.banks[1].data);
+	if (!lev) { CtrTest_Bail("expand scenery fixture"); }
+	base = lev + 4;
+	uint32_t firstCell = NativeBytes_ReadLE32(base + FIX_QUAD + 0x44);
+	uint32_t secondCell = NativeBytes_ReadLE32(base + FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x44);
+	uint32_t visible = NativeBytes_ReadLE32(base + secondCell + 8);
+	const unsigned char *large = base + FIX_LENGTH + 2 * PROP_DEF;
+	CTR_TEST_CHECK(NativeBytes_ReadLE16(large + PROP_SCALE) == 2048 &&
+	               !(NativeBytes_ReadLE32(large + PROP_FLAGS) & NATIVE_TRACK_ANIM_LOOP) &&
+	               (NativeBytes_ReadLE32(large + PROP_FLAGS) & NATIVE_TRACK_DRAW_HUGE) &&
+	               NativeBytes_ReadLE32(large + 40) == (NATIVE_TRACK_FRAME_TAG | 2),
+	               "large scenery retains its world scale and selected half-step pose");
+	CTR_TEST_CHECK(NativeTrackValidate_Lev(lev, size) && NativeBytes_ReadLE32(base + 12) == 4 && firstCell != secondCell &&
+	               NativeBytes_ReadLE32(base + visible) == FIX_LENGTH + 2 * PROP_DEF &&
+	               NativeBytes_ReadLE32(base + visible + 4) == FIX_LENGTH + PROP_DEF && !NativeBytes_ReadLE32(base + visible + 8),
+	               "each sector selects its nearest prop and keeps the existing race object");
+	SDL_free(lev);
+	CTR_TEST_SECTION("overlay scenery uses retail animation loops");
+	struct PropBank *raw = &props.banks[0];
+	NativeBytes_WriteLE16(bank + 16, 2);
+	CtrTest_PutLE32(bank + 20, 0);
+	const size_t rawSize = sizeof(bank) - 4;
+	CTR_TEST_CHECK(!TrackProps_ReadBank(raw, bank, rawSize - 1, 1) &&
+	               !TrackProps_ReadBank(raw, bank, rawSize, 2), "raw frames must fit all vertices");
+	if (!TrackProps_ReadBank(raw, bank, rawSize, 1)) { CtrTest_Bail("raw scenery bank"); }
+	CTR_TEST_CHECK(raw->bytes == rawSize && !NativeBytes_ReadLE32(raw->data + 20),
+	               "direct vertices need no delta table");
+	unsigned char def[PROP_DEF];
+	TrackProps_Define(def, &props, 0, file + 4);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + PROP_FLAGS) & NATIVE_TRACK_ANIM_LOOP,
+	               "an external animation with no pose selections loops from zero");
+	props.overlay = overlay;
+	size_t curves = 0;
+	uint32_t channels = 0;
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 4, 8 * PROP_TICK_MS);
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 10, 2);
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 14, 8 * PROP_TICK_MS);
+	CTR_TEST_CHECK(!TrackProps_Period(&props, 0, &curves, &channels), "repeated motion channels do not identify a cycle");
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 18, 1);
+	CTR_TEST_CHECK(TrackProps_Period(&props, 0, &curves, &channels) == 8 * PROP_TICK_MS, "each placement confirms the motion period");
+	struct PropBank motion = {0};
+	bank[PROP_ANIM_HEADER + 32 + PROP_FRAME_HEADER] = 100;
+	if (!TrackProps_ReadBank(&motion, bank, rawSize, 1)) { CtrTest_Bail("motion bank"); }
+	TrackProps_BakeMotion(&motion, TrackProps_Period(&props, 0, &curves, &channels));
+	const unsigned char *vertex = motion.data + PROP_ANIM_HEADER + PROP_FRAME_HEADER;
+	CTR_TEST_CHECK(motion.ticks == 8 && vertex[0] == 0 && vertex[32] == 25 &&
+	               vertex[4 * 32] == 100 && vertex[7 * 32] == 25,
+	               "a timed pose sequence reverses at the endpoint and approaches its start smoothly");
+	SDL_free(motion.data);
+	SDL_free(raw->data);
+	raw->data = NULL;
+	NativeBytes_WriteLE16(overlay + PROP_RECORD * 2 + 8, 100);
+	TrackProps_PrepareBanks(&props);
+	TrackProps_Define(def, &props, 0, file + 4);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + PROP_FLAGS) & NATIVE_TRACK_ANIM_LOOP,
+	               "timed placements include the zero-offset instance");
+	TrackProps_Define(def, &props, 2, file + 4);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + 40) == (NATIVE_TRACK_FRAME_TAG | 1),
+	               "time offsets wrap within the animation");
+	overlay[FIX_TABLE + 4]++;
+	CTR_TEST_CHECK(!TrackProps_Table(&props, overlay, sizeof(overlay)), "unrelated model addresses are rejected");
+}
+
+static void PatchTest_WeightedMotion(void)
+{
+	CTR_TEST_SECTION("weighted rotation of direct-vertex poses");
+	unsigned char curves[2 * MOTION_SAMPLES * 2] = {0};
+	unsigned char weights[] = {0, 255, 0, 255};
+	struct TrackMotion motion = {curves, weights, 2, 2, 0, MOTION_Q12};
+	unsigned char src[PROP_FRAME_HEADER + 6] = {0}, out[sizeof(src)];
+	int coords[6];
+	src[PROP_FRAME_HEADER] = src[PROP_FRAME_HEADER + 3] = 10;
+	NativeBytes_WriteLE16(curves, 8);
+	NativeBytes_WriteLE16(curves + MOTION_SAMPLES * 2, 16);
+	CTR_TEST_CHECK(TrackMotion_Frame(&motion, src, out, PROP_ANGLE_TURN / 4, PROP_ANGLE_TURN / 4, coords) &&
+	               coords[0] == 0 && coords[1] == 10 && coords[2] == 0 && coords[5] == 12,
+	               "the placement yaw selects the height curve and only weighted vertices move");
+	CTR_TEST_CHECK(NativeBytes_ReadLE16(out + 4) == 10 && out[PROP_FRAME_HEADER + 5] == 12,
+	               "the rotated origin and relative vertex bytes preserve the deformed pose");
+	NativeBytes_WriteLE16(curves, 400);
+	CTR_TEST_CHECK(!TrackMotion_Frame(&motion, src, out, 0, 0, coords),
+	               "unsupported displacement cannot wrap vertex coordinates");
+}
+
+static void PatchTest_OverlayTitles(void)
+{
+	CTR_TEST_SECTION("two-way overlay track selection");
+	struct TrackOrigins origins = {0};
+	TrackOrigins_Add(&origins, "second", 901);
+	TrackOrigins_Add(&origins, "first", 801);
+	unsigned char bytes[256] = {0};
+	struct PatchMusicBytes code = {bytes, sizeof(bytes)};
+	for (unsigned int i = 0; i < 2; i++)
+	{
+		unsigned char *choice = bytes + i * 32;
+		CtrTest_PutLE32(choice, 0x16020002);
+		CtrTest_PutLE32(choice + 4, 0x24060000 | (800 + i));
+		CtrTest_PutLE32(choice + 8, 0x24060000 | (900 + i));
+		unsigned char *key = bytes + 80 + i * 24;
+		CtrTest_PutLE32(key, 0x8c4430e8 + i * 24);
+		CtrTest_PutLE32(key + 4, 0x3c058050);
+		CtrTest_PutLE32(key + 12, 0x24a500a0 + i * 16);
+		CtrTest_PutLE32(key + 16, 0xac850000);
+	}
+	memcpy(bytes + 160, "First", sizeof("First"));
+	memcpy(bytes + 176, "Second", sizeof("Second"));
+	TrackOverlay_Files(&origins, &code);
+	TrackOverlay_Labels(&origins.overlay, &code);
+	struct TrackSources sources = {.overlay = &origins.overlay};
+	char title[32];
+	CTR_TEST_CHECK(TrackTitle_Overlay(&sources, &(struct TrackFile){.vrm = 901}, title, sizeof(title)) &&
+	               !strcmp(title, "Second"), "the VRM selects its own title regardless of discovery order");
+	CTR_TEST_CHECK(!TrackTitle_Overlay(&sources, &(struct TrackFile){.vrm = 902}, title, sizeof(title)),
+	               "unrelated entries keep their title");
+	struct TrackXaPair pair = {.menu = &origins.overlay, .slot = TrackOverlay_Slot(&origins.overlay, 901)};
+	CTR_TEST_CHECK(pair.slot == 1 && TrackXa_Matches(&pair, "SECN.XA;1") && !TrackXa_Matches(&pair, "SECF.XA;1") &&
+	               !TrackXa_Matches(&pair, "FIRN.XA;1"), "only the selected title's normal stream identifies a pair");
+	SDL_strlcpy(origins.overlay.title[0], "Secret", PATCH_NAME_BYTES);
+	CTR_TEST_CHECK(!TrackXa_Matches(&pair, "SECN.XA;1"), "ambiguous title prefixes cannot select music");
+}
+
 static void PatchTest_Appended(const char *root)
 {
 	CTR_TEST_SECTION("tracks appended to the BIGFILE");
@@ -748,7 +1143,7 @@ static void PatchTest_Appended(const char *root)
 	CTR_TEST_CHECK(SDL_GetPathInfo(prepared, &info), "a LEV with aligned texture pointers is imported");
 	ContentImport_Path(prepared, work, "prepared/Example-entry11/track.lev");
 	CTR_TEST_CHECK(!SDL_GetPathInfo(prepared, &info),
-	               "a LEV whose texture pointers are tagged for a patch's own renderer is not imported, as the game would draw garbage");
+	               "tagged texture references missing from the relocation map are rejected");
 	ContentImport_Path(prepared, work, "prepared/Example-entry3/track.lev");
 	size_t size = 0;
 	unsigned char *bytes = SDL_LoadFile(prepared, &size);
@@ -1089,6 +1484,30 @@ static void PatchTest_Music(const char *root)
 	struct PatchMusicBytes originalExe = {retail, exeSize}, modifiedExe = {modified, exeSize};
 	CTR_TEST_CHECK(PatchMusic_Level(&originalExe, &modifiedExe, &menu, 3) == 3,
 	               "an unchanged retail loader uses the physical circuit level");
+	struct TrackOrigins single = {0};
+	TrackOrigins_Add(&single, "circuit", 401);
+	unsigned char *loader = modified + PATCH_MUSIC_EXE_HEADER;
+	CtrTest_PutLE32(loader, UINT32_C(0x24060191));
+	CtrTest_PutLE32(loader + 4, UINT32_C(0x24050003));
+	CtrTest_PutLE32(loader + 8, UINT32_C(0x0c00cb4c));
+	CtrTest_PutLE32(loader + 20, UINT32_C(0x24060190));
+	CtrTest_PutLE32(loader + 24, UINT32_C(0x24050002));
+	CtrTest_PutLE32(loader + 28, UINT32_C(0x0c00cb4c));
+	CTR_TEST_CHECK(TrackSingle_Pair(&single, &modifiedExe), "direct calls queue the appended pair");
+	TrackOrigins_Add(&single, "second", 403);
+	CTR_TEST_CHECK(!TrackSingle_Pair(&single, &modifiedExe), "global metadata is ambiguous for two tracks");
+	char bootTitle[32];
+	unsigned char labels[] = "ICE' RUN\0\0\0\0BOSS";
+	struct PatchMusicBytes menuLabels = {labels, sizeof(labels)};
+	TrackSingle_Menu(&single, &menuLabels);
+	CTR_TEST_CHECK(!TrackSingle_Title(&single, &modifiedExe, bootTitle, sizeof(bootTitle)), "menu labels need confirmation");
+	memcpy(loader + 96, "ICE RUN", 8);
+	CTR_TEST_CHECK(TrackSingle_Title(&single, &modifiedExe, bootTitle, sizeof(bootTitle)) && !strcmp(bootTitle, "ICE' RUN"),
+	               "a matching executable label confirms the original menu spelling");
+	labels[0] = 'A';
+	TrackSingle_Menu(&single, &menuLabels);
+	CTR_TEST_CHECK(!TrackSingle_Title(&single, &modifiedExe, bootTitle, sizeof(bootTitle)), "ambiguous menu labels are rejected");
+	memset(loader, 0, 104);
 	size_t branch = PATCH_MUSIC_LOADER_START + 64;
 	CtrTest_PutLE32(modified + branch - 8, UINT32_C(0x8e041a10)); /* lw a0,levelID(s0) */
 	CtrTest_PutLE32(modified + branch - 4, UINT32_C(0x2403000e)); /* addiu v1,zero,14 */
@@ -1464,9 +1883,8 @@ static void PatchTest_CountUpload(int x, int y, int width, int height, const uin
 }
 
 /* Binds the HI model of a character like the game would and checks where its layouts end up. */
-static void PatchTest_PrintTextures(const struct NativeCharacterMetadata *entry)
+static void PatchTest_PrintTextures(const char *path)
 {
-	const char *path = NativeCharacterLibrary_ModelPath(entry, NATIVE_CHARACTER_MODEL_HI);
 	size_t size = 0;
 	unsigned char *bytes = path != NULL ? SDL_LoadFile(path, &size) : NULL;
 	NativeCharacterTextures_Reset();
@@ -1478,12 +1896,240 @@ static void PatchTest_PrintTextures(const struct NativeCharacterMetadata *entry)
 	for (size_t i = 0; bound == NATIVE_CHARACTER_TEXTURES_BOUND && i < count; i++)
 	{
 		unsigned int page = bytes[layouts[i] + 6] | bytes[layouts[i] + 7] << 8, clut = bytes[layouts[i] + 2] | bytes[layouts[i] + 3] << 8;
-		outside += (page & 0x800) == 0 || (clut >> 6) < 768 || (clut & 63) < 60;
+		unsigned int x = (clut & TEXTURE_CLUT_X_MASK) * NATIVE_VRAM_EXTENSION_PALETTE_WORDS;
+		unsigned int width = page & NATIVE_VRAM_EXTENSION_8BIT ? NATIVE_VRAM_EXTENSION_WIDE_WORDS : NATIVE_VRAM_EXTENSION_PALETTE_WORDS;
+		outside += (page & NATIVE_VRAM_EXTENSION_PAGE_BIT) == 0 || (clut >> TEXTURE_CLUT_Y_SHIFT) < NATIVE_VRAM_EXTENSION_PALETTE_Y ||
+		           x < NATIVE_VRAM_EXTENSION_PALETTE_X || x + width > TEXTURE_VRAM_WIDTH;
 	}
 	printf("textures=%s uploads=%d words=%u layouts=%zu outside=%zu\n", bound == NATIVE_CHARACTER_TEXTURES_BOUND ? "bound" : bound == NATIVE_CHARACTER_TEXTURES_NONE ? "none" : "failed",
 	       s_textureUploads, s_textureWords, count, outside);
 	CTR_TEST_CHECK(bound != NATIVE_CHARACTER_TEXTURES_FAILED && outside == 0, "imported textures bind into the extension and the palette strip");
 	SDL_free(bytes);
+}
+
+static void PatchTest_EmbeddedModel(unsigned char *model, unsigned int base, const char *name)
+{
+	enum { HEADER = 24, COMMANDS = 88, TABLE = 100, LAYOUT = 104, COLORS = 116 };
+	SDL_strlcpy((char *)model, name, MEMORY_PACK_NAME_BYTES);
+	NativeBytes_WriteLE16(model + MEMORY_PACK_ID, MEMORY_PACK_NO_ID);
+	NativeBytes_WriteLE16(model + MEMORY_PACK_HEADER_COUNT, 1);
+	CtrTest_PutLE32(model + MEMORY_PACK_HEADERS, base + HEADER);
+	SDL_snprintf((char *)model + HEADER, MEMORY_PACK_NAME_BYTES, "%s_hi", name);
+	CtrTest_PutLE32(model + HEADER + MEMORY_PACK_COMMANDS, base + COMMANDS);
+	CtrTest_PutLE32(model + HEADER + MEMORY_PACK_LAYOUTS, base + TABLE);
+	CtrTest_PutLE32(model + HEADER + MEMORY_PACK_COLORS, base + COLORS);
+	CtrTest_PutLE32(model + COMMANDS + 4, 0x10001);
+	CtrTest_PutLE32(model + COMMANDS + 8, MEMORY_PACK_COMMAND_END);
+	CtrTest_PutLE32(model + TABLE, base + LAYOUT);
+	NativeBytes_WriteLE16(model + LAYOUT + 6, NATIVE_VRAM_EXTENSION_8BIT);
+	NativeBytes_WriteLE16(model + LAYOUT + 2, 1 << TEXTURE_CLUT_Y_SHIFT);
+}
+
+static bool s_swapImage, s_swapPalette;
+
+static void PatchTest_SwapUpload(int x, int y, int width, int height, const uint16_t *pixels)
+{
+	(void)x;
+	(void)width;
+	(void)height;
+	if (y >= NATIVE_VRAM_EXTENSION_PALETTE_Y) { s_swapPalette |= pixels[1] == 0x1234; }
+	else { s_swapImage |= pixels[0] == 0x4321; }
+}
+
+static void PatchTest_Swap(const char *root)
+{
+	CTR_TEST_SECTION("Linked MP29 arrays at variable offsets");
+	enum { LAYOUT = 104, IMAGE = 0, COLORS = 1, ICON = 2, ICON_NAME = 400, PIXELS = ICON_NAME + 32,
+	       PALETTE = PIXELS + NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT / 2,
+	       RESOURCES = 96, BINDINGS = RESOURCES + 3 * LINK_RESOURCE_BYTES, PORTRAIT = BINDINGS + 2 * LINK_BINDING_BYTES };
+	static unsigned char tables[PORTRAIT + LINK_BINDING_BYTES], data[PALETTE + 32];
+	struct LinkedPack pack = {.data = data, .size = sizeof(data)};
+	const unsigned int starts[] = {32, 192};
+	const char *names[] = {"test", "test_lod"};
+	memcpy(data, MEMORY_PACK_MAGIC, 4);
+	memcpy(tables, MEMORY_PACK_MAGIC, 4);
+	memcpy(tables + 32, "Pilot\0\0\0test", sizeof("Pilot\0\0\0test"));
+	for (unsigned int i = 0; i < SDL_arraysize(names); i++)
+	{
+		unsigned char *model = data + starts[i];
+		PatchTest_EmbeddedModel(model, MEMORY_PACK_BASE + starts[i], names[i]);
+		memset(model + LAYOUT, 0, TEXTURE_LAYOUT_BYTES);
+		unsigned char *binding = tables + BINDINGS + i * LINK_BINDING_BYTES;
+		CtrTest_PutLE32(binding, MEMORY_PACK_BASE + starts[i] + LAYOUT);
+		NativeBytes_WriteLE16(binding + 4, IMAGE);
+		NativeBytes_WriteLE16(binding + 6, COLORS);
+	}
+	for (int i = 0; i < 3; i++) { CtrTest_PutLE32(tables + RESOURCES + i * LINK_RESOURCE_BYTES + 4, 1); }
+	unsigned char *image = tables + RESOURCES + IMAGE * LINK_RESOURCE_BYTES;
+	unsigned char *palette = tables + RESOURCES + COLORS * LINK_RESOURCE_BYTES;
+	unsigned char *icon = tables + RESOURCES + ICON * LINK_RESOURCE_BYTES;
+	NativeBytes_WriteLE16(image + 8, 1);
+	NativeBytes_WriteLE16(image + 10, 1);
+	CtrTest_PutLE32(image + 12, MEMORY_PACK_BASE + PIXELS);
+	NativeBytes_WriteLE16(palette + 8, 16);
+	NativeBytes_WriteLE16(palette + 10, 1);
+	CtrTest_PutLE32(palette + 12, MEMORY_PACK_BASE + PALETTE);
+	NativeBytes_WriteLE16(icon + 8, NATIVE_CHARACTER_ICON_WIDTH / 4);
+	NativeBytes_WriteLE16(icon + 10, NATIVE_CHARACTER_ICON_HEIGHT);
+	CtrTest_PutLE32(icon + 12, MEMORY_PACK_BASE + PIXELS);
+	NativeBytes_WriteLE16(data + PIXELS, 0x4321);
+	NativeBytes_WriteLE16(data + PALETTE + 2, 0x1234);
+	memcpy(data + ICON_NAME, "test", sizeof("test"));
+	CtrTest_PutLE32(tables + PORTRAIT, MEMORY_PACK_BASE + ICON_NAME + 20);
+	NativeBytes_WriteLE16(tables + PORTRAIT + 4, ICON);
+	NativeBytes_WriteLE16(tables + PORTRAIT + 6, COLORS);
+	char folder[PATCH_PATH_BYTES], path[PATCH_PATH_BYTES];
+	SDL_AtomicInt cancel = {0};
+	struct NativeCharacterImport *batch = NativeCharacterImport_Create(TestRetailSource);
+	ContentImport_Path(folder, root, "linked");
+	CTR_TEST_CHECK(!Linked_Find(&pack, tables, BINDINGS + LINK_BINDING_BYTES), "an isolated pointer is not a binding table");
+	CTR_TEST_CHECK(Linked_Find(&pack, tables, sizeof(tables)) &&
+	               MemoryPack_ExtractLinked(batch, folder, tables, sizeof(tables), data, sizeof(data), &cancel) == LNG_RESULT_OK &&
+	               NativeCharacterImport_Count(batch) == 1, "the linked pack supplies one racer with a LOD");
+	const struct NativeCharacterImportCandidate *item = NativeCharacterImport_Get(batch, 0);
+	CTR_TEST_CHECK(item && !strcmp(item->metadata.name, "Pilot"), "the label comes from the pack");
+	if (item) { SDL_strlcpy(folder, item->metadata.directory, sizeof(folder)); }
+	ContentImport_Path(path, folder, "models/med.ctr");
+	size_t size = 0;
+	unsigned char *bytes = SDL_LoadFile(path, &size);
+	NativeCharacterTextures_Reset();
+	CTR_TEST_CHECK(bytes && NativeCharacterTextures_Bind(path, bytes, size, PatchTest_SwapUpload) == NATIVE_CHARACTER_TEXTURES_BOUND &&
+	               s_swapImage && s_swapPalette, "the LOD binds the indexed image and its separately referenced palette");
+	SDL_free(bytes);
+	struct NativeCharacterMetadata metadata = {0};
+	CharacterImport_Path(metadata.iconPixels, folder, "icon/pixels.bin");
+	CharacterImport_Path(metadata.iconClut, folder, "icon/palette.bin");
+	unsigned short pixels[NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT];
+	CTR_TEST_CHECK(NativeCharacterLibrary_ReadIcon(&metadata, pixels) && pixels[0] == 0x1234, "the portrait uses 4-bit indices");
+	pack.size--;
+	CTR_TEST_CHECK(!Linked_Palette(&pack, COLORS) && !Linked_Palette(&pack, pack.resourceCount), "truncated and missing resources are rejected");
+	NativeCharacterImport_Destroy(batch);
+}
+
+static void PatchTest_EmbeddedRacer(const char *root)
+{
+	char work[PATCH_PATH_BYTES];
+	ContentImport_Path(work, root, "relative-model");
+	SDL_AtomicInt cancel = {0};
+	CTR_TEST_SECTION("Embedded racer and supplemental voice bank");
+	for (unsigned int count = 1; count <= NATIVE_CHARACTER_XA_VOICES; count++)
+	{
+		unsigned int roles[NATIVE_CHARACTER_XA_VOICES];
+		CharacterShortVoices_Roles(count, roles);
+		bool used[NATIVE_CHARACTER_XA_VOICES] = {false};
+		for (size_t role = 0; role < SDL_arraysize(roles); role++)
+		{
+			if (roles[role] < count) { used[roles[role]] = true; }
+		}
+		bool complete = true;
+		for (unsigned int i = 0; i < count; i++) { complete &= used[i]; }
+		CTR_TEST_CHECK(complete, "the fallback role mapping retains all available samples");
+	}
+	enum { BUNDLE_UPLOADS = 104, BUNDLE_COUNT = 4, BUNDLE_UPLOAD_BYTES = EMBEDDED_UPLOAD_BYTES,
+	       BUNDLE_PIXELS = BUNDLE_UPLOADS + BUNDLE_COUNT * BUNDLE_UPLOAD_BYTES, BUNDLE_RAM = 0x80500000,
+	       BUNDLE_NPC = 2400, BUNDLE_RACER = BUNDLE_NPC + 160, BUNDLE_END = BUNDLE_RACER + 160 };
+	static unsigned char image[BUNDLE_END];
+	PatchTest_EmbeddedModel(image + BUNDLE_NPC, 0, "pilot_npc");
+	PatchTest_EmbeddedModel(image + BUNDLE_RACER, BUNDLE_RACER - BUNDLE_NPC, "pilot");
+	for (unsigned int i = 0; i < BUNDLE_COUNT; i++)
+	{
+		unsigned char *upload = image + BUNDLE_UPLOADS + i * BUNDLE_UPLOAD_BYTES;
+		NativeBytes_WriteLE16(upload + 2, i);
+		NativeBytes_WriteLE16(upload + 4, i == 1 ? 256 : 1);
+		NativeBytes_WriteLE16(upload + 6, 1);
+	}
+	unsigned char *icon = image + BUNDLE_UPLOADS + (BUNDLE_COUNT - 2) * BUNDLE_UPLOAD_BYTES;
+	NativeBytes_WriteLE16(icon + 4, NATIVE_CHARACTER_ICON_WIDTH / 2);
+	NativeBytes_WriteLE16(icon + 6, NATIVE_CHARACTER_ICON_HEIGHT);
+	NativeBytes_WriteLE16(icon + BUNDLE_UPLOAD_BYTES + 4, 256);
+	unsigned int offset = BUNDLE_PIXELS;
+	for (int i = BUNDLE_COUNT - 1; i >= 0; i--)
+	{
+		unsigned char *upload = image + BUNDLE_UPLOADS + i * BUNDLE_UPLOAD_BYTES;
+		CtrTest_PutLE32(upload + 8, BUNDLE_RAM + offset);
+		offset += (unsigned int)Embedded_UploadBytes(upload);
+	}
+	CTR_TEST_CHECK(offset <= BUNDLE_NPC, "the uploads fit before the relative models");
+	image[BUNDLE_PIXELS + 512] = 255;
+	image[offset - 2] = 255;
+	NativeBytes_WriteLE16(image + BUNDLE_PIXELS + 510, 0x1234);
+
+	enum { FIRST = 13, COUNT = 5, EFFECTS = FIRST + COUNT, SAMPLES = COUNT + 1,
+	       TABLE = 40 + SAMPLES * 4, BANK = 2 * PATCH_SCA_SECTOR };
+	unsigned char audio[BANK + PATCH_SCA_SECTOR + COUNT * 16] = {0};
+	memcpy(audio, "HOWL", 4);
+	CtrTest_PutLE32(audio + 16, SAMPLES);
+	CtrTest_PutLE32(audio + 20, EFFECTS);
+	CtrTest_PutLE32(audio + 28, 2);
+	CtrTest_PutLE32(audio + 32, 1);
+	audio[TABLE + EFFECTS * 8 + 2] = 2;
+	audio[BANK] = COUNT;
+	for (unsigned int i = 0; i < COUNT; i++)
+	{
+		audio[42 + (i + 1) * 4] = 2;
+		audio[BANK + 2 + i * 2] = (unsigned char)(i + 1);
+		audio[TABLE + (FIRST + i) * 8 + 1] = (unsigned char)(i * 42);
+		audio[TABLE + (FIRST + i) * 8 + 4] = (unsigned char)(i + 1);
+	}
+	unsigned char retail[40] = {0};
+	CtrTest_PutLE32(retail + 20, FIRST);
+	struct PatchHowl original = {.bytes = {retail, sizeof(retail)}, .samples = 1, .banks = 1};
+	struct PatchHowl howl = {.bytes = {audio, sizeof(audio)}};
+	struct PatchBank bank = {0};
+	struct CharacterVoiceRange range = {0};
+	/* Load the divisor, divide a0, take the remainder and add the effect base. */
+	CtrTest_PutLE32(image + 12, 0x24030000 | COUNT);
+	CtrTest_PutLE32(image + 20, 0x0083001b);
+	CtrTest_PutLE32(image + 32, 0x00002010);
+	CtrTest_PutLE32(image + 36, 0x08000000);
+	CtrTest_PutLE32(image + 40, 0x24840000 | FIRST);
+	CTR_TEST_CHECK(!CharacterShortVoices_Range(image, 40, &range) &&
+	               CharacterShortVoices_Range(image, BUNDLE_NPC, &range) && range.first == FIRST && range.count == COUNT,
+	               "the selector supplies the variable effect range only when complete");
+	CTR_TEST_CHECK(PatchMusic_Howl(&howl) && CharacterShortVoices_Match(&original, &howl, range, &bank),
+	               "the added bank contains every referenced sample");
+	audio[TABLE + FIRST * 8 + 4] = 0;
+	CTR_TEST_CHECK(!CharacterShortVoices_Match(&original, &howl, range, &bank), "a retail sample cannot replace a new effect");
+	audio[TABLE + FIRST * 8 + 4] = 1;
+	struct NativeCharacterImport *batch = NativeCharacterImport_Create(TestRetailSource);
+	struct TextureSet set = {0};
+	struct EmbeddedModels span;
+	CTR_TEST_CHECK(Embedded_FindModels(image, sizeof(image), &span) && Embedded_Textures(image, span.base, &set) &&
+	               Embedded_Extract(batch, work, image, &span, &set, &cancel) == LNG_RESULT_OK &&
+	               CharacterShortVoices_Alternate(&batch->items[0].candidate.metadata, &howl, &bank, range) &&
+	               NativeCharacterImport_SetVoices(batch, 0, NATIVE_CHARACTER_SOURCE_CUSTOM, true) &&
+	               NativeCharacterImport_Count(batch) == 1, "only the playable racer is offered");
+	char path[PATCH_PATH_BYTES];
+	SDL_PathInfo info;
+	const struct NativeCharacterImportCandidate *candidate = NativeCharacterImport_Get(batch, 0);
+	CTR_TEST_CHECK(candidate &&
+	               ContentImport_Path(path, candidate->metadata.directory, NATIVE_CHARACTER_TEXTURES_FILE) &&
+	               SDL_GetPathInfo(path, &info), "the package contains its 8-bit texture");
+	struct NativeCharacterMetadata metadata = {0};
+	unsigned short pixels[NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT];
+	CTR_TEST_CHECK(candidate && NativeCharacterLibrary_ReadMetadata(candidate->metadata.directory, &metadata) &&
+	               NativeCharacterLibrary_ReadIcon(&metadata, pixels) && pixels[0] == 0x1234, "the portrait retains palette index 255");
+	CTR_TEST_CHECK(NativeCharacterModel_IsPodiumPose(metadata.models[NATIVE_CHARACTER_MODEL_PODIUM_WIN]) &&
+	               NativeCharacterModel_IsPodiumPose(metadata.models[NATIVE_CHARACTER_MODEL_PODIUM_LOSE]), "both podium roles use the model without a kart");
+	for (int i = 0; i < NATIVE_CHARACTER_SHORT_VOICES; i++)
+	{
+		struct NativeCharacterVoiceSample voice = {0};
+		CTR_TEST_CHECK(metadata.muteMissingVoices && NativeCharacterLibrary_ReadVoiceFile(metadata.shortVoices[i], &voice) &&
+		               voice.volume == (i ? 84 : 42), "the alternate bank supplies each short voice in role order");
+		free(voice.data);
+	}
+	CTR_TEST_CHECK(!strcmp(metadata.shortVoices[0], metadata.xaVoices[0]) &&
+	               !strcmp(metadata.shortVoices[1], metadata.xaVoices[2]) &&
+	               strcmp(metadata.xaVoices[0], metadata.xaVoices[1]) != 0,
+	               "queued boost and hurt use bank samples and retain their alternate calls");
+	SDL_free(set.bytes);
+	memset(image + BUNDLE_RACER, 0, BUNDLE_END - BUNDLE_RACER);
+	PatchTest_EmbeddedModel(image + BUNDLE_RACER, BUNDLE_RACER - BUNDLE_NPC, "other");
+	CTR_TEST_CHECK(Embedded_FindModels(image, sizeof(image), &span) && span.racer == BUNDLE_RACER && span.pose,
+	               "relative headers are independent of racer and NPC names");
+	CtrTest_PutLE32(icon + BUNDLE_UPLOAD_BYTES + 8, BUNDLE_RAM + BUNDLE_END);
+	CTR_TEST_CHECK(!Embedded_Textures(image, span.base, &set), "an upload outside the pixel data is rejected");
+	NativeCharacterImport_Destroy(batch);
 }
 
 /* One model in an MP29 pack: a header of its own, a command list that uses two layouts, and
@@ -1596,7 +2242,7 @@ int main(int argc, char **argv)
 		for (size_t i = 0; i < NativeTrackRegistry_Count(tracks); i++)
 		{
 			const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(tracks, NATIVE_TRACK_CUSTOM_ID_BASE + (int)i);
-			printf("track=%s title=%s music=%s\n", track->identity, track->title, track->scaPath != NULL ? "custom" : track->music != NULL ? track->music : "fallback");
+			printf("track=%s title=%s music=%s\n", track->identity, track->title, track->musicPath != NULL ? "custom" : track->music != NULL ? track->music : "fallback");
 		}
 		NativeTrackRegistry_Destroy(tracks);
 		printf("adventure=%s\n", job.adventureFound ? job.adventure.name : "-");
@@ -1619,10 +2265,24 @@ int main(int argc, char **argv)
 			for (size_t i = 0; i < NativeCharacterLibrary_Count(); i++)
 			{
 				const struct NativeCharacterMetadata *entry = NativeCharacterLibrary_Get(i);
-				printf("character=%s name=%s short_name=%s directory=%s\n", entry->identity, entry->name, entry->shortName,
+				printf("character=%s name=%s short_name=%s base=%s directory=%s\n", entry->identity, entry->name, entry->shortName, entry->base,
 				       strrchr(entry->directory, '/') + 1);
 				printf("boost_short=%s hurt_short=%s\n",
 				       entry->shortVoices[0][0] ? "custom" : "fallback", entry->shortVoices[1][0] ? "custom" : "fallback");
+				for (int role = 0; role < NATIVE_CHARACTER_SHORT_VOICES + NATIVE_CHARACTER_XA_VOICES; role++)
+				{
+					bool queued = role >= NATIVE_CHARACTER_SHORT_VOICES;
+					int slot = queued ? role - NATIVE_CHARACTER_SHORT_VOICES : role;
+					const char *path = queued ? entry->xaVoices[slot] : entry->shortVoices[slot];
+					const char *extension = strrchr(path, '.');
+					if (!extension || SDL_strcasecmp(extension, ".sfx")) { continue; }
+					struct NativeCharacterVoiceSample sample = {0};
+					uint64_t hash = 0;
+					CTR_TEST_CHECK(NativeCharacterLibrary_ReadVoiceFile(path, &sample) && NativeHash_File(path, &hash),
+					               "a published voice effect is readable by the runtime");
+					printf("voice_hash %s %016llx\n", NativeCharacterLibrary_VoiceKey(slot, queued), (unsigned long long)hash);
+					free(sample.data);
+				}
 				int lines = 0;
 				for (int line = 0; line < NATIVE_CHARACTER_XA_VOICES; line++) { lines += entry->xaVoices[line][0] != '\0'; }
 				for (int detail = 0; detail < NATIVE_CHARACTER_MODEL_DETAILS; detail++)
@@ -1631,8 +2291,18 @@ int main(int argc, char **argv)
 					printf("%s=%s%s", NativeCharacterLibrary_ModelKey(detail), model != NULL ? strrchr(model, '/') + 1 : "fallback",
 					       detail + 1 < NATIVE_CHARACTER_MODEL_DETAILS ? " " : "\n");
 				}
-				PatchTest_PrintTextures(entry);
-				printf("icon=%s XA=%d\n", entry->iconPixels[0] && strstr(entry->iconPixels, "/icon/pixels.bin") != NULL ? "custom" : "fallback", lines);
+				const char *hi = NativeCharacterLibrary_ModelPath(entry, NATIVE_CHARACTER_MODEL_HI);
+				const char *med = NativeCharacterLibrary_ModelPath(entry, NATIVE_CHARACTER_MODEL_MED);
+				PatchTest_PrintTextures(hi);
+				if (med && hi && strcmp(med, hi)) { PatchTest_PrintTextures(med); }
+				const char *pose = NativeCharacterLibrary_ModelPath(entry, NATIVE_CHARACTER_MODEL_PODIUM_WIN);
+				if (pose) { PatchTest_PrintTextures(pose); }
+				if (entry->iconPixels[0])
+				{
+					unsigned short pixels[NATIVE_CHARACTER_ICON_WIDTH * NATIVE_CHARACTER_ICON_HEIGHT];
+					CTR_TEST_CHECK(NativeCharacterLibrary_ReadIcon(entry, pixels), "the runtime decodes the published portrait");
+				}
+				printf("icon=%s lines=%d\n", entry->iconPixels[0] && strstr(entry->iconPixels, "/icon/pixels.bin") != NULL ? "custom" : "fallback", lines);
 				if (argc == 5)
 				{
 					char expected[PATCH_PATH_BYTES];
@@ -1696,10 +2366,20 @@ int main(int argc, char **argv)
 		PatchTest_Disc(root);
 		PatchTest_RetailNames(root);
 		PatchTest_Collect(root);
+		PatchTest_AppendedMap(root);
+		PatchTest_RecordedMotion();
+		PatchTest_SharedRoad();
+		PatchTest_TaggedLev();
+		PatchTest_CompressedLev();
+		PatchTest_OverlayTitles();
+		PatchTest_OverlayProps();
+		PatchTest_WeightedMotion();
 		PatchTest_Appended(root);
 	PatchTest_InstalledCopies(root);
 		PatchTest_Adventure(root);
 		PatchTest_MemoryPack(root);
+		PatchTest_EmbeddedRacer(root);
+		PatchTest_Swap(root);
 		PatchTest_MixedCharacters(root);
 		PatchTest_Author(root);
 		PatchTest_Worker(root);

@@ -6,6 +6,10 @@
 /* LEV payload through Level.visMem; the following footer is not consumed. */
 enum { NATIVE_TRACK_LEV_HEADER_MIN_BYTES = 0x194 };
 
+/* Imported scenery can select a tick or a placement-specific animation at 0x28. */
+enum { NATIVE_TRACK_FRAME_TAG = 0x46520000, NATIVE_TRACK_CLIP_TAG = 0x464d0000,
+       NATIVE_TRACK_ANIM_LOOP = 0x10, NATIVE_TRACK_DRAW_HUGE = 0x08000000 };
+
 /* Bounds checks for the structures consumed by LOAD_DramFileCallback and
    LOAD_VramFileCallback. These do not certify gameplay compatibility. */
 int NativeTrackValidate_Lev(const void *data, size_t size);

@@ -1,6 +1,9 @@
 #include <common.h>
 #include <water_visibility.h>
+#include <platform/custom-tracks/native_track_library.h>
 #include "ScenePackets.h"
+#include "TrackMotion.h"
+#include "../RenderLevel/TrackSky.h"
 
 static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
 {
@@ -387,6 +390,7 @@ void MainFrame_GameLogic(struct GameTracker *gGT, struct GamepadSystem *gGamepad
 
 		if (!Chaos_IsTimeStopped())
 		{
+			TrackMotion_Tick(gGT);
 			BOTS_UpdateGlobals();
 		}
 		GhostTape_WriteMoves(0);
@@ -726,6 +730,11 @@ void MainFrame_VisMemFullFrame(struct GameTracker *gGT, struct Level *level)
 		struct QuadBlock *driverQuad = driver->underDriver;
 		struct PVS *driverPVS = NULL;
 
+		if ((level->configFlags & TRACK_SKY_VALID) && gGT->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE)
+		{
+			TrackSky_Update(gGT, level, driver);
+			TrackSky_InitObjects(level, driver, camDC);
+		}
 		if (driverQuad != NULL)
 		{
 			driverPVS = driverQuad->pvs;
@@ -782,7 +791,10 @@ void MainFrame_VisMemFullFrame(struct GameTracker *gGT, struct Level *level)
 			MainFrame_VisMemAddDriverPVS(gGT, playerIndex);
 		}
 
-		if ((camDC->cameraMode == 0) && ((camDC->flags & 0x2000) != 0) && (driverPVS != NULL) && (driverPVS->visInstSrc != NULL))
+		/* Some custom meshes have no camera-search surfaces. Follow the
+		 * driver's sector on every update until the camera finds its own. */
+		bool driverObjects = !camDC->ptrQuadBlock && NativeTrackRegistry_Get(NativeTrackLibrary_Current(), gGT->levelID);
+		if ((driverObjects || (camDC->cameraMode == 0 && (camDC->flags & 0x2000))) && driverPVS && driverPVS->visInstSrc)
 		{
 			camDC->visInstSrc = driverPVS->visInstSrc;
 		}

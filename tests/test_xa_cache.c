@@ -1,4 +1,5 @@
 #include <shared/ctr_test_scratch.h>
+#include <platform/custom-characters/native_character_voice.c>
 #include <platform/native_audio.c>
 #include <platform/native_task.c>
 
@@ -227,8 +228,112 @@ static void TestMusicClock(void)
 	s_audio.output.stream = NULL;
 }
 
-int main(void)
+static int TestXaPeak(int frames)
 {
+	int peak = 0;
+	for (int i = 0; i < frames; i++)
+	{
+		int left = 0, right = 0;
+		NativeMusicXa_Mix(&left, &right, NATIVE_AUDIO_SPU_FADE_FRAMES);
+		peak = SDL_max(peak, SDL_max(SDL_abs(left), SDL_abs(right)));
+	}
+	return peak;
+}
+
+static const u8 *testTracks[2];
+static size_t testSizes[2];
+
+static bool TestTrackResolver(const char *identity, unsigned char *streams[2], size_t sizes[2])
+{
+	if (strcmp(identity, "fixture")) { return false; }
+	for (int i = 0; i < 2; i++)
+	{
+		sizes[i] = testSizes[i];
+		if (!sizes[i]) { return false; }
+		streams[i] = malloc(sizes[i]);
+		if (!streams[i]) { return false; }
+		memcpy(streams[i], testTracks[i], sizes[i]);
+	}
+	return true;
+}
+
+static void TestTrackXa(const char *path, const char *last)
+{
+	CTR_TEST_SECTION("independent stereo track music");
+	unsigned char silent[TRACK_XA_SECTOR] = {1, 0, 0x64, 1, 1, 0, 0x64, 1};
+	size_t size = sizeof(silent), finalSize = sizeof(silent);
+	unsigned char *bytes = path ? SDL_LoadFile(path, &size) : silent;
+	unsigned char *final = last ? SDL_LoadFile(last, &finalSize) : silent;
+	if (!bytes || !size || !final || !finalSize) { CtrTest_Bail("missing stereo track fixture"); }
+	NativeMusicXa_SetResolver(TestTrackResolver);
+	testTracks[0] = bytes;
+	testTracks[1] = final;
+	testSizes[0] = size;
+	testSizes[1] = finalSize - 1;
+	CTR_TEST_CHECK(!NativeMusicXa_Load("fixture", 255), "truncated final lap is rejected");
+	testSizes[1] = 0;
+	CTR_TEST_CHECK(!NativeMusicXa_Load("fixture", 255), "both XA streams are required");
+	testSizes[1] = finalSize;
+	if (!NativeMusicXa_Load("fixture", 255)) { CtrTest_Bail("invalid stereo track fixture"); }
+	int trim = s_musicXa.trim;
+	CTR_TEST_CHECK(trim > 0 && trim <= MUSIC_XA_UNITY && (path || trim == MUSIC_XA_UNITY),
+	               "track gain never boosts quiet recordings");
+	s_audio.masterVolumeLeft = s_audio.masterVolumeRight = 0x3fff;
+	NativeMusicXa_Control(MUSIC_XA_START, 0);
+	for (int fast = 0; fast < 2; fast++)
+	{
+		NativeMusicXa_Control(MUSIC_XA_TEMPO, fast * 20);
+		int peak = TestXaPeak(NATIVE_AUDIO_SAMPLE_RATE * 3);
+		CTR_TEST_CHECK(s_musicXa.active && s_musicXa.fast == fast && s_musicXa.sector, "lap stream advances and loops");
+		if (path)
+		{
+			printf("fast=%d sectors=%u peak=%d trim=%d/%d\n", fast, (unsigned)s_musicCount[fast], peak, trim, MUSIC_XA_UNITY);
+			CTR_TEST_CHECK(peak > 0, "supplied track has audible samples");
+		}
+		NativeMusicXa_Control(MUSIC_XA_PAUSE, 0);
+		u32 phase = s_musicXa.phase;
+		CTR_TEST_CHECK(!TestXaPeak(128) && s_musicXa.phase == phase, "pause holds the stream");
+		NativeMusicXa_Control(MUSIC_XA_RESUME, 0);
+		NativeMusicXa_Control(MUSIC_XA_MASTER, 0);
+		CTR_TEST_CHECK(!TestXaPeak(128) && s_musicXa.phase != phase, "muted music keeps its position advancing");
+		NativeMusicXa_Control(MUSIC_XA_MASTER, 255);
+		CTR_TEST_CHECK(s_musicXa.trim == trim, "the same gain applies across laps and volume changes");
+	}
+	struct NativeAudioSnapshot *save = SDL_malloc(sizeof(*save));
+	if (!save || !NativeAudio_CaptureState(save, sizeof(*save))) { CtrTest_Bail("XA state capture"); }
+	NativeMusicXa_Control(MUSIC_XA_TEMPO, 0);
+	CTR_TEST_CHECK(NativeAudio_RestoreState(save, sizeof(*save)) && s_musicXa.fast && s_musicXa.phase == save->music.phase,
+	               "restore lap and exact XA playback position");
+	NativeMusicXa_Load(NULL, 0);
+	CTR_TEST_CHECK(NativeAudio_RestoreState(save, sizeof(*save)) && s_musicXa.fast && s_musicStream[1],
+	               "restore reopens the saved music after unload");
+	save->music.sector = UINT32_MAX;
+	CTR_TEST_CHECK(!NativeAudio_RestoreState(save, sizeof(*save)), "invalid XA sector rejected");
+	save->version = 5;
+	save->size = NativeAudio_V5StateSize();
+	CTR_TEST_CHECK(NativeAudio_RestoreState(save, save->size) && !s_musicStream[0], "legacy checkpoint detaches music");
+	if (!NativeMusicXa_Load("fixture", 255)) { CtrTest_Bail("XA reload"); }
+	NativeMusicXa_Control(MUSIC_XA_START, 0);
+	SDL_free(save);
+	NativeMusicXa_Control(MUSIC_XA_FADE_OUT, 8);
+	u32 sector = s_musicXa.sector;
+	int volume = s_musicXa.volume;
+	CTR_TEST_CHECK(!NativeMusicXa_TickFade() && s_musicXa.volume == volume - 8 && s_musicXa.sector == sector, "fade without rewinding");
+	int ends = 0;
+	for (int i = 0; i < 32; i++) { ends += NativeMusicXa_TickFade(); }
+	CTR_TEST_CHECK(ends == 1 && !s_musicXa.active, "fade completes once");
+	silent[4] ^= 1;
+	CTR_TEST_CHECK(!TrackXa_StereoSector(silent), "mismatched XA subheaders rejected");
+	NativeMusicXa_Load(NULL, 0);
+	CTR_TEST_CHECK(!NativeMusicXa_Control(MUSIC_XA_START, 0), "unloading restores sequenced music");
+	s_audio.masterVolumeLeft = s_audio.masterVolumeRight = 0;
+	if (path) { SDL_free(bytes); SDL_free(final); }
+}
+
+int main(int argc, char **argv)
+{
+	bool pair = argc == 4 && !strcmp(argv[1], "--music-pair");
+	TestTrackXa(pair ? argv[2] : NULL, pair ? argv[3] : NULL);
 	TestMusicClock();
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	g_config.voiceLanguage = NATIVE_LANGUAGE_ENGLISH;
@@ -286,6 +391,29 @@ int main(void)
 	               "refreshing the library invalidates the old clip even when its path is unchanged");
 	NativeAudio_LoadCharacterVoices(NULL, 0);
 	CTR_TEST_CHECK_EQ(NativeAudio_GetXATrackLength(NATIVE_XA_GAME, 0), 3, "the next roster drops the old custom clip and falls back");
+	CTR_TEST_SECTION("OtherFX samples used as queued character lines");
+	CtrTestScratch_Open(directory, sizeof(directory), "test_xa_cache", "voice.sfx");
+	NativeAudio_SetDeterministicRenderMode(1);
+	snprintf(s_path, sizeof(s_path), "%svoice.sfx", directory);
+	u8 sample[8 + 3 * NATIVE_AUDIO_ADPCM_BLOCK_BYTES] = {4, 224, 0xce, 5};
+	sample[8 + NATIVE_AUDIO_ADPCM_BLOCK_BYTES + 1] = ADPCM_LOOP_END;
+	sample[8 + NATIVE_AUDIO_ADPCM_BLOCK_BYTES + 2] = 0x21;
+	if (!SDL_SaveFile(s_path, sample, sizeof(sample))) { CtrTest_Bail("write sample fixture"); }
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 0, 100, 100) &&
+	               s_audio.xa.frameCount == 2 * NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK &&
+	               s_audio.xa.sampleRate == (0x5ce * 44100 >> 12), "a sample plays at its bank pitch up to its end flag");
+	NativeAudio_LoadCharacterVoices(paths, 2);
+	NativeAudio_FinishCharacterVoices(true);
+	CtrTestScratch_Remove("test_xa_cache", "voice.sfx");
+	CTR_TEST_CHECK(NativeAudio_PlayXATrack(NATIVE_XA_GAME, 0, 0x3fff, 0x3fff) &&
+	               NativeAudio_GetXAPcmSampleAtFrameNoLock(0, 28) == 4096 &&
+	               NativeAudio_GetXAPcmSampleAtFrameNoLock(1, 29) == 8192,
+	               "both channels decode the cached sample after the silent initial block");
+	s16 frames[256 * NATIVE_AUDIO_CHANNELS] = {0};
+	NativeAudio_RenderFrames(frames, 256);
+	bool audible = false;
+	for (size_t i = 0; i < SDL_arraysize(frames); i++) { audible |= frames[i] != 0; }
+	CTR_TEST_CHECK(audible, "a queued sampled voice reaches the stereo mix");
 	NativeAudio_Shutdown();
 	return CtrTest_Summary();
 }

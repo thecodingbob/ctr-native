@@ -1,3 +1,4 @@
+#include <platform/native_music_xa.h>
 #include <common.h>
 #include <platform/native_audio.h>
 
@@ -223,6 +224,7 @@ void howl_VolumeSet(s32 type, u8 vol)
 		}
 		Smart_EnterCriticalSection();
 		HOWL_VOLUME_MUSIC = vol;
+		NativeMusicXa_Control(MUSIC_XA_MASTER, vol);
 		UpdateChannelVol_Music_All();
 		break;
 	}

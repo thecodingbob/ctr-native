@@ -310,6 +310,21 @@ int main(void)
 	NativeFilter_EndBatch();
 	const int beforeSpillHit = uploads;
 	CTR_TEST_CHECK(NativeFilter_Lookup(0, r) == spill && uploads == beforeSpillHit, "a spill survives a change in batch order");
+	NativeFilter_EndBatch();
+	// Refresh the primary set. The first spill is now older than every primary entry.
+	for (int i = 0; i < FILTER_WAYS; i++)
+	{
+		r.bottom = (u8)i;
+		NativeFilter_Lookup(0, r);
+	}
+	NativeFilter_EndBatch();
+	CTR_TEST_CHECK(NativeFilter_Lookup(0, extra) >= 0, "a miss can replace a cold spill");
+	const int afterMiss = uploads;
+	for (int i = 0; i < FILTER_WAYS; i++)
+	{
+		r.bottom = (u8)i;
+		CTR_TEST_CHECK(NativeFilter_Lookup(0, r) >= 0 && uploads == afterMiss, "a colder spill protects the primary set");
+	}
 	NativeFilter_Shutdown();
 	// Force every region into one set and exhaust all available layers.
 	s_filterLayers = 2 * FILTER_WAYS;
@@ -356,6 +371,20 @@ int main(void)
 	CTR_TEST_CHECK(hud[0].format == FILTER_BASE_ONLY && uploads == 3, "HUD reuses world layers at base resolution");
 	NativeFilter_EndBatch();
 	NativeFilter_Shutdown();
+	CTR_TEST_SECTION("Shared level texture pages");
+	struct NativeLevelTexture pages[NATIVE_LEVEL_PAGES] = {0};
+	pages[8] = (FilterRegion){8, 1, TF_4_BIT, 0, 0, 255, 255};
+	nativeLevelFaces.pages = pages;
+	struct NativeLevelTriangle patch = {.page = 8, .clut = 1, .uv = {0x2112, 0x2213, 0x2614}};
+	CTR_TEST_CHECK(NativeFilter_Same(NativeFilter_CommandRegion(&patch), pages[8]), "free-form UVs share the page");
+	patch.clut++;
+	CTR_TEST_CHECK(NativeFilter_CommandRegion(&patch).left == 18, "different palettes keep separate bounds");
+	patch.clut--;
+	patch.format = TF_8_BIT;
+	CTR_TEST_CHECK(NativeFilter_CommandRegion(&patch).left == 18, "different formats keep separate bounds");
+	patch.format = TF_4_BIT;
+	NativeLevelFaces_Begin(&nativeLevelFaces);
+	CTR_TEST_CHECK(NativeFilter_CommandRegion(&patch).left == 18, "a new frame drops the page table");
 	CTR_TEST_SECTION("Animated level UVs");
 	nativeLevelFaces.water = (FilterRegion){0, 1, TF_4_BIT, 16, 32, 31, 47};
 	struct NativeLevelTriangle wave = {.clut = 1, .uv = {0x2112, 0x2213, 0x2614}};

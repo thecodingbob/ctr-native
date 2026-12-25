@@ -1,5 +1,6 @@
 #include <macros.h>
 #include <platform/native_audio.h>
+#include <platform/custom-characters/native_character_library.h>
 #include <platform/graphics/native_frame_clock.h>
 #include <platform/native_assets.h>
 #include <platform/native_task.h>
@@ -50,7 +51,7 @@
 // NOTE(aalhendi): Little-endian tag `CTRA` = CTR native Audio snapshot.
 #define NATIVE_AUDIO_STATE_MAGIC             0x41525443
 // v2: voices snapshot streaming decode state, not decoded-PCM indices -penta3
-#define NATIVE_AUDIO_STATE_VERSION           5
+#define NATIVE_AUDIO_STATE_VERSION           6
 #define NATIVE_AUDIO_CUSTOM_PATH_BYTES       1024
 #define NATIVE_AUDIO_ADSR_MIN                (-0x8000)
 #define NATIVE_AUDIO_ADSR_MAX                0x7fff
@@ -242,6 +243,8 @@ enum NativeAudioXaSourceKind
 // Temporary source used while building the selected track's compressed cache.
 struct NativeAudioXaSource
 {
+	u8 *sampleData;
+	int sampleRate;
 	const struct NativeAudioXaPreparedStream *cached;
 	const u8 *resident;
 	FILE *file;
@@ -351,6 +354,24 @@ struct NativeAudioXAState
 
 CTR_STATIC_ASSERT(NATIVE_AUDIO_SPU_FADE_FRAMES <= UINT16_MAX);
 
+enum { MUSIC_XA_UNITY = 256, MUSIC_XA_LEVEL_VOLUME = 190 };
+
+struct NativeMusicXaState
+{
+	char identity[NATIVE_AUDIO_CUSTOM_PATH_BYTES];
+	u32 fingerprint, sector, phase;
+	u8 active, paused, fast;
+	int volume, master, trim, fadeStep;
+	struct NativeAudioXaDecodeState decoder;
+	s16 samples[XA_SECTOR_MAX_SAMPLES];
+};
+
+static struct NativeMusicXaState s_musicXa;
+static u8 *s_musicStream[2];
+static u32 s_musicCount[2];
+static void NativeMusicXa_ClearStreams(void);
+static bool NativeMusicXa_PrepareRestore(const struct NativeMusicXaState *state);
+
 struct NativeAudioSnapshot
 {
 	u32 magic;
@@ -379,6 +400,7 @@ struct NativeAudioSnapshot
 	struct NativeAudioVoiceState voices[NATIVE_AUDIO_SPU_VOICE_COUNT];
 	struct NativeAudioXAState xa;
 	u8 spuSampleMem[NATIVE_AUDIO_SPU_MEMSIZE];
+	struct NativeMusicXaState music;
 };
 
 global_variable struct NativeAudioState s_audio;
@@ -1855,6 +1877,7 @@ internal int NativeAudio_DecodeXASectorStereo(const u8 *sector, int sectorBase, 
 
 internal void NativeAudio_XaSourceClose(struct NativeAudioXaSource *src)
 {
+	free(src->sampleData);
 	if (src->file != NULL)
 	{
 		fclose(src->file);
@@ -1954,10 +1977,39 @@ internal int NativeAudio_XaSourceReadSectors(struct NativeAudioXaSource *src, in
 internal int NativeAudio_FindCachedCharacter(const char *path, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source);
 internal int NativeAudio_FindCachedVoice(int language, int category, int track, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source);
 
-/* Imported clips are local raw XA sectors, isolated from the retail stream. */
+/* A voice role can also refer to an OtherFX sample. Keep its original SPU
+   blocks and pitch, and report duration in the same sector units as XA. */
+static int NativeAudio_OpenCharacterSample(const char *path, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source)
+{
+	enum { SECTORS_PER_SECOND = 150 };
+	struct NativeCharacterVoiceSample sample;
+	if (!NativeCharacterLibrary_ReadVoiceFile(path, &sample)) { return 0; }
+	if (!sample.pitch || sample.pitch > NATIVE_AUDIO_PITCH_STEP_MAX)
+	{
+		free(sample.data);
+		return 0;
+	}
+	for (size_t i = 0; i < sample.size; i += NATIVE_AUDIO_ADPCM_BLOCK_BYTES)
+	{
+		if (sample.data[i + 1] & ADPCM_LOOP_END)
+		{
+			sample.size = i + NATIVE_AUDIO_ADPCM_BLOCK_BYTES;
+			break;
+		}
+	}
+	source->sampleData = sample.data;
+	source->totalSectors = (int)(sample.size / NATIVE_AUDIO_ADPCM_BLOCK_BYTES);
+	source->sampleRate = (int)(((u32)sample.pitch * NATIVE_AUDIO_SAMPLE_RATE) >> NATIVE_AUDIO_PITCH_SAMPLE_SHIFT);
+	int frames = source->totalSectors * NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK;
+	*info = (struct NativeAudioXaTrackInfo){.numSectors = (frames * SECTORS_PER_SECOND + source->sampleRate - 1) / source->sampleRate};
+	return 1;
+}
+
 internal int NativeAudio_OpenCharacterFile(const char *path, struct NativeAudioXaTrackInfo *info, struct NativeAudioXaSource *source)
 {
 	memset(source, 0, sizeof(*source));
+	const char *extension = strrchr(path, '.');
+	if (extension && SDL_strcasecmp(extension, ".sfx") == 0) { return NativeAudio_OpenCharacterSample(path, info, source); }
 	source->file = fopen(path, "rb");
 	if (source->file == NULL) { return 0; }
 	long size;
@@ -2068,6 +2120,18 @@ internal int NativeAudio_PrepareXAStream(struct NativeAudioXaSource *src, int ch
 		prepared->sectors = malloc(bytes);
 		if (prepared->sectors == NULL) { return 0; }
 		memcpy(prepared->sectors, src->cached->sectors, bytes);
+		return 1;
+	}
+
+	if (src->sampleData)
+	{
+		prepared->sectors = src->sampleData;
+		src->sampleData = NULL;
+		prepared->sectorSize = NATIVE_AUDIO_ADPCM_BLOCK_BYTES;
+		prepared->sectorCount = src->totalSectors;
+		prepared->frameCount = src->totalSectors * NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK;
+		prepared->sampleRate = src->sampleRate;
+		prepared->numChannels = 1;
 		return 1;
 	}
 
@@ -2233,7 +2297,15 @@ internal int NativeAudio_XaStreamDecodeNextSectorNoLock(void)
 	}
 	else
 	{
-		if (!NativeAudio_DecodeXASectorMono(src, xs->sectorBase, &xs->adpcm, &tmp))
+		if (xs->sectorSize == NATIVE_AUDIO_ADPCM_BLOCK_BYTES)
+		{
+			for (int i = 0; i < NATIVE_AUDIO_ADPCM_SAMPLES_PER_BLOCK; i++)
+			{
+				int nibble = (src[2 + i / 2] >> (4 * (i % 2))) & 15;
+				tmp.samples[tmp.count++] = (s16)NativeAudio_DecodeAdpcmNibble(src[0], nibble, &xs->adpcm.old[0], &xs->adpcm.older[0]);
+			}
+		}
+		else if (!NativeAudio_DecodeXASectorMono(src, xs->sectorBase, &xs->adpcm, &tmp))
 		{
 			return 0;
 		}
@@ -2604,6 +2676,11 @@ internal int NativeAudio_ShouldReportOutputStatsNoLock(int *underrunFrames, int 
 }
 #endif
 
+int NativeAudio_V5StateSize(void)
+{
+	return offsetof(struct NativeAudioSnapshot, music);
+}
+
 int NativeAudio_GetStateSize(void)
 {
 	return (int)sizeof(struct NativeAudioSnapshot);
@@ -2647,6 +2724,7 @@ int NativeAudio_CaptureState(void *dst, int dstSize)
 		NativeAudio_CopyVoiceToState(&snapshot->voices[i], &s_audio.voices[i]);
 	}
 	NativeAudio_CopyXAToState(&snapshot->xa, &s_audio.xa);
+	snapshot->music = s_musicXa;
 	memcpy(snapshot->spuSampleMem, s_audio.spu.memory, sizeof(snapshot->spuSampleMem));
 
 	NativeAudio_UnlockOutput();
@@ -2665,11 +2743,15 @@ int NativeAudio_RestoreState(const void *src, int srcSize)
 	memset(&xaSource, 0, sizeof(xaSource));
 	memset(&xaPrepared, 0, sizeof(xaPrepared));
 
-	if ((src == NULL) || (srcSize < (int)sizeof(*snapshot)))
+	if (!src || srcSize < NativeAudio_V5StateSize())
 	{
 		return 0;
 	}
-	if ((snapshot->magic != NATIVE_AUDIO_STATE_MAGIC) || (snapshot->version != NATIVE_AUDIO_STATE_VERSION) || (snapshot->size != sizeof(*snapshot)))
+	static const struct NativeMusicXaState noMusic = {0};
+	bool legacy = snapshot->version == 5 && snapshot->size == (u32)NativeAudio_V5StateSize();
+	const struct NativeMusicXaState *music = legacy ? &noMusic : &snapshot->music;
+	if (snapshot->magic != NATIVE_AUDIO_STATE_MAGIC || snapshot->size > (u32)srcSize ||
+	    (!legacy && (snapshot->version != NATIVE_AUDIO_STATE_VERSION || snapshot->size != sizeof(*snapshot))))
 	{
 		return 0;
 	}
@@ -2726,7 +2808,14 @@ int NativeAudio_RestoreState(const void *src, int srcSize)
 		NativeAudio_XaSourceClose(&xaSource);
 	}
 
+	if (!NativeMusicXa_PrepareRestore(music))
+	{
+		NativeAudio_XaPreparedStreamClose(&xaPrepared);
+		return 0;
+	}
 	NativeAudio_LockOutput();
+	s_musicXa = *music;
+	if (!s_musicXa.identity[0]) { NativeMusicXa_ClearStreams(); }
 
 	NativeAudio_CloseXANoLock();
 
@@ -2837,6 +2926,8 @@ b32 NativeAudio_IsSpuSilent(void)
 	return silent;
 }
 
+#include "native_music_xa.c"
+
 internal void NativeAudio_MixFrame(s16 *outLeft, s16 *outRight)
 {
 	int mixLeft = 0;
@@ -2884,6 +2975,7 @@ internal void NativeAudio_MixFrame(s16 *outLeft, s16 *outRight)
 
 	if (!s_audio.muted)
 	{
+		NativeMusicXa_Mix(&mixLeft, &mixRight, spuLevel);
 		for (i = 0; i < NATIVE_AUDIO_SPU_VOICE_COUNT; i++)
 		{
 			struct NativeAudioVoice *voice = &s_audio.voices[i];
@@ -3178,6 +3270,7 @@ void NativeAudio_Shutdown(void)
 		s_audio.output.device = 0;
 	}
 
+	NativeMusicXa_Load(NULL, 0);
 	NativeAudio_CloseXANoLock();
 	if (s_audioSubsystemInitialized)
 	{

@@ -1,3 +1,4 @@
+#include <platform/native_music_xa.h>
 #include <common.h>
 
 int CseqMusic_Start(u16 songID, s32 deltaBPM, struct SongSet *songSet, int songSetActiveBits, b32 boolLoopAtEnd)
@@ -10,6 +11,7 @@ int CseqMusic_Start(u16 songID, s32 deltaBPM, struct SongSet *songSet, int songS
 	{
 		return started;
 	}
+	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_START, deltaBPM)) { return 1; }
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return started;
@@ -50,6 +52,7 @@ void CseqMusic_Pause()
 	{
 		return;
 	}
+	NativeMusicXa_Control(MUSIC_XA_PAUSE, 0);
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;
@@ -82,6 +85,7 @@ void CseqMusic_Resume()
 	{
 		return;
 	}
+	NativeMusicXa_Control(MUSIC_XA_RESUME, 0);
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;
@@ -117,6 +121,7 @@ void CseqMusic_ChangeVolume(u16 songID, int newVol, int newStep)
 	{
 		return;
 	}
+	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_VOLUME, newVol)) { return; }
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;
@@ -154,6 +159,7 @@ void CseqMusic_Restart(u16 songID, int newStep)
 	{
 		return;
 	}
+	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_FADE_OUT, step)) { return; }
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;
@@ -192,6 +198,7 @@ void CseqMusic_ChangeTempo(u16 songID, s32 deltaBPM)
 	{
 		return;
 	}
+	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_TEMPO, deltaBPM)) { return; }
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;
@@ -263,6 +270,7 @@ void CseqMusic_Stop(u16 songID)
 	{
 		return;
 	}
+	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_STOP, 0)) { return; }
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;
@@ -297,6 +305,7 @@ void CseqMusic_StopAll()
 	{
 		return;
 	}
+	NativeMusicXa_Control(MUSIC_XA_STOP, 0);
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;

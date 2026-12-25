@@ -1,3 +1,5 @@
+#include <platform/native_music_xa.h>
+#include <platform/custom-tracks/native_track_xa.h>
 /* Saphi SCA bank loading, adapted from ctr-native-ap HOWL_CustomMusic.c. */
 #include <platform/custom-tracks/native_track_file.h>
 #include <platform/native_log.h>
@@ -9,7 +11,7 @@ enum { CUSTOM_SCA_SECTOR = 2048, CUSTOM_SCA_LIMIT = 1024 * 1024,
        CUSTOM_SCA_MAX_SAMPLES = 1023, CUSTOM_SCA_MAX_SONG = 65536,
        CUSTOM_SCA_SECTOR_BASE = 0x10000000, CUSTOM_SCA_MAX_PLAYERS = 4 };
 
-static unsigned char *s_scaBytes;
+static unsigned char *s_musicBytes;
 static const unsigned char *s_scaBank, *s_scaSong, *s_scaSizes;
 static size_t s_scaBankSize, s_scaSongSize;
 static u16 s_scaIDs[CUSTOM_SCA_MAX_SAMPLES], s_scaOldSizes[CUSTOM_SCA_MAX_SAMPLES];
@@ -39,8 +41,9 @@ static void CustomSca_Reset(void)
 		s_scaCount--;
 		sdata->howl_spuAddrs[s_scaIDs[s_scaCount]].spuSize = s_scaOldSizes[s_scaCount];
 	}
-	free(s_scaBytes);
-	s_scaBytes = NULL;
+	NativeMusicXa_Load(NULL, 0);
+	free(s_musicBytes);
+	s_musicBytes = NULL;
 	s_scaBank = NULL;
 	s_scaSong = NULL;
 	s_scaSizes = NULL;
@@ -52,7 +55,7 @@ static int CustomSca_Parse(size_t size, unsigned int slots, unsigned int *countO
 {
 	const unsigned char *bank = NULL, *song = NULL, *sizes = NULL;
 	size_t bankSize = 0, songSize = 0, sizesSize = 0, pos = 4;
-	if (size < 4 || memcmp(s_scaBytes, "SCA\1", 4) != 0)
+	if (size < 4 || memcmp(s_musicBytes, "SCA\1", 4) != 0)
 	{
 		return 0;
 	}
@@ -62,7 +65,7 @@ static int CustomSca_Parse(size_t size, unsigned int slots, unsigned int *countO
 		{
 			return 0;
 		}
-		const unsigned char *tag = s_scaBytes + pos;
+		const unsigned char *tag = s_musicBytes + pos;
 		size_t chunk = CustomSca_U32(tag + 4);
 		if (chunk > size - pos - 8)
 		{
@@ -120,18 +123,41 @@ static int CustomSca_Parse(size_t size, unsigned int slots, unsigned int *countO
 	return 1;
 }
 
-static int CustomSca_LoadBankFrom(struct Bank *bank, const struct NativeTrackRegistry *registry, int level)
+static unsigned char *CustomMusic_Read(const struct NativeTrackRegistry *registry, int level,
+    enum NativeTrackFileRole role, size_t limit, size_t *size)
 {
-	struct NativeTrackFile *file = NativeTrackFile_Open(registry, level, NATIVE_TRACK_FILE_SCA);
-	if (file == NULL) { return 0; }
-	size_t size = NativeTrackFile_Size(file), padded = NativeTrackFile_SectorBytes(file);
-	if (size > CUSTOM_SCA_LIMIT || (s_scaBytes = malloc(padded)) == NULL || !NativeTrackFile_Read(file, s_scaBytes, padded))
+	struct NativeTrackFile *file = NativeTrackFile_Open(registry, level, role);
+	if (!file) { return NULL; }
+	*size = NativeTrackFile_Size(file);
+	size_t padded = NativeTrackFile_SectorBytes(file);
+	unsigned char *bytes = *size && *size <= limit ? malloc(padded) : NULL;
+	if (bytes && !NativeTrackFile_Read(file, bytes, padded))
 	{
-		NativeTrackFile_Close(file);
-		CustomSca_Reset();
-		return 0;
+		free(bytes);
+		bytes = NULL;
 	}
 	NativeTrackFile_Close(file);
+	return bytes;
+}
+
+static int CustomSca_LoadBankFrom(struct Bank *bank, const struct NativeTrackRegistry *registry, int level)
+{
+	const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(registry, level);
+	if (!track || !track->musicPath) { return 0; }
+	if (track->finalLapPath)
+	{
+		if (!NativeMusicXa_Load(track->identity, sdata->vol_Music))
+		{
+			CustomSca_Reset();
+			return 0;
+		}
+		if (!Bank_Load(data.levBank_FX[CRASH_COVE], bank)) { CustomSca_Reset(); return 0; }
+		Platform_Log("[CUSTOM MUSIC] Loaded stereo XA pair\n");
+		return 1;
+	}
+	size_t size = 0;
+	s_musicBytes = CustomMusic_Read(registry, level, NATIVE_TRACK_FILE_MUSIC, CUSTOM_SCA_LIMIT, &size);
+	if (!s_musicBytes) { return 0; }
 	unsigned int count, units;
 	if (!CustomSca_Parse(size, sdata->ptrHowlHeader->numSpuAddrs, &count, &units))
 	{

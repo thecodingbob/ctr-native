@@ -1,6 +1,9 @@
 #include <common.h>
 #include <game/custom-characters/character_policy.h>
 #include <platform/native_audio.h>
+#include <platform/native_music_xa.h>
+
+static bool CustomMusic_ResolveXa(const char *identity, unsigned char *streams[2], size_t sizes[2]);
 
 u32 howl_InstrumentPitch(int basePitch, int pitchIndex, u32 distort)
 {
@@ -30,6 +33,7 @@ int howl_InitGlobals(char *filename)
 	}
 
 	NativeAudio_SetXaOverrideResolver(CustomCharacter_ResolveXAVoice);
+	NativeMusicXa_SetResolver(CustomMusic_ResolveXa);
 
 	sdata->vol_FX = CONFIG_AUDIO_DEFAULT_FX_VOLUME;
 	sdata->vol_Music = CONFIG_AUDIO_DEFAULT_MUSIC_VOLUME;

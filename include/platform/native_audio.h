@@ -62,6 +62,7 @@ void NativeAudio_Shutdown(void);
 void NativeAudio_GetOutputStats(int *underrunFrames, int *overflowFrames, int *queuedFrames);
 #endif
 int NativeAudio_GetStateSize(void);
+int NativeAudio_V5StateSize(void);
 int NativeAudio_CaptureState(void *dst, int dstSize);
 int NativeAudio_RestoreState(const void *src, int srcSize);
 

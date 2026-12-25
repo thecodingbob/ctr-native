@@ -45,7 +45,7 @@ int main(void)
 	CTR_TEST_CHECK(wrongRole != NULL && !NativeTrackFile_Read(wrongRole, bytes, sizeof(bytes)),
 	               "LEV bytes are refused when requested as a VRM");
 	NativeTrackFile_Close(wrongRole);
-	CTR_TEST_CHECK(NativeTrackFile_Open(registry, id, NATIVE_TRACK_FILE_SCA) == NULL, "missing optional audio cannot be opened");
+	CTR_TEST_CHECK(NativeTrackFile_Open(registry, id, NATIVE_TRACK_FILE_MUSIC) == NULL, "missing optional audio cannot be opened");
 	CTR_TEST_CHECK(NativeTrackFile_Open(registry, 6, NATIVE_TRACK_FILE_LEV) == NULL, "a retail ID cannot resolve a custom file");
 	NativeTrackFile_Close(file);
 	fixture = fopen(path, "wb");

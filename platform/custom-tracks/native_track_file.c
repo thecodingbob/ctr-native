@@ -22,7 +22,8 @@ struct NativeTrackFile *NativeTrackFile_Open(const struct NativeTrackRegistry *r
 	{
 	case NATIVE_TRACK_FILE_LEV: path = metadata->levPath; break;
 	case NATIVE_TRACK_FILE_VRM: path = metadata->vrmPath; break;
-	case NATIVE_TRACK_FILE_SCA: path = metadata->scaPath; break;
+	case NATIVE_TRACK_FILE_FINAL_LAP: path = metadata->finalLapPath; break;
+	case NATIVE_TRACK_FILE_MUSIC: path = metadata->musicPath; break;
 	default: return NULL;
 	}
 	struct NativeExternalFile *source = NativeExternalFile_Open(path);

@@ -691,8 +691,10 @@ static void TextureFixture_Upload(int x, int y, int width, int height, const uin
 /* The colour a layout gives a texel, read from the fixture's VRAM image. */
 static unsigned int TextureFixture_Color(const uint16_t *vram, unsigned int page, unsigned int clut, unsigned int u, unsigned int v)
 {
-	unsigned int x = (page & 15) * 64 + u / 4, y = ((page & 16) != 0 ? 256 : 0) + ((page & 0x800) != 0 ? 512 : 0) + v;
-	unsigned int index = (vram[(size_t)y * 1024 + x] >> ((u & 3) * 4)) & 15;
+	unsigned int bits = (page & 0x80) ? 8 : 4;
+	unsigned int perWord = 16 / bits;
+	unsigned int x = (page & 15) * 64 + u / perWord, y = ((page & 16) != 0 ? 256 : 0) + ((page & 0x800) != 0 ? 512 : 0) + v;
+	unsigned int index = (vram[(size_t)y * 1024 + x] >> ((u % perWord) * bits)) & ((1u << bits) - 1);
 	return vram[(size_t)(clut >> 6) * 1024 + (clut & 63) * 16 + index];
 }
 
@@ -716,7 +718,7 @@ static void CharacterImportTest_Textures(const char *root)
 	SDL_CreateDirectory(path);
 	static unsigned char vrm[4096], model[4096];
 	const unsigned int retailRects[1][4] = {{896, 0, 4, 4}};
-	const unsigned int patchedRects[3][4] = {{896, 0, 4, 4}, {128, 0, 8, 16}, {0, PALETTE_Y, 16, 1}};
+	const unsigned int patchedRects[3][4] = {{896, 0, 4, 4}, {128, 0, 16, 16}, {0, PALETTE_Y, 256, 1}};
 	CharacterImport_Path(path, work, "original/packs/shared.vrm");
 	CtrTest_WriteFile(path, vrm, TextureFixture_Vrm(vrm, retailRects, 1));
 	CharacterImport_Path(path, work, "patched/packs/shared.vrm");
@@ -724,7 +726,7 @@ static void CharacterImportTest_Textures(const char *root)
 	const unsigned int clut = PALETTE_Y << 6;
 	const struct TextureFixtureLayout layouts[LAYOUTS] = {
 		{{0, 31, 0, 31}, {0, 0, 7, 7}, PAGE, clut},
-		{{16, 31, 16, 31}, {8, 8, 15, 15}, PAGE, clut | 0},
+		{{16, 31, 16, 31}, {8, 8, 15, 15}, PAGE | 0x80, clut},
 		{{0, 3, 0, 3}, {0, 0, 3, 3}, 5, clut}, /* reads texels no file has: left alone */
 	};
 	char models[NATIVE_CHARACTER_PATH_BYTES];
@@ -775,7 +777,9 @@ static void CharacterImportTest_Textures(const char *root)
 	{
 		const unsigned char *layout = first + offsets[l];
 		unsigned int page = layout[6] | layout[7] << 8, newClut = layout[2] | layout[3] << 8;
-		same = (page & 0x800) != 0 && (page & 0x1000) == 0 && (newClut >> 6) >= 768 && (newClut & 63) >= 60;
+		same = (page & 0x800) != 0 && (page & 0x1000) == 0 && (newClut >> TEXTURE_CLUT_Y_SHIFT) >= NATIVE_VRAM_EXTENSION_PALETTE_Y &&
+		       (newClut & TEXTURE_CLUT_X_MASK) * NATIVE_VRAM_EXTENSION_PALETTE_WORDS >= NATIVE_VRAM_EXTENSION_PALETTE_X &&
+		       (page & NATIVE_VRAM_EXTENSION_8BIT) == (layouts[l].page & NATIVE_VRAM_EXTENSION_8BIT);
 		/* Every vertex moved by the same offset, and every texel between them keeps its colour. */
 		int du = (int)TextureFixture_Corner(layout, 0, false) - layouts[l].u[0], dv = (int)TextureFixture_Corner(layout, 0, true) - layouts[l].v[0];
 		for (int corner = 1; corner < 4; corner++)
@@ -789,7 +793,7 @@ static void CharacterImportTest_Textures(const char *root)
 			for (unsigned int v = minV; same && v <= maxV; v++)
 			{
 				same = TextureFixture_Color(s_textureVram, page, newClut, (unsigned int)((int)u + du), (unsigned int)((int)v + dv)) ==
-				       TextureFixture_Color(source, PAGE, clut, u, v);
+				       TextureFixture_Color(source, layouts[l].page, clut, u, v);
 			}
 		}
 	}

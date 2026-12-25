@@ -159,7 +159,7 @@ static unsigned char *MemoryPack_ModelFile(const unsigned char *image, size_t si
 }
 
 /* A model starts with its name, the no-ID marker, a header count and a pointer into the pack. */
-static bool MemoryPack_ModelAt(const unsigned char *pack, size_t size, size_t offset)
+static bool MemoryPack_ModelAt(const unsigned char *pack, size_t size, size_t offset, uint32_t base)
 {
 	if (offset + MEMORY_PACK_HEADERS + sizeof(uint32_t) > size) { return false; }
 	const unsigned char *name = pack + offset;
@@ -173,23 +173,35 @@ static bool MemoryPack_ModelAt(const unsigned char *pack, size_t size, size_t of
 	uint32_t pointer = NativeBytes_ReadLE32(pack + offset + MEMORY_PACK_HEADERS);
 	return NativeBytes_ReadLE16(pack + offset + MEMORY_PACK_ID) == MEMORY_PACK_NO_ID &&
 	       NativeBytes_ReadLE16(pack + offset + MEMORY_PACK_HEADER_COUNT) != 0 &&
-	       pointer >= MEMORY_PACK_BASE + offset && pointer - MEMORY_PACK_BASE < size &&
+	       pointer >= base && pointer - base < size - offset &&
 	       SDL_strcasecmp((const char *)name, MEMORY_PACK_PLACEHOLDER) != 0;
+}
+
+static bool MemoryPack_IsPack(const unsigned char *pack, size_t size)
+{
+	return pack && size > MEMORY_PACK_FIRST_MODEL && !memcmp(pack, MEMORY_PACK_MAGIC, sizeof(MEMORY_PACK_MAGIC) - 1);
+}
+
+static size_t MemoryPack_Scan(const unsigned char *pack, size_t size, size_t *starts)
+{
+	if (!MemoryPack_IsPack(pack, size)) { return 0; }
+	size_t found = 0;
+	for (size_t at = MEMORY_PACK_FIRST_MODEL; at < size && found < MEMORY_PACK_MAX_MODELS; at += MEMORY_PACK_ALIGNMENT)
+	{
+		if (MemoryPack_ModelAt(pack, size, at, MEMORY_PACK_BASE + (uint32_t)at)) { starts[found++] = at; }
+	}
+	starts[found] = size;
+	return found;
 }
 
 /* Writes each model of an MP29 entry as <entry>-<n>.ctr; models up to the next one's start. */
 static bool MemoryPack_ExtractModels(const unsigned char *pack, size_t size, unsigned int entry, const char *directory)
 {
-	if (size <= MEMORY_PACK_FIRST_MODEL || memcmp(pack, MEMORY_PACK_MAGIC, sizeof(MEMORY_PACK_MAGIC) - 1) != 0) { return true; }
-	size_t starts[MEMORY_PACK_MAX_MODELS];
-	size_t found = 0;
-	for (size_t at = MEMORY_PACK_FIRST_MODEL; at < size && found < MEMORY_PACK_MAX_MODELS; at += MEMORY_PACK_ALIGNMENT)
-	{
-		if (MemoryPack_ModelAt(pack, size, at)) { starts[found++] = at; }
-	}
+	size_t starts[MEMORY_PACK_MAX_MODELS + 1];
+	size_t found = MemoryPack_Scan(pack, size, starts);
 	for (size_t i = 0; i < found; i++)
 	{
-		size_t end = i + 1 < found ? starts[i + 1] : size;
+		size_t end = starts[i + 1];
 		size_t fileSize = 0;
 		unsigned char *file = MemoryPack_ModelFile(pack + starts[i], end - starts[i], MEMORY_PACK_BASE + (uint32_t)starts[i], &fileSize);
 		if (file == NULL) { continue; }

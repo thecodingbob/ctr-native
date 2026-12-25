@@ -310,7 +310,7 @@ static int CustomTracks_MusicChoice(const struct NativeTrackRegistry *registry, 
 {
 	(void)registry;
 	int retail = NativeTrackLibrary_Music(track);
-	*custom = retail < 0 && track->scaPath != NULL;
+	*custom = retail < 0 && track->musicPath != NULL;
 	if (!*custom) { return retail >= 0 ? retail : CRASH_COVE; }
 	return 0;
 }
@@ -423,7 +423,7 @@ static void CustomTracks_Detail(struct RectMenu *menu, struct GamepadBuffer *pad
 			int custom, choice = CustomTracks_MusicChoice(registry, track, &custom);
 			if (menu->rowSelected == TRACK_REVIEW_MUSIC_SOURCE)
 			{
-				if (track->scaPath == NULL) { goto draw; }
+				if (track->musicPath == NULL) { goto draw; }
 				custom = !custom;
 				choice = custom ? 0 : CRASH_COVE;
 			}

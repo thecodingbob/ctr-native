@@ -2,6 +2,7 @@
 #include "../Autosave.h"
 #include <game/adventure-rules/AdventureSession.h>
 #include <platform/custom-tracks/native_track_library.h>
+#include <platform/custom-tracks/native_track_motion.h>
 #include <platform/graphics/native_draw_distance.h>
 
 // MainInit_Drivers spawns one driver per racer counted here.
@@ -545,6 +546,7 @@ void MainInit_FinalizeInit(struct GameTracker *gGT)
 		gGT->demoCountdownTimer = 900;
 	}
 
+	if (gGT->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE && lev1->motionTag == NATIVE_TRACK_MOTION_TAG) { lev1->motionTick = 0; }
 	// copy InstDef to InstancePool
 	INSTANCE_LevInitAll(lev1->ptrInstDefs, lev1->numInstances);
 

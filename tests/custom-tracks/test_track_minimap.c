@@ -157,7 +157,7 @@ static void TestProjection(const struct NativeTrackMinimap *generated)
 	CTR_TEST_CHECK(Pixel(generated, px, py), "a kart on the route is shown on the drawn route");
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	static struct NativeTrackMinimap maps[NATIVE_TRACK_MINIMAP_STYLES], plain[NATIVE_TRACK_MINIMAP_STYLES], read;
 	char root[700], saved[800], broken[800];
@@ -226,6 +226,19 @@ int main(void)
 	SDL_RemovePath(generated);
 	SDL_RemovePath(levPath);
 	SDL_RemovePath(broken);
+	if (argc == 3)
+	{
+		CTR_TEST_SECTION("generated fallback for a supplied LEV and VRM");
+		struct NativeTrackMetadata supplied = {.levPath = argv[1], .vrmPath = argv[2]};
+		s_shownChoice = -1;
+		CTR_TEST_CHECK(NativeTrackMinimap_Prepare(&supplied, IsSlow) && s_shownChoice == NATIVE_TRACK_MAP_DETAILED,
+		               "an unusable embedded map selects the generated track surface");
+		supplied.minimap = NATIVE_TRACK_MAP_DETAILED;
+		CTR_TEST_CHECK(NativeTrackMinimap_LoadChosen(&supplied, &image) &&
+		               NativeTrackMinimap_Load(&supplied, NATIVE_TRACK_MAP_SIMPLE, &image),
+		               "both generated styles can be loaded");
+		SDL_RemovePath(generated);
+	}
 	CtrTestScratch_Remove("test-track-minimap", NULL);
 	return CtrTest_Summary();
 }

@@ -8,16 +8,17 @@ the [custom content reference](CUSTOM_CONTENT.md).
 ## Library and identity
 
 `platform/custom-tracks/native_track_library.c` scans immediate subdirectories of
-`assets/tracks/`. Each track requires `track.lev` and `track.vrm`; `track.sca`,
+`assets/tracks/`. Each track requires `track.lev` and `track.vrm`. Local music (`track.sca` or the pair
+`track.xa` and `track-final.xa`),
 `preview.png` or `preview.jpg`, `minimap.bin` and `track.ini` are optional. Missing metadata falls back to the
 directory name for the title and `local:<directory name>` for the identity.
 The manifest accepts `id`, `title`, `author`, `music`, `relic_sapphire`,
 `relic_gold`, `relic_platinum` and `trackrom_lod` (`on`/`off`, absent for Auto;
 the older `high_detail` is read as an alias) and `minimap`
 (`original`, `detailed` or `simple`; absent or unrecognised means `original`) once each; unknown or duplicate keys
-are rejected. `music` is `custom` for the track's local SCA or
+are rejected. `music` is `custom` for the track's local music or
 `retail:<level ID>` for one of the 18 retail music selections. Missing or invalid
-selections fall back to the local SCA when present, otherwise Crash Cove; invalid
+selections fall back to local music when present, otherwise Crash Cove; invalid
 explicit selections are corrected when the registry is published. Mode hints
 and selection eligibility are determined by the application. Identities must
 be unique. `.ctr-disabled` marks a disabled track.
@@ -78,6 +79,8 @@ because the staged folder cannot be moved while a helper is using it.
 
 `platform/custom-tracks/native_track_minimap.c` generates, stores and loads
 minimaps; `native_track_map.c` decodes a track's own map from its LEV and VRM.
+A decoded map needs both visible and transparent pixels. An empty image or
+an opaque rectangle triggers the generated fallback on import.
 Neither track file is modified, so record identities are unaffected.
 
 The generator reads the ground quadblocks and restart point links. The game
@@ -129,11 +132,88 @@ and slot assumptions. When no level can be established, music is skipped rather
 than taken from an unrelated slot. A last strategy, `TrackAttempt_AppendedEntries`,
 covers patches that add entries after the retail ones and load them with code of
 their own: each appended entry is classified by content (a valid VRM, or a LEV
-that is not a racer model and whose quadblock texture pointers are retail-shaped:
-more than a quarter of them misaligned marks a level for a modified renderer), and
-a LEV takes the unclaimed VRM before or after it.
-Such tracks have no source for a title or music, a LEV without an adjacent VRM is skipped, and
-tracks loaded from disc files other than the BIGFILE are not found. When a patch
+that is not a racer model), and a LEV takes the unclaimed VRM before or after it.
+In a regular sorted relocation table, mid-detail texture references tagged
+with bit 1 point to a single layout. The importer expands each distinct layout
+into four distance slots, preserving animated references (bit 0) and low-detail
+textures. It rejects unmapped references and incomplete single layouts.
+For these levels, a shared uncompressed face mask may leave a whole checkpoint
+without visible road. The importer enables textured ground at such checkpoints,
+excluding triggers, walls and kill planes. It leaves per-area masks untouched.
+
+For empty instance lists with consecutive RM18, RM20 and RM21 data, the
+importer binds the versioned model keys to the recorded transforms. It
+converts half-rate quaternion samples to matrices, keeps the kart-relative
+poses, and pairs the two actor clips with their recorded frame selectors.
+Negative frame numbers hide the model. The RM21 sequence cycles through
+its takes with a 90-tick interval. A unique ordered route can also supply
+the floating guide. These are visual instances only.
+
+The resulting LEV uses ordinary InstDefs and the existing model, clip and
+visibility machinery. The extension at 0x154 describes one motion channel
+per definition. The loader checks channel ranges before playback. The
+simulation updates the transforms once per tick, relative to player one
+for the follower and guide, with no overlay code executed at runtime.
+
+For a single track queued directly as a VRM followed by the preceding LEV,
+the importer looks for a menu title next to the boss mode label and checks
+it against the executable, allowing the latter to omit apostrophes.
+It can use a unique replacement circuit sequence and instrument bank from
+KART.HWL when the retail music tables still match. Menu music is excluded.
+For appended LEVs with bit 31 set in the relocation map size, the importer
+expands 16-bit byte deltas (0xffff introduces a 32-bit delta). When absolute
+PS1 texture pointers reference single layouts, it repeats each mid-detail
+layout across all four distance slots. When a loader selects between two
+LEV/VRM pairs, the importer can match them to name overrides in a menu overlay.
+For compressed courses, the importer checks for two map icons immediately
+after the map projection in the first spawn table. These can replace stale
+hub icons. If the level has no icon lookup and an empty spawn table, an RC
+entry following the VRM can provide both records and the projection when
+its instance offset matches the level. The importer keeps the new bindings
+only if the original map decodes from the paired VRM. Menus and races then
+use the usual icon IDs 3 and 4.
+
+For levels with a shared visibility record and a pool of hidden placeholders,
+the importer checks overlays for a placement table followed by the same ordered
+model addresses and scales. It writes level instances and precomputes the
+nearest objects per area within the original pool budget, giving priority to
+marked landmarks. Matching external banks can supply packed deltas or direct
+vertices. The importer interprets placement selectors per model. In-range
+pose indices keep their fixed variants. Values beyond the frame range are
+treated as millisecond offsets into a retail animation loop. External banks
+with only zero selectors loop from the start. For direct-vertex banks with
+matching motion channels and a shared period, the importer interpolates
+the poses forward and backward at the retail tick rate. If the overlay also
+references matching angle-dependent height curves and vertex weights, each
+placement gets a separate animation with the rotation and vertical displacement
+baked into its vertices. Unsupported layouts keep the shared pose sequence.
+The original overlay's movement
+paths, firing schedules and interactions are not reproduced.
+On custom tracks without camera-search surfaces, the camera uses
+the driver's visibility list for level objects.
+
+Some tracks store checkpoint quad indices in the opening camera slot.
+The loader skips the fly-in for these tracks. When the same level supplies
+a validated four-area sky table, single-player races select the skybox, glow
+and background colors by the quad under the driver. While airborne, the
+driver's checkpoint supplies the quad.
+
+With increased draw distance, Native filters its usual set of visible
+surfaces by area for each viewport. Both sides of a crossing include the
+two road quads linked by consecutive checkpoints. The local visibility list
+can also expose the adjoining passage without drawing the whole next area.
+At standard distance only surfaces missing from every visibility list in
+the active area are added to the local list. Ordinary tracks retain their
+usual visibility rules.
+
+If the level has no mapped song, the importer looks for a unique pair of
+root XA files named after at least three initial characters of the title,
+with suffixes `N.XA` and `F.XA`. A prefix shared by both titles is ambiguous.
+The importer keeps channel zero from every eighth sector (37.8 kHz, stereo,
+4-bit ADPCM). Missing or unsupported pairs leave the usual fallback in place.
+
+A LEV without an adjacent VRM is skipped. Tracks loaded from disc files
+other than the BIGFILE are not found. When a patch
 adds BIGFILE entries but nothing is recognized, the import reports unsupported
 custom code instead of a generic empty result.
 
@@ -148,3 +228,12 @@ callbacks. Split-screen uses the imported 1P assets. Custom music is loaded
 from optional SCA files with runtime SPU and sample compatibility checks; an
 incompatible or missing bank falls back to game audio. Preview and minimap
 loading are independent and optional.
+
+XA music uses two raw files, `track.xa` for normal laps and `track-final.xa`
+for the final lap. A complete pair takes precedence over an SCA bank.
+Each sector retains its Form 2
+subheader and occupies 2336 bytes. The mixer decodes one sector at a time
+independently of voice playback. The final-lap tempo change selects the
+second stream. Both streams loop and follow the music volume setting. At load
+time the mixer measures up to ten seconds of the normal stream and reduces
+both streams by the same amount if the RMS exceeds 3000 in signed 16-bit PCM.

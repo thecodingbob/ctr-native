@@ -302,6 +302,11 @@ ctr_add_test_suite(test_track_patch
     LIBRARIES SDL3::SDL3
 )
 
+ctr_add_test_suite(test_track_motion SOURCES custom-tracks/test_track_motion.c)
+if(UNIX)
+    target_link_libraries(test_track_motion PRIVATE m)
+endif()
+
 ctr_add_test_suite(test_track_records
     SOURCES custom-tracks/test_track_records.c
     LIBRARIES SDL3::SDL3

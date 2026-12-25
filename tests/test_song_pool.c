@@ -1,5 +1,13 @@
 #include <shared/ctr_test.h>
 #include <common.h>
+#include <platform/native_music_xa.h>
+
+bool NativeMusicXa_Control(enum NativeMusicXaCommand command, int value)
+{
+	(void)command;
+	(void)value;
+	return false;
+}
 
 struct sData sdata_static;
 struct Data data;

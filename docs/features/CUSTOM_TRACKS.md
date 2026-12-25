@@ -13,7 +13,9 @@ From the **main menu**, open **Options > Custom Content > Import**.
 
 Choose **Folder > Track** and select the folder containing the track files. It must
 contain exactly one `.lev` and one `.vrm` file. It can also contain one `.sca`
-music file, `.png`, `.jpg` or `.jpeg` preview images and a `track.ini`. The files may have
+music file or two XA files named `track.xa` and `track-final.xa` for normal laps
+and the final lap. A complete XA pair takes priority over an SCA file.
+Optional extras include `.png`, `.jpg` or `.jpeg` preview images and a `track.ini`. The LEV, VRM and SCA files may have
 any name; if there is more than one file of the same type, the importer asks you to
 resolve the ambiguity. Images are the exception: `preview.png`, then `preview.jpg`
 or `preview.jpeg`, is used if present. Otherwise an image is used only when it is
@@ -191,6 +193,6 @@ does not save three-lap records or ghosts.
 - **Track crashes, is incomplete or runs poorly:** not every custom track is
   compatible with the port. Try disabling **Options > System > Graphics >
   Increase Draw Distance**. Import checks cannot guarantee playability.
-- **Music is missing:** an SCA file or patch music may be unsupported or
+- **Music is missing:** an SCA file, XA pair or patch music may be unsupported or
   incompatible with the available audio resources; the track can still use
   the game audio fallback.

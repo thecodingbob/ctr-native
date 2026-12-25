@@ -2,9 +2,104 @@
 #include <platform/custom-tracks/native_track_file.h>
 #include <platform/custom-tracks/native_track_library.h>
 #include <platform/custom-tracks/native_track_validate.h>
+#include <platform/custom-tracks/native_track_motion.h>
+#include "../RenderLevel/TrackSky.h"
 #include <stdio.h>
 
 CTR_STATIC_ASSERT(NATIVE_TRACK_LEV_HEADER_MIN_BYTES == offsetof(struct Level, visMem) + sizeof(((struct Level *)0)->visMem));
+
+static bool LOAD_TrackRange(const struct Level *level, size_t length, const void *ptr, size_t count, size_t stride)
+{
+	size_t offset = (uintptr_t)ptr - (uintptr_t)level;
+	return !(offset & 3) && offset <= length && count <= (length - offset) / stride;
+}
+
+static bool LOAD_TrackSkyValid(const struct Level *level, size_t length)
+{
+	const struct SpawnType1 *spawn = level->ptrSpawnType1;
+	if (spawn->count <= ST1_CREDITS || !LOAD_TrackRange(level, length, spawn, ST1_CREDITS + 2, sizeof(void *))) { return false; }
+	const struct TrackSkyTable *table = (ST1_GETPOINTERS(spawn))[ST1_CREDITS];
+	const u32 blocks = level->ptr_mesh_info->numQuadBlock;
+	if (blocks > length || !LOAD_TrackRange(level, length - blocks, table, 1, sizeof(*table))) { return false; }
+	u32 end = 0;
+	for (int i = 0; i < TRACK_SKY_AREAS; i++)
+	{
+		const struct TrackSkyArea *area = &table->areas[i];
+		if (area->end <= end || area->end > blocks || area->flags > TRACK_SKY_GLOW) { return false; }
+		end = area->end;
+		const struct Skybox *sky = area->sky;
+		if (!sky) { continue; }
+		if (!LOAD_TrackRange(level, length, sky, 1, sizeof(*sky)) ||
+		    !LOAD_TrackRange(level, length, sky->ptrVertex, sky->numVertex, sizeof(struct ShortVertex))) { return false; }
+		size_t bytes = sky->numVertex * sizeof(struct ShortVertex);
+		for (int j = 0; j < NUM_SKYBOX_SEGMENTS; j++)
+		{
+			if (!sky->numFaces[j]) { continue; }
+			if (!LOAD_TrackRange(level, length, sky->ptrFaces[j], sky->numFaces[j], sizeof(struct SkyboxFace))) { return false; }
+			for (int k = 0; k < sky->numFaces[j]; k++)
+			{
+				const struct SkyboxFace *face = &sky->ptrFaces[j][k];
+				if (face->A >= bytes || face->B >= bytes || face->C >= bytes || face->D ||
+				    face->A % sizeof(struct ShortVertex) || face->B % sizeof(struct ShortVertex) || face->C % sizeof(struct ShortVertex)) { return false; }
+			}
+		}
+	}
+	if (end != blocks) { return false; }
+	for (u32 i = 0; i < blocks; i++)
+	{
+		if (table->indices[i] >= TRACK_SKY_AREAS) { return false; }
+	}
+	return true;
+}
+
+/* Some courses reuse the fly-in slot for one visibility quad per checkpoint.
+   The remaining camera samples are blank. Keep these sectors independent. */
+static void LOAD_ResolveTrackCamera(struct Level *level, size_t length)
+{
+	level->configFlags &= ~TRACK_SKY_VALID;
+	struct SpawnType1 *spawn = level->ptrSpawnType1;
+	const size_t tableBytes = sizeof(*spawn) + (ST1_CAMERA_PATH + 1) * sizeof(void *);
+	if (length < sizeof(*level) || (uintptr_t)spawn - (uintptr_t)level > length - tableBytes ||
+	    spawn->count <= ST1_CAMERA_PATH) { return; }
+	void **slots = ST1_GETPOINTERS(spawn);
+	const u16 *indices = slots[ST1_CAMERA_PATH];
+	enum { CAMERA_VALUES = (142 + 150) * 3 };
+	int count = level->cnt_restart_points;
+	if (!indices || count <= 0 || count >= CAMERA_VALUES ||
+	    (uintptr_t)level->ptr_mesh_info - (uintptr_t)level > length - sizeof(struct mesh_info) ||
+	    length < CAMERA_VALUES * sizeof(u16) || (uintptr_t)indices - (uintptr_t)level > length - CAMERA_VALUES * sizeof(u16)) { return; }
+	for (int i = 0; i < CAMERA_VALUES; i++)
+	{
+		if (i < count ? indices[i] >= level->ptr_mesh_info->numQuadBlock : indices[i] != 0) { return; }
+	}
+	slots[ST1_CAMERA_PATH] = NULL;
+	if (LOAD_TrackSkyValid(level, length))
+	{
+		level->checkpointQuads = indices;
+		level->configFlags |= TRACK_SKY_VALID;
+	}
+}
+
+static bool LOAD_TrackMotionsValid(const struct Level *level, size_t length)
+{
+	if (!level->numInstances ||
+	    !LOAD_TrackRange(level, length, level->ptrInstDefs, level->numInstances, sizeof(struct InstDef)) ||
+	    !LOAD_TrackRange(level, length, level->motions, level->numInstances, sizeof(*level->motions))) { return false; }
+	for (u32 i = 0; i < level->numInstances; i++)
+	{
+		const struct NativeTrackMotion *motion = &level->motions[i];
+		if (!motion->kind) { continue; }
+		size_t stride = motion->kind == TRACK_MOTION_GUIDE ? sizeof(struct NativeTrackWaypoint) : sizeof(struct NativeTrackPose);
+		if (!motion->count || motion->period < motion->count || motion->offset >= length ||
+		    !LOAD_TrackRange(level, length, (const u8 *)level + motion->offset, motion->count, stride)) { return false; }
+		if (motion->kind == TRACK_MOTION_GUIDE)
+		{
+			if (!motion->speed) { return false; }
+		}
+		else if (motion->kind != TRACK_MOTION_WORLD && motion->kind != TRACK_MOTION_DRIVER) { return false; }
+	}
+	return true;
+}
 
 static int LOAD_NativeTrackFile(struct LoadQueueSlot *slot)
 {
@@ -53,7 +148,11 @@ static int LOAD_NativeTrackFile(struct LoadQueueSlot *slot)
 	}
 	else
 	{
+		size_t length = *(u32 *)buffer;
 		LOAD_DramFileCallback(slot);
+		struct Level *level = slot->ptrDestination;
+		LOAD_ResolveTrackCamera(level, length);
+		if (level->motionTag == NATIVE_TRACK_MOTION_TAG && !LOAD_TrackMotionsValid(level, length)) { level->motionTag = 0; }
 	}
 	return 1;
 }

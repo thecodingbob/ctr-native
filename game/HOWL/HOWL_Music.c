@@ -9,6 +9,17 @@ static int s_musicPreviewCurrent = MUSIC_PREVIEW_MENU;
 static char s_musicPreviewWantedPath[1024], s_musicPreviewCurrentPath[1024];
 static struct NativeTrackRegistry *s_musicPreviewWantedRegistry, *s_musicPreviewCurrentRegistry;
 
+static bool CustomMusic_ResolveXa(const char *identity, unsigned char *streams[2], size_t sizes[2])
+{
+	const struct NativeTrackRegistry *registry = s_musicPreviewActive && s_musicPreviewCurrent == MUSIC_PREVIEW_CUSTOM ?
+	    s_musicPreviewCurrentRegistry : NativeTrackLibrary_Current();
+	int level;
+	if (!NativeTrackRegistry_Find(registry, identity, &level)) { return false; }
+	streams[0] = CustomMusic_Read(registry, level, NATIVE_TRACK_FILE_MUSIC, TRACK_XA_LIMIT, &sizes[0]);
+	streams[1] = CustomMusic_Read(registry, level, NATIVE_TRACK_FILE_FINAL_LAP, TRACK_XA_LIMIT, &sizes[1]);
+	return streams[0] && streams[1];
+}
+
 void Music_SetIntro(void)
 {
 	struct Bank thisBank;
@@ -490,7 +501,7 @@ void MusicPreview_Request(int retail, const struct NativeTrackMetadata *track)
 {
 	if (!sdata->boolAudioEnabled) { return; }
 	int wanted = track != NULL ? MUSIC_PREVIEW_CUSTOM : retail;
-	const char *path = track != NULL && track->scaPath != NULL ? track->scaPath : "";
+	const char *path = track != NULL && track->musicPath != NULL ? track->musicPath : "";
 	if (wanted == s_musicPreviewWanted && strcmp(path, s_musicPreviewWantedPath) == 0 && s_musicPreviewActive) { return; }
 	struct NativeTrackRegistry *registry = NULL;
 	if (track != NULL)

@@ -13,6 +13,9 @@ struct NativeTrackMap
 	uint16_t pixels[NATIVE_TRACK_MAP_TEXTURE_SIZE * NATIVE_TRACK_MAP_TEXTURE_SIZE];
 };
 
+/* Byte offsets of the two icon records relative to a validated LEV payload. */
+int NativeTrackMap_IconOffsets(const unsigned char *base, size_t payload, uint32_t offsets[2]);
+
 /* Decode a track's map into an independent 16-bit image, without modifying VRAM. */
 int NativeTrackMap_Decode(struct NativeTrackMap *out, const void *lev, size_t levSize, const void *vrm, size_t vrmSize);
 

@@ -1,4 +1,5 @@
 #include "LevelRenderer.h"
+#include "TrackSky.h"
 #include "LevelFaces.h"
 #include "LevelOrder.h"
 #include "RenderLevelLod.h"
@@ -97,6 +98,17 @@ static void RenderLevel_PrepareViews(const struct LevelView *view, bool confirme
 	}
 }
 
+static const int *RenderLevel_ViewFaces(const struct LevelView *view, int player)
+{
+	const int *local = view->game->visMem1->visFaceList[player];
+	if (!view->extendedFaces) { return local; }
+	const struct TrackSkyTable *table = residentMesh.areaTable;
+	if (!table) { return view->extendedFaces; }
+	unsigned area = TrackSky_Area(view->level, table, view->game->drivers[player]);
+	return TrackSky_ViewFaces(residentMesh.extendedFaces, (view->mesh->numQuadBlock + 31) / 32, area, player, local,
+	                          g_config.increaseDrawDistance);
+}
+
 static void RenderLevel_DrawClassic(const struct LevelView *view)
 {
 	struct GameTracker *game = view->game;
@@ -108,7 +120,7 @@ static void RenderLevel_DrawClassic(const struct LevelView *view)
 	const int *faces[len(game->visMem1->visFaceList)];
 	for (int i = 0; i < view->players; i++)
 	{
-		faces[i] = view->extendedFaces ? view->extendedFaces : game->visMem1->visFaceList[i];
+		faces[i] = RenderLevel_ViewFaces(view, i);
 	}
 
 	if (view->players == 1)
@@ -145,22 +157,27 @@ static bool sectorsReady;
 
 // Keep collision-only faces hidden even when looking beyond the camera PVS.
 // Build once per resident mesh without changing visibility for game objects.
-static int *RenderLevel_ExtendedFaces(const struct mesh_info *source)
+static int *RenderLevel_ExtendedFaces(const struct Level *level, const struct mesh_info *source, const struct TrackSkyTable *table)
 {
-	const int bytes = ((source->numQuadBlock + 31) / 32) * sizeof(int);
-	int *faces = calloc(1, bytes);
+	const int words = (source->numQuadBlock + 31) / 32;
+	const int bytes = words * sizeof(int);
+	int *faces = calloc(table ? TRACK_AREA_OUTPUT + len(((struct VisMem *)0)->visFaceList) : 1, bytes);
 	if (!faces)
 	{
 		return NULL;
 	}
 	const int *previous = NULL;
+	int *previousMask = NULL;
 	for (int i = 0; i < source->numQuadBlock; i++)
 	{
-		const struct PVS *pvs = source->ptrQuadBlockArray[i].pvs;
-		if (pvs && pvs->visFaceSrc && pvs->visFaceSrc != previous)
+		const struct QuadBlock *quad = &source->ptrQuadBlockArray[i];
+		const struct PVS *pvs = quad->pvs;
+		int *mask = table ? faces + (TRACK_AREA_MISSING + table->indices[i]) * words : faces;
+		if (pvs && pvs->visFaceSrc && (pvs->visFaceSrc != previous || mask != previousMask))
 		{
-			CTR_OrPackedVisList(faces, pvs->visFaceSrc, bytes);
+			CTR_OrPackedVisList(mask, pvs->visFaceSrc, bytes);
 			previous = pvs->visFaceSrc;
+			previousMask = mask;
 		}
 	}
 	if (!previous)
@@ -168,7 +185,68 @@ static int *RenderLevel_ExtendedFaces(const struct mesh_info *source)
 		free(faces);
 		return NULL;
 	}
+	if (table)
+	{
+		TrackSky_SplitFaces(level, table, faces, words);
+	}
 	return faces;
+}
+
+// Free-form meshes can map thousands of different triangles into one image.
+// Count distinct origins once, ignoring axis-aligned atlas tiles and animations.
+static void RenderLevel_FindSharedPages(struct LevelMesh *mesh, const struct mesh_info *source)
+{
+	enum { PAGE_SIZE = 256, MIN_ORIGINS = 128 };
+	struct PageUsage
+	{
+		u8 seen[PAGE_SIZE * PAGE_SIZE / 8];
+		int count;
+	};
+	struct PageUsage *usage = calloc(NATIVE_LEVEL_PAGES, sizeof(*usage));
+	if (!usage)
+	{
+		return;
+	}
+	for (int i = 0; i < source->numQuadBlock; i++)
+	{
+		const struct QuadBlock *block = &source->ptrQuadBlockArray[i];
+		if (!mesh->surfaces[i].directGrid || mesh->surfaces[i].animatedTexture)
+		{
+			continue;
+		}
+		for (size_t j = 0; j < len(block->ptr_texture_mid); j++)
+		{
+			const struct TextureLayout *t = block->ptr_texture_mid[j];
+			if (!t || ((uintptr_t)t & 1) || (t->u0 == t->u2 && t->u1 == t->u3 && t->v0 == t->v1 && t->v2 == t->v3))
+			{
+				continue;
+			}
+			const int index = GetTPageBase(t->tpage);
+			struct PageUsage *p = &usage[index];
+			struct NativeLevelTexture *page = &mesh->pages[index];
+			const TexFormat format = GetTPageFormat(t->tpage);
+			const u16 clut = format == TF_16_BIT ? 0 : t->clut;
+			if (!p->count)
+			{
+				*page = (struct NativeLevelTexture){index, clut, format, 0, 0, 0, 0};
+			}
+			if (page->clut != clut || page->format != format || page->right)
+			{
+				continue;
+			}
+			const unsigned uv = t->v0 * PAGE_SIZE + t->u0;
+			const u8 bit = 1u << (uv % 8);
+			if (!(p->seen[uv / 8] & bit))
+			{
+				p->seen[uv / 8] |= bit;
+				if (++p->count == MIN_ORIGINS)
+				{
+					page->right = page->bottom = PAGE_SIZE - 1;
+				}
+			}
+		}
+	}
+	free(usage);
 }
 
 static bool RenderLevel_PrepareMesh(const struct LevelView *view)
@@ -217,6 +295,18 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 			if (!mesh.animated[i])
 			{
 				mesh.surfaces[i].repeat = DrawLevelOvr1P_SurfaceRepeat(block);
+				/* Imported single-layout tiles repeat their UVs at every depth.
+				 * Their low rectangle can discard both seams and silhouette vertices. */
+				if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE && mesh.surfaces[i].directGrid &&
+				    mesh.surfaces[i].nearGrid && !mesh.surfaces[i].animatedTexture &&
+				    LevelMesh_WallShape(&mesh.surfaces[i], block))
+				{
+					const struct TextureLayout *tile = block->ptr_texture_mid[0];
+					if (!memcmp(tile, tile + 1, 3 * sizeof(*tile)))
+					{
+						mesh.surfaces[i].repeat = LEVEL_REPEAT_GRID;
+					}
+				}
 #if defined(CTR_DIAGNOSTICS)
 				repeated += mesh.surfaces[i].repeat != LEVEL_REPEAT_NONE;
 #endif
@@ -227,9 +317,15 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 		             source->numVertex, source->numQuadBlock, mesh.animatedBlocks, vertexBytes, indexBytes);
 		Platform_Log("[LevelMesh] repeated layouts=%d\n", repeated);
 #endif
-		mesh.extendedFaces = RenderLevel_ExtendedFaces(source);
+		if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE && source == view->level->ptr_mesh_info)
+		{
+			RenderLevel_FindSharedPages(&mesh, source);
+			mesh.areaTable = TrackSky_Table(view->level);
+		}
+		mesh.extendedFaces = RenderLevel_ExtendedFaces(view->level, source, mesh.areaTable);
 		residentMesh = mesh;
-		if (view->players == 1 && NativeBench_ParallelSectors() && source->numQuadBlock > LEVEL_SECTOR_MIN_BLOCKS)
+		if (view->players == 1 && source->numQuadBlock > LEVEL_SECTOR_MIN_BLOCKS &&
+		    (NativeBench_ParallelSectors() || view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE))
 		{
 			sectorJob.count = source->numQuadBlock;
 			sectorJob.results = malloc(source->numQuadBlock * sizeof(*sectorJob.results));
@@ -292,6 +388,7 @@ static bool RenderLevel_StartSectors(struct GameTracker *game, struct Level *lev
 	RenderLevelLod_Init1P(&lod, game->levelID, game->gameMode1, camera->distanceToScreen_PREV,
 	                      g_config.increaseDrawDistance);
 	sectorJob.threshold = lod.depthScale;
+	sectorJob.bspThreshold = lod.bspLodDistanceThreshold;
 	sectorJob.matrix = camera->matrix_ViewProj;
 	sectorJob.vertices = residentVertices;
 	sectorJob.mesh = &residentMesh;
@@ -311,6 +408,10 @@ static void RenderLevel_DrawMesh(const struct LevelView *view)
 {
 	subdivision.grid = NULL;
 	NativeLevelFaces_Begin(&nativeLevelFaces);
+	if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE)
+	{
+		nativeLevelFaces.pages = residentMesh.pages;
+	}
 	const struct TextureLayout *water = view->level->ptr_tex_waterEnvMap;
 	if (!(view->level->configFlags & 4) && view->level->numWaterVertices > 0 && water &&
 	    water->u0 < water->u1 && water->v0 < water->v2 &&
@@ -422,7 +523,7 @@ static void RenderLevel_DrawViews(struct GameTracker *game, struct Level *level,
 	{
 		// Native packets use the multiview bucket handlers with either asset bundle.
 		view.highDetail = true;
-		if (g_config.increaseDrawDistance)
+		if (g_config.increaseDrawDistance || residentMesh.areaTable)
 		{
 			view.extendedFaces = residentMesh.extendedFaces;
 		}

@@ -7,29 +7,24 @@
 enum { TRACK_MAP_VRAM_W = 1024, TRACK_MAP_VRAM_H = 512, TRACK_MAP_ICON_BYTES = 32,
        TRACK_MAP_ICON_TOP = 3, TRACK_MAP_ICON_BOTTOM = 4 };
 
-static int TrackMap_Icons(const unsigned char *lev, size_t size, const unsigned char **top, const unsigned char **bottom)
+int NativeTrackMap_IconOffsets(const unsigned char *base, size_t payload, uint32_t offsets[2])
 {
-	size_t payload;
-	const unsigned char *base = NativeTrackValidate_LevPayload(lev, size, &payload);
-	if (base == NULL) { return 0; }
+	if (!base || payload < NATIVE_TRACK_LEV_HEADER_MIN_BYTES) { return 0; }
 	size_t lookup = NativeBytes_ReadLE32(base + 0x3c);
-	if (lookup == 0 || !NativeTrackValidate_Range(payload, lookup, 1, 16)) { return 0; }
+	if (!lookup || lookup % 4 || !NativeTrackValidate_Range(payload, lookup, 1, 16)) { return 0; }
 	uint32_t count = NativeBytes_ReadLE32(base + lookup), icons = NativeBytes_ReadLE32(base + lookup + 4);
-	if (count > 4096 || !NativeTrackValidate_Range(payload, icons, count, TRACK_MAP_ICON_BYTES)) { return 0; }
-	*top = NULL;
-	*bottom = NULL;
+	if (!icons || icons % 4 || count > 4096 || !NativeTrackValidate_Range(payload, icons, count, TRACK_MAP_ICON_BYTES)) { return 0; }
+	offsets[0] = offsets[1] = 0;
 	for (uint32_t i = 0; i < count; i++)
 	{
-		const unsigned char *icon = base + icons + i * TRACK_MAP_ICON_BYTES;
-		uint32_t id = NativeBytes_ReadLE32(icon + 16);
-		const unsigned char **target = id == TRACK_MAP_ICON_TOP ? top : id == TRACK_MAP_ICON_BOTTOM ? bottom : NULL;
-		if (target != NULL)
-		{
-			if (*target != NULL) { return 0; }
-			*target = icon + 20;
-		}
+		uint32_t offset = icons + i * TRACK_MAP_ICON_BYTES;
+		uint32_t id = NativeBytes_ReadLE32(base + offset + 16);
+		if (id != TRACK_MAP_ICON_TOP && id != TRACK_MAP_ICON_BOTTOM) { continue; }
+		uint32_t *target = &offsets[id - TRACK_MAP_ICON_TOP];
+		if (*target) { return 0; }
+		*target = offset;
 	}
-	return *top != NULL && *bottom != NULL;
+	return offsets[0] && offsets[1];
 }
 
 static void TrackMap_VramImage(uint16_t *vram, unsigned char *present, const unsigned char *image)
@@ -76,8 +71,11 @@ int NativeTrackMap_Decode(struct NativeTrackMap *out, const void *levData, size_
 {
 	if (out == NULL || levData == NULL || vrmData == NULL) { return 0; }
 	memset(out, 0, sizeof(*out));
-	const unsigned char *top, *bottom, *vrm = vrmData;
-	if (!TrackMap_Icons(levData, levSize, &top, &bottom) || !NativeTrackValidate_Vrm(vrm, vrmSize)) { return 0; }
+	size_t payload = 0;
+	const unsigned char *base = NativeTrackValidate_LevPayload(levData, levSize, &payload), *vrm = vrmData;
+	uint32_t icons[2];
+	if (!NativeTrackMap_IconOffsets(base, payload, icons) || !NativeTrackValidate_Vrm(vrm, vrmSize)) { return 0; }
+	const unsigned char *top = base + icons[0] + 20, *bottom = base + icons[1] + 20;
 	int width = (int)top[4] - top[0], widthBottom = (int)bottom[4] - bottom[0];
 	int topHeight = (int)top[9] - top[1], bottomHeight = (int)bottom[9] - bottom[1];
 	if (width <= 0 || width != widthBottom || topHeight <= 0 || bottomHeight <= 0) { return 0; }
@@ -109,7 +107,7 @@ int NativeTrackMap_Decode(struct NativeTrackMap *out, const void *levData, size_
 		}
 	}
 	else { TrackMap_VramImage(vram, present, vrm); }
-	int ok = 1, any = 0;
+	int ok = 1, visible = 0;
 	for (int y = 0; ok && y < drawHeight; y++)
 	{
 		int sy = y * height / drawHeight;
@@ -126,12 +124,18 @@ int NativeTrackMap_Decode(struct NativeTrackMap *out, const void *levData, size_
 			// for every menu outline and shadow layer, producing an opaque rectangle.
 			uint16_t menuColor = color == 0x8000 ? 0 : color;
 			out->pixels[y * NATIVE_TRACK_MAP_TEXTURE_SIZE + x] = menuColor;
-			any |= menuColor != 0;
+			visible += menuColor != 0;
 		}
 	}
 	free(vram);
 	free(present);
-	if (!ok || !any) { memset(out, 0, sizeof(*out)); return 0; }
+	/* Stale map icons can point at opaque scenery. A HUD silhouette needs
+	 * both a visible route and transparent background. */
+	if (!ok || !visible || visible == drawWidth * drawHeight)
+	{
+		memset(out, 0, sizeof(*out));
+		return 0;
+	}
 	out->width = drawWidth;
 	out->height = drawHeight;
 	out->topHeight = (topHeight * drawHeight + height - 1) / height;

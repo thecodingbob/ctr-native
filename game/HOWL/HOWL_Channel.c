@@ -1,3 +1,4 @@
+#include <platform/native_music_xa.h>
 #include <common.h>
 #include <platform/native_audio.h>
 
@@ -310,6 +311,7 @@ void Channel_ParseSongToChannels(const bool *frozen)
 		return;
 	}
 
+	if (NativeMusicXa_TickFade()) { Music_End(); }
 	boolVolumeChange = false;
 
 	for (song = &sdata->songPool[0]; song < &sdata->songPool[2]; song++)
