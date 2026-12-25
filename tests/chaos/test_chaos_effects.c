@@ -1176,6 +1176,42 @@ static void TestKingCrimson(void)
 	sdata->NavPath_ptrNavFrameArray[0] = NULL;
 }
 
+static void TestBotRankAcrossMissingCheckpoint(void)
+{
+	CTR_TEST_SECTION("bot progress on a surface without a checkpoint");
+	struct TeleportWorld world;
+	SetupTeleport(&world, 1, 1);
+	s_projectLapProgress = true;
+	struct Driver *human = &world.racers.drivers[0];
+	struct Driver *bot = &world.racers.drivers[1];
+	bot->lapIndex = human->lapIndex;
+	bot->botData.ai_quadblock_checkpointIndex = 1;
+	bot->posCurr.x = 1500 * FP8(1);
+	PlayLevel_UpdateLapStats();
+	const u32 initialDistance = bot->distanceToFinish_curr;
+	human->distanceToFinish_curr = initialDistance - 100;
+
+	bot->botData.ai_quadblock_checkpointIndex = VEH_LAP_INVALID_CHECKPOINT;
+	bot->posCurr.x += 40 * FP8(1);
+	PlayLevel_UpdateLapStats();
+	CTR_TEST_CHECK_EQ(bot->checkpoint.currentIndex, 1, "the bot retains the last valid segment");
+	CTR_TEST_CHECK_EQ(bot->distanceToFinish_curr, initialDistance - 40, "the bot advances along that segment");
+	CTR_TEST_CHECK_EQ(bot->driverRank, 1, "a missing checkpoint does not promote the bot");
+
+	bot->posCurr.x += 120 * FP8(1);
+	PlayLevel_UpdateLapStats();
+	CTR_TEST_CHECK_EQ(bot->driverRank, 0, "a real pass still changes rank without a new checkpoint");
+	bot->botData.ai_quadblock_checkpointIndex = 2;
+	PlayLevel_UpdateLapStats();
+	CTR_TEST_CHECK_EQ(bot->checkpoint.currentIndex, 2, "a valid sample resumes normal projection");
+	const u32 lastDistance = bot->distanceToFinish_curr;
+	world.nodes[3].nextIndex_forward = VEH_LAP_INVALID_CHECKPOINT;
+	bot->posCurr.x += 40 * FP8(1);
+	VehLap_UpdateProgress(bot);
+	CTR_TEST_CHECK_EQ(bot->distanceToFinish_curr, lastDistance, "an incomplete segment preserves the previous distance");
+	s_projectLapProgress = false;
+}
+
 static void TestTeleportProgressProjection(void)
 {
 	CTR_TEST_SECTION("Teleport geometry agrees with retail progress projection on placement and the following frame");
@@ -4822,6 +4858,7 @@ int main(void)
 	TestTeleport();
 	TestKingCrimson();
 	TestBattleWithoutRestartTable();
+	TestBotRankAcrossMissingCheckpoint();
 	TestTeleportProgressProjection();
 	TestDefectiveTeleport();
 	TestTimeStop();
