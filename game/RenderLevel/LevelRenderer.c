@@ -192,6 +192,63 @@ static int *RenderLevel_ExtendedFaces(const struct Level *level, const struct me
 	return faces;
 }
 
+// Free-form meshes can map thousands of different triangles into one image.
+// Count distinct origins once, ignoring axis-aligned atlas tiles and animations.
+static void RenderLevel_FindSharedPages(struct LevelMesh *mesh, const struct mesh_info *source)
+{
+	enum { PAGE_SIZE = 256, MIN_ORIGINS = 128 };
+	struct PageUsage
+	{
+		u8 seen[PAGE_SIZE * PAGE_SIZE / 8];
+		int count;
+	};
+	struct PageUsage *usage = calloc(NATIVE_LEVEL_PAGES, sizeof(*usage));
+	if (!usage)
+	{
+		return;
+	}
+	for (int i = 0; i < source->numQuadBlock; i++)
+	{
+		const struct QuadBlock *block = &source->ptrQuadBlockArray[i];
+		if (!mesh->surfaces[i].directGrid || mesh->surfaces[i].animatedTexture)
+		{
+			continue;
+		}
+		for (size_t j = 0; j < len(block->ptr_texture_mid); j++)
+		{
+			const struct TextureLayout *t = block->ptr_texture_mid[j];
+			if (!t || ((uintptr_t)t & 1) || (t->u0 == t->u2 && t->u1 == t->u3 && t->v0 == t->v1 && t->v2 == t->v3))
+			{
+				continue;
+			}
+			const int index = GetTPageBase(t->tpage);
+			struct PageUsage *p = &usage[index];
+			struct NativeLevelTexture *page = &mesh->pages[index];
+			const TexFormat format = GetTPageFormat(t->tpage);
+			const u16 clut = format == TF_16_BIT ? 0 : t->clut;
+			if (!p->count)
+			{
+				*page = (struct NativeLevelTexture){index, clut, format, 0, 0, 0, 0};
+			}
+			if (page->clut != clut || page->format != format || page->right)
+			{
+				continue;
+			}
+			const unsigned uv = t->v0 * PAGE_SIZE + t->u0;
+			const u8 bit = 1u << (uv % 8);
+			if (!(p->seen[uv / 8] & bit))
+			{
+				p->seen[uv / 8] |= bit;
+				if (++p->count == MIN_ORIGINS)
+				{
+					page->right = page->bottom = PAGE_SIZE - 1;
+				}
+			}
+		}
+	}
+	free(usage);
+}
+
 static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 {
 	struct LevelMesh mesh = {0};
@@ -250,6 +307,7 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 #endif
 		if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE && source == view->level->ptr_mesh_info)
 		{
+			RenderLevel_FindSharedPages(&mesh, source);
 			mesh.areaTable = TrackSky_Table(view->level);
 		}
 		mesh.extendedFaces = RenderLevel_ExtendedFaces(view->level, source, mesh.areaTable);
@@ -336,6 +394,10 @@ static void RenderLevel_DrawMesh(const struct LevelView *view)
 {
 	subdivision.grid = NULL;
 	NativeLevelFaces_Begin(&nativeLevelFaces);
+	if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE)
+	{
+		nativeLevelFaces.pages = residentMesh.pages;
+	}
 	const struct TextureLayout *water = view->level->ptr_tex_waterEnvMap;
 	if (!(view->level->configFlags & 4) && view->level->numWaterVertices > 0 && water &&
 	    water->u0 < water->u1 && water->v0 < water->v2 &&

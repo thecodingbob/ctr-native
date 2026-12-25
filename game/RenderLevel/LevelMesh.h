@@ -3,6 +3,7 @@
 
 #include <common.h>
 #include "LevelSurface.h"
+#include <platform/graphics/native_level_faces.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@ typedef u16 LevelBlockIndices[len(((struct QuadBlock *)0)->index)];
 
 struct LevelMesh
 {
+	struct NativeLevelTexture pages[NATIVE_LEVEL_PAGES];
 	LevelBlockIndices *indices;
 	int *extendedFaces;
 	const struct TrackSkyTable *areaTable;

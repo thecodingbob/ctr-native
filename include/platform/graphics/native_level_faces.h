@@ -47,8 +47,11 @@ struct NativeLevelTexture
 	u8 format, left, top, right, bottom;
 };
 
+enum { NATIVE_LEVEL_PAGES = VRAM_WIDTH / 64 * (VRAM_HEIGHT / 256) };
+
 struct NativeLevelFaces
 {
+	const struct NativeLevelTexture *pages;
 	struct NativeLevelTexture water;
 	float viewRows[4][3][4];
 	float lens[4][3];
@@ -85,6 +88,7 @@ static inline void NativeLevelFaces_Release(struct NativeLevelFaces *faces)
 
 static inline void NativeLevelFaces_Begin(struct NativeLevelFaces *faces)
 {
+	faces->pages = NULL;
 	faces->water = (struct NativeLevelTexture){0};
 	faces->viewCount = 0;
 	faces->currentView = 0;

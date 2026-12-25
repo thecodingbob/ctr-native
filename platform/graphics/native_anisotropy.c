@@ -150,6 +150,15 @@ internal FilterRegion NativeFilter_Region(const GrVertex *v)
 
 internal FilterRegion NativeFilter_CommandRegion(const struct NativeLevelTriangle *t)
 {
+	if (nativeLevelFaces.pages && t->page < NATIVE_LEVEL_PAGES &&
+	    (!nativeLevelFaces.water.right || t->page != nativeLevelFaces.water.page))
+	{
+		const FilterRegion page = nativeLevelFaces.pages[t->page];
+		if (page.right && page.format == t->format && (t->format == TF_16_BIT || page.clut == t->clut))
+		{
+			return page;
+		}
+	}
 	// Each packed UV pair occupies one lane. Reduce both byte coordinates together.
 	CTR_STATIC_ASSERT(offsetof(struct NativeLevelTriangle, uv) + sizeof(u64) <= sizeof(struct NativeLevelTriangle));
 	const __m128i uv = _mm_loadl_epi64((const __m128i *)((const u8 *)t + offsetof(struct NativeLevelTriangle, uv)));
