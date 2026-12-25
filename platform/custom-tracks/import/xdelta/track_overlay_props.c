@@ -74,6 +74,8 @@ struct TrackProps
 {
 	const unsigned char *models, *base;
 	struct PropBank banks[PROP_MAX_MODELS];
+	/* One-based model chains by first byte of the animation name. */
+	uint16_t firstBank[UINT8_MAX + 1], nextBank[PROP_MAX_MODELS];
 	uint32_t length;
 	uint32_t modelCount, reserved, pvs, blocks, array;
 	unsigned char *overlay;
@@ -237,13 +239,15 @@ static void TrackProps_BakeMotion(struct PropBank *bank, uint32_t period)
 static void TrackProps_FindBanks(struct TrackProps *props, const unsigned char *data, size_t size)
 {
 	const unsigned char *base = props->base;
-	for (uint32_t i = 0; i < props->modelCount; i++)
+	for (size_t pos = 0; props->pendingBanks && pos + PROP_ANIM_HEADER <= size; pos += 4)
 	{
-		struct PropBank *bank = &props->banks[i];
-		if (!bank->slot || bank->ticks) { continue; }
-		uint32_t header = NativeBytes_ReadLE32(base + NativeBytes_ReadLE32(props->models + i * 4) + 20);
-		for (size_t pos = 0; pos + 24 <= size; pos += 4)
+		if (pos % 4096 == 0 && props->cancel && SDL_GetAtomicInt(props->cancel)) { return; }
+		for (unsigned link = props->firstBank[data[pos]]; link; link = props->nextBank[link - 1])
 		{
+			unsigned i = link - 1;
+			struct PropBank *bank = &props->banks[i];
+			if (bank->ticks) { continue; }
+			uint32_t header = NativeBytes_ReadLE32(base + NativeBytes_ReadLE32(props->models + i * 4) + 20);
 			if (!memcmp(data + pos, base + header, PROP_MODEL) &&
 			    TrackProps_ReadBank(bank, data + pos, size - pos, TrackProps_VertexCount(base, props->length, header)))
 			{
@@ -258,7 +262,6 @@ static void TrackProps_FindBanks(struct TrackProps *props, const unsigned char *
 					}
 				}
 				props->pendingBanks--;
-				break;
 			}
 		}
 	}
@@ -286,6 +289,8 @@ static void TrackProps_PrepareBanks(struct TrackProps *props)
 		if (ticks == 1 && base[header])
 		{
 			bank->slot = slot;
+			props->nextBank[row[10]] = props->firstBank[base[header]];
+			props->firstBank[base[header]] = row[10] + 1;
 			props->pendingBanks++;
 		}
 		else if (TrackProps_Frames(ticks) > 1) { bank->ticks = ticks; }
