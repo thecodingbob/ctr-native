@@ -159,7 +159,7 @@ void CseqMusic_Restart(u16 songID, int newStep)
 	{
 		return;
 	}
-	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_RESTART, 0)) { return; }
+	if (songID == CSEQ_SONG_LEVEL && NativeMusicXa_Control(MUSIC_XA_FADE_OUT, step)) { return; }
 	if (GAME_CSEQ_HEADER == 0)
 	{
 		return;

@@ -8,7 +8,7 @@ struct NativeMusicXa
 	const u8 *stream[2];
 	u32 count[2], sector, phase;
 	bool active, paused, fast;
-	int volume, master, trim;
+	int volume, master, trim, fadeStep;
 	struct NativeAudioXaDecodeState decoder;
 	s16 samples[XA_SECTOR_MAX_SAMPLES];
 };
@@ -43,8 +43,7 @@ static bool NativeMusicXa_Valid(const u8 *data, size_t size)
 	if (!data || !size || size > TRACK_XA_LIMIT || size % TRACK_XA_SECTOR) { return false; }
 	for (size_t i = 0; i < size; i += TRACK_XA_SECTOR)
 	{
-		const u8 *p = data + i;
-		if (p[1] || (p[2] & 0x7f) != 0x64 || p[3] != 1 || memcmp(p, p + 4, 4)) { return false; }
+		if (!TrackXa_StereoSector(data + i)) { return false; }
 	}
 	return true;
 }
@@ -83,6 +82,7 @@ bool NativeMusicXa_Control(enum NativeMusicXaCommand command, int value)
 		switch (command)
 		{
 		case MUSIC_XA_START:
+			music->fadeStep = 0;
 			music->active = true;
 			music->paused = false;
 			music->volume = MUSIC_XA_LEVEL_VOLUME;
@@ -92,7 +92,7 @@ bool NativeMusicXa_Control(enum NativeMusicXaCommand command, int value)
 		case MUSIC_XA_STOP: music->active = false; break;
 		case MUSIC_XA_PAUSE: music->paused = true; break;
 		case MUSIC_XA_RESUME: music->paused = false; break;
-		case MUSIC_XA_RESTART: music->sector = 0; break;
+		case MUSIC_XA_FADE_OUT: music->fadeStep = SDL_max(1, value & 255); break;
 		case MUSIC_XA_TEMPO:
 			if (music->fast != (value > 0))
 			{
@@ -106,6 +106,16 @@ bool NativeMusicXa_Control(enum NativeMusicXaCommand command, int value)
 	}
 	NativeAudio_UnlockOutput();
 	return loaded;
+}
+
+bool NativeMusicXa_TickFade(void)
+{
+	if (!s_musicXa.active || !s_musicXa.fadeStep) { return false; }
+	s_musicXa.volume = SDL_max(0, s_musicXa.volume - s_musicXa.fadeStep);
+	if (s_musicXa.volume) { return false; }
+	s_musicXa.active = false;
+	s_musicXa.fadeStep = 0;
+	return true;
 }
 
 internal void NativeMusicXa_Mix(int *left, int *right, int fade)

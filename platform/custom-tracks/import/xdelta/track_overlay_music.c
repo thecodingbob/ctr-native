@@ -47,7 +47,7 @@ static bool TrackXa_Read(FILE *disc, uint32_t lba, uint32_t sectors, unsigned ch
 	for (uint32_t i = 0; i < sectors; i += TRACK_XA_STRIDE)
 	{
 		if (SDL_GetAtomicInt(cancel) || !PatchDisc_RawSector(disc, lba + i, raw) ||
-		    raw[17] != 0 || (raw[18] & 0x7f) != 0x64 || raw[19] != 1 || memcmp(raw + 16, raw + 20, 4)) { return false; }
+		    !TrackXa_StereoSector(raw + SUBHEADER)) { return false; }
 		memcpy(out, raw + SUBHEADER, TRACK_XA_SECTOR);
 		out += TRACK_XA_SECTOR;
 	}

@@ -275,6 +275,15 @@ static void TestTrackXa(const char *path, const char *last)
 		NativeMusicXa_Control(MUSIC_XA_MASTER, 255);
 		CTR_TEST_CHECK(s_musicXa.trim == trim, "the same gain applies across laps and volume changes");
 	}
+	NativeMusicXa_Control(MUSIC_XA_FADE_OUT, 8);
+	u32 sector = s_musicXa.sector;
+	int volume = s_musicXa.volume;
+	CTR_TEST_CHECK(!NativeMusicXa_TickFade() && s_musicXa.volume == volume - 8 && s_musicXa.sector == sector, "fade without rewinding");
+	int ends = 0;
+	for (int i = 0; i < 32; i++) { ends += NativeMusicXa_TickFade(); }
+	CTR_TEST_CHECK(ends == 1 && !s_musicXa.active, "fade completes once");
+	silent[4] ^= 1;
+	CTR_TEST_CHECK(!TrackXa_StereoSector(silent), "mismatched XA subheaders rejected");
 	NativeMusicXa_Attach(NULL, 0, NULL, 0, 0);
 	CTR_TEST_CHECK(!NativeMusicXa_Control(MUSIC_XA_START, 0), "unloading restores sequenced music");
 	s_audio.masterVolumeLeft = s_audio.masterVolumeRight = 0;
