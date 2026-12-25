@@ -295,6 +295,18 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 			if (!mesh.animated[i])
 			{
 				mesh.surfaces[i].repeat = DrawLevelOvr1P_SurfaceRepeat(block);
+				/* Imported single-layout tiles repeat their UVs at every depth.
+				 * Their low rectangle can discard both seams and silhouette vertices. */
+				if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE && mesh.surfaces[i].directGrid &&
+				    mesh.surfaces[i].nearGrid && !mesh.surfaces[i].animatedTexture &&
+				    LevelMesh_WallShape(&mesh.surfaces[i], block))
+				{
+					const struct TextureLayout *tile = block->ptr_texture_mid[0];
+					if (!memcmp(tile, tile + 1, 3 * sizeof(*tile)))
+					{
+						mesh.surfaces[i].repeat = LEVEL_REPEAT_GRID;
+					}
+				}
 #if defined(CTR_DIAGNOSTICS)
 				repeated += mesh.surfaces[i].repeat != LEVEL_REPEAT_NONE;
 #endif

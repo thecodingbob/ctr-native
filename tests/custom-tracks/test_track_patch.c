@@ -706,6 +706,103 @@ static void PatchTest_InstalledCopies(const char *root)
 	NativeTrackRegistry_Destroy(registry);
 }
 
+static void PatchTest_RecordedMotion(void)
+{
+	CTR_TEST_SECTION("recorded pickup layout");
+	unsigned char points[(RM_POOL + RM_MAIN) * RM_ROUTE_POINT] = {0};
+	unsigned char *rows = points + RM_POOL * RM_ROUTE_POINT;
+	for (unsigned i = 0; i < RM_MAIN; i++)
+	{
+		CtrTest_PutLE32(rows + i * RM_ROUTE_POINT, i % RM_ROW * 320);
+	}
+	CTR_TEST_CHECK(RecordedMotion_Grid(points, sizeof(points)) == rows &&
+	               RecordedMotion_Point(rows, RM_MAIN) == points, "extra pickups use the separate spawn pool");
+	CTR_TEST_CHECK(!RecordedMotion_Grid(points, sizeof(points) - 1), "missing pickup rejects the grid");
+	unsigned char def[PROP_DEF] = {0}, hit[RM_BSP] = {0};
+	RecordedMotion_Pickup(def, hit, rows + RM_ROUTE_POINT, RM_QUESTION);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + 60) == RM_QUESTION && NativeBytes_ReadLE16(hit + 16) == 320 &&
+	               NativeBytes_ReadLE16(hit + 18) == RM_CENTER && NativeBytes_ReadLE32(hit + 24) == RM_RADIUS * RM_RADIUS,
+	               "retail touch bounds follow the crate");
+	CTR_TEST_SECTION("recorded scenery pose conversion");
+	unsigned char samples[2 * RM_SAMPLE] = {0};
+	NativeBytes_WriteLE16(samples + 6, RM_ONE);
+	NativeBytes_WriteLE16(samples + RM_SAMPLE, 400);
+	NativeBytes_WriteLE16(samples + RM_SAMPLE + 10, RM_ONE);
+	struct NativeTrackPose pose = {0};
+	CTR_TEST_CHECK(RecordedMotion_Quaternion(&pose, samples, samples + RM_SAMPLE) &&
+	               pose.position[0] == 200 && pose.rotation[0][2] == RM_ONE && pose.rotation[2][0] == -RM_ONE,
+	               "half-ticks use normalized rotations and interpolated positions");
+	memset(samples, 0, sizeof(samples));
+	CTR_TEST_CHECK(!RecordedMotion_Quaternion(&pose, samples, samples), "zero-length rotations are rejected");
+	unsigned char route[RM_ROUTE_COUNT * RM_ROUTE_POINT] = {0};
+	for (int i = 0; i < RM_ROUTE_COUNT; i++) { CtrTest_PutLE32(route + i * RM_ROUTE_POINT + 8, i * 500); }
+	CTR_TEST_CHECK(RecordedMotion_Route(route, sizeof(route)) == route, "guide route uses increasing distances");
+	CTR_TEST_CHECK(!RecordedMotion_Route(route, sizeof(route) - 1), "truncated guide route rejected");
+}
+
+static void PatchTest_SharedRoad(void)
+{
+	CTR_TEST_SECTION("shared visibility masks on appended roads");
+	enum { ARRAY = 0x200, BLOCKS = 5, MASK = 0x400, PVS = MASK + 4 };
+	unsigned char payload[0x440] = {0};
+	CtrTest_PutLE32(payload + 0x148, 2);
+	CtrTest_PutLE32(payload + 0x14c, 0x180);
+	CtrTest_PutLE32(payload + PVS + 4, MASK);
+	for (int i = 0; i < BLOCKS; i++)
+	{
+		unsigned char *quad = payload + ARRAY + i * LEV_QUADBLOCK_BYTES;
+		CtrTest_PutLE32(quad + 0x44, PVS);
+		CtrTest_PutLE32(quad + LEV_QUADBLOCK_TEXTURES, 0x1a0);
+		NativeBytes_WriteLE16(quad + 0x12, i == 3 ? 0x1040 : 0x1000);
+		quad[0x3e] = i < 2 ? 0 : i == 4 ? 0xff : 1;
+	}
+	payload[MASK] = 1;
+	CtrTest_PutLE32(payload + PVS + 4, MASK + 1);
+	TrackAppended_RestoreRoad(payload, sizeof(payload), ARRAY, BLOCKS);
+	CTR_TEST_CHECK(payload[MASK] == 1, "packed masks are left alone");
+	CtrTest_PutLE32(payload + PVS + 4, MASK);
+	TrackAppended_RestoreRoad(payload, sizeof(payload), ARRAY, BLOCKS);
+	CTR_TEST_CHECK(payload[MASK] == 5, "only the absent road section becomes visible");
+}
+
+static void PatchTest_TaggedLev(void)
+{
+	CTR_TEST_SECTION("shared single-layout textures in a regular relocation map");
+	enum { MESH = 0x20, LAYOUT = MESH + LEV_MESH_BYTES, BLOCK = 0x80, PAYLOAD = 0x200,
+	       SLOT = BLOCK + LEV_QUADBLOCK_TEXTURES, LOW = BLOCK + LEV_LOW_TEXTURE };
+	const uint32_t slots[] = {0, MESH + 12, SLOT, SLOT + 4, SLOT + 8, LOW};
+	unsigned char file[PAYLOAD + 8 + sizeof(slots)] = {0};
+	unsigned char *src = file + 4, *map = src + PAYLOAD;
+	CtrTest_PutLE32(file, PAYLOAD);
+	CtrTest_PutLE32(src, MESH);
+	CtrTest_PutLE32(src + MESH, 1);
+	CtrTest_PutLE32(src + MESH + 12, BLOCK);
+	src[LAYOUT] = 77;
+	CtrTest_PutLE32(src + SLOT, LAYOUT + 2);
+	CtrTest_PutLE32(src + SLOT + 4, LAYOUT + 2);
+	CtrTest_PutLE32(src + SLOT + 8, 0x101);
+	CtrTest_PutLE32(src + LOW, LAYOUT);
+	CtrTest_PutLE32(map, sizeof(slots));
+	for (size_t i = 0; i < SDL_arraysize(slots); i++) { CtrTest_PutLE32(map + 4 + i * 4, slots[i]); }
+	size_t size = 0;
+	unsigned char *lev = TrackAppended_ExpandLev(file, sizeof(file), &size);
+	CTR_TEST_CHECK(lev && size == sizeof(file) + 4 * LEV_LAYOUT_BYTES &&
+	               NativeBytes_ReadLE32(lev + 4 + SLOT) == PAYLOAD && NativeBytes_ReadLE32(lev + 8 + SLOT) == PAYLOAD &&
+	               NativeBytes_ReadLE32(lev + 12 + SLOT) == 0x101 && NativeBytes_ReadLE32(lev + 4 + LOW) == LAYOUT,
+	               "two faces share one expanded group and animation and low references survive");
+	for (int i = 0; lev && i < 4; i++)
+	{
+		CTR_TEST_CHECK(!memcmp(lev + 4 + PAYLOAD + i * LEV_LAYOUT_BYTES, src + LAYOUT, LEV_LAYOUT_BYTES),
+		               "all distances use the same texture");
+	}
+	SDL_free(lev);
+	CtrTest_PutLE32(src + SLOT, PAYLOAD - 2);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file), &size), "reject a truncated layout");
+	CtrTest_PutLE32(src + SLOT, LAYOUT + 2);
+	CtrTest_PutLE32(map + 12, SLOT - 4);
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file), &size), "reject an unmapped face");
+}
+
 static void PatchTest_CompressedLev(void)
 {
 	CTR_TEST_SECTION("compressed level pointer tables and inline textures");
@@ -724,7 +821,7 @@ static void PatchTest_CompressedLev(void)
 	NativeBytes_WriteLE16(map + 6, UINT16_MAX);
 	CtrTest_PutLE32(map + 8, MESH + 12);
 	size_t size = 0;
-	unsigned char *lev = TrackCompressed_Expand(file, sizeof(file), &size);
+	unsigned char *lev = TrackAppended_ExpandLev(file, sizeof(file), &size);
 	CTR_TEST_CHECK(lev && NativeTrackValidate_Lev(lev, size) && NativeBytes_ReadLE32(lev + 4 + SLOT) == PAYLOAD &&
 	               NativeBytes_ReadLE32(lev + 4 + LOW) == LAYOUT && NativeBytes_ReadLE32(lev + 4 + NativeBytes_ReadLE32(lev)) == 16,
 	               "absolute mid and low addresses become local slots in the expanded pointer table");
@@ -733,20 +830,20 @@ static void PatchTest_CompressedLev(void)
 		CTR_TEST_CHECK(lev && lev[4 + PAYLOAD + i * LEV_LAYOUT_BYTES] == 77, "all texture depths use the supplied layout");
 	}
 	SDL_free(lev);
-	CTR_TEST_CHECK(!TrackCompressed_Expand(file, sizeof(file) - 1, &size), "a truncated extended delta is rejected");
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file) - 1, &size), "a truncated extended delta is rejected");
 	CtrTest_PutLE32(src + LOW, 0x80400004 + PAYLOAD);
-	CTR_TEST_CHECK(!TrackCompressed_Expand(file, sizeof(file), &size), "a layout outside the original payload is rejected");
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file), &size), "a layout outside the original payload is rejected");
 	CtrTest_PutLE32(src + LOW, 0);
 	CtrTest_PutLE32(src + SLOT, LAYOUT);
 	CtrTest_PutLE32(map, LEV_DELTA_FLAG | 12);
 	NativeBytes_WriteLE16(map + 6, MESH + 12);
 	NativeBytes_WriteLE16(map + 8, SLOT - MESH - 12);
-	lev = TrackCompressed_Expand(file, sizeof(file) - 2, &size);
+	lev = TrackAppended_ExpandLev(file, sizeof(file) - 2, &size);
 	CTR_TEST_CHECK(lev && NativeBytes_ReadLE32(lev) == PAYLOAD && NativeBytes_ReadLE32(lev + 4 + SLOT) == LAYOUT &&
 	               NativeBytes_ReadLE32(lev + 4 + PAYLOAD + 12) == SLOT, "relative layouts only need delta expansion");
 	SDL_free(lev);
 	NativeBytes_WriteLE16(map + 8, PAYLOAD);
-	CTR_TEST_CHECK(!TrackCompressed_Expand(file, sizeof(file) - 2, &size), "overflowing slot deltas are rejected");
+	CTR_TEST_CHECK(!TrackAppended_ExpandLev(file, sizeof(file) - 2, &size), "overflowing slot deltas are rejected");
 }
 
 static void PatchTest_OverlayProps(void)
@@ -973,7 +1070,7 @@ static void PatchTest_Appended(const char *root)
 	CTR_TEST_CHECK(SDL_GetPathInfo(prepared, &info), "a LEV with aligned texture pointers is imported");
 	ContentImport_Path(prepared, work, "prepared/Example-entry11/track.lev");
 	CTR_TEST_CHECK(!SDL_GetPathInfo(prepared, &info),
-	               "a LEV whose texture pointers are tagged for a patch's own renderer is not imported, as the game would draw garbage");
+	               "tagged texture references missing from the relocation map are rejected");
 	ContentImport_Path(prepared, work, "prepared/Example-entry3/track.lev");
 	size_t size = 0;
 	unsigned char *bytes = SDL_LoadFile(prepared, &size);
@@ -1314,6 +1411,30 @@ static void PatchTest_Music(const char *root)
 	struct PatchMusicBytes originalExe = {retail, exeSize}, modifiedExe = {modified, exeSize};
 	CTR_TEST_CHECK(PatchMusic_Level(&originalExe, &modifiedExe, &menu, 3) == 3,
 	               "an unchanged retail loader uses the physical circuit level");
+	struct TrackOrigins single = {0};
+	TrackOrigins_Add(&single, "circuit", 401);
+	unsigned char *loader = modified + PATCH_MUSIC_EXE_HEADER;
+	CtrTest_PutLE32(loader, UINT32_C(0x24060191));
+	CtrTest_PutLE32(loader + 4, UINT32_C(0x24050003));
+	CtrTest_PutLE32(loader + 8, UINT32_C(0x0c00cb4c));
+	CtrTest_PutLE32(loader + 20, UINT32_C(0x24060190));
+	CtrTest_PutLE32(loader + 24, UINT32_C(0x24050002));
+	CtrTest_PutLE32(loader + 28, UINT32_C(0x0c00cb4c));
+	CTR_TEST_CHECK(TrackSingle_Pair(&single, &modifiedExe), "direct calls queue the appended pair");
+	TrackOrigins_Add(&single, "second", 403);
+	CTR_TEST_CHECK(!TrackSingle_Pair(&single, &modifiedExe), "global metadata is ambiguous for two tracks");
+	char bootTitle[32];
+	unsigned char labels[] = "ICE' RUN\0\0\0\0BOSS";
+	struct PatchMusicBytes menuLabels = {labels, sizeof(labels)};
+	TrackSingle_Menu(&single, &menuLabels);
+	CTR_TEST_CHECK(!TrackSingle_Title(&single, &modifiedExe, bootTitle, sizeof(bootTitle)), "menu labels need confirmation");
+	memcpy(loader + 96, "ICE RUN", 8);
+	CTR_TEST_CHECK(TrackSingle_Title(&single, &modifiedExe, bootTitle, sizeof(bootTitle)) && !strcmp(bootTitle, "ICE' RUN"),
+	               "a matching executable label confirms the original menu spelling");
+	labels[0] = 'A';
+	TrackSingle_Menu(&single, &menuLabels);
+	CTR_TEST_CHECK(!TrackSingle_Title(&single, &modifiedExe, bootTitle, sizeof(bootTitle)), "ambiguous menu labels are rejected");
+	memset(loader, 0, 104);
 	size_t branch = PATCH_MUSIC_LOADER_START + 64;
 	CtrTest_PutLE32(modified + branch - 8, UINT32_C(0x8e041a10)); /* lw a0,levelID(s0) */
 	CtrTest_PutLE32(modified + branch - 4, UINT32_C(0x2403000e)); /* addiu v1,zero,14 */
@@ -2172,6 +2293,9 @@ int main(int argc, char **argv)
 		PatchTest_Disc(root);
 		PatchTest_RetailNames(root);
 		PatchTest_Collect(root);
+		PatchTest_RecordedMotion();
+		PatchTest_SharedRoad();
+		PatchTest_TaggedLev();
 		PatchTest_CompressedLev();
 		PatchTest_OverlayTitles();
 		PatchTest_OverlayProps();

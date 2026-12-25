@@ -122,7 +122,8 @@ static enum ExpandedLngString TrackComplete_Titles(struct TrackOrigins *origins,
 	{
 		char title[256];
 		if (SDL_GetAtomicInt(cancel)) { return LNG_EXPANDED_PATCH_CANCELLED; }
-		if (!TrackComplete_FindTitle(&sources, &origins->items[i], title, sizeof(title))) { continue; }
+		if (!TrackComplete_FindTitle(&sources, &origins->items[i], title, sizeof(title)) &&
+		    !(TrackSingle_Pair(origins, &music->exe) && TrackSingle_Title(origins, &music->exe, title, sizeof(title)))) { continue; }
 		enum ExpandedLngString error = TrackPair_WriteTitle(prepared, origins->items[i].name, title);
 		if (error != LNG_RESULT_OK) { return error; }
 		origins->titled++;
@@ -147,6 +148,7 @@ static enum ExpandedLngString TrackComplete_Music(struct TrackOrigins *origins, 
 			continue;
 		}
 		if (SDL_GetAtomicInt(cancel)) { return LNG_EXPANDED_PATCH_CANCELLED; }
+		if (level < 0 && TrackSingle_Pair(origins, &music->exe)) { level = TrackSingle_Music(music); }
 		enum ExpandedLngString error = TrackPair_WriteMusic(prepared, origins->items[i].name, level, music, origins);
 		if (error != LNG_RESULT_OK) { return error; }
 	}

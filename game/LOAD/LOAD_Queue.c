@@ -2,6 +2,7 @@
 #include <platform/custom-tracks/native_track_file.h>
 #include <platform/custom-tracks/native_track_library.h>
 #include <platform/custom-tracks/native_track_validate.h>
+#include <platform/custom-tracks/native_track_motion.h>
 #include "../RenderLevel/TrackSky.h"
 #include <stdio.h>
 
@@ -79,6 +80,27 @@ static void LOAD_ResolveTrackCamera(struct Level *level, size_t length)
 	}
 }
 
+static bool LOAD_TrackMotionsValid(const struct Level *level, size_t length)
+{
+	if (!level->numInstances ||
+	    !LOAD_TrackRange(level, length, level->ptrInstDefs, level->numInstances, sizeof(struct InstDef)) ||
+	    !LOAD_TrackRange(level, length, level->motions, level->numInstances, sizeof(*level->motions))) { return false; }
+	for (u32 i = 0; i < level->numInstances; i++)
+	{
+		const struct NativeTrackMotion *motion = &level->motions[i];
+		if (!motion->kind) { continue; }
+		size_t stride = motion->kind == TRACK_MOTION_GUIDE ? sizeof(struct NativeTrackWaypoint) : sizeof(struct NativeTrackPose);
+		if (!motion->count || motion->period < motion->count || motion->offset >= length ||
+		    !LOAD_TrackRange(level, length, (const u8 *)level + motion->offset, motion->count, stride)) { return false; }
+		if (motion->kind == TRACK_MOTION_GUIDE)
+		{
+			if (!motion->speed) { return false; }
+		}
+		else if (motion->kind != TRACK_MOTION_WORLD && motion->kind != TRACK_MOTION_DRIVER) { return false; }
+	}
+	return true;
+}
+
 static int LOAD_NativeTrackFile(struct LoadQueueSlot *slot)
 {
 	int vram = slot->type_UNUSED == LT_NATIVE_TRACK_VRM;
@@ -128,7 +150,9 @@ static int LOAD_NativeTrackFile(struct LoadQueueSlot *slot)
 	{
 		size_t length = *(u32 *)buffer;
 		LOAD_DramFileCallback(slot);
-		LOAD_ResolveTrackCamera(slot->ptrDestination, length);
+		struct Level *level = slot->ptrDestination;
+		LOAD_ResolveTrackCamera(level, length);
+		if (level->motionTag == NATIVE_TRACK_MOTION_TAG && !LOAD_TrackMotionsValid(level, length)) { level->motionTag = 0; }
 	}
 	return 1;
 }

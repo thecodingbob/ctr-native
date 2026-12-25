@@ -235,8 +235,32 @@ static void TestTrackCamera(void)
 	CTR_TEST_CHECK(camera.visInstSrc == objects + 1, "the checkpoint never replaces an established object list");
 }
 
+static void TestMotionBounds(void)
+{
+	struct MotionFixture
+	{
+		struct Level level;
+		struct InstDef definition;
+		struct NativeTrackMotion channel;
+		struct NativeTrackPose sample;
+	} fixture = {0};
+	fixture.level.numInstances = 1;
+	fixture.level.ptrInstDefs = &fixture.definition;
+	fixture.level.motions = &fixture.channel;
+	CTR_TEST_CHECK(LOAD_TrackMotionsValid(&fixture.level, sizeof(fixture)), "static pickups have no playback channel");
+	fixture.channel = (struct NativeTrackMotion){.kind = TRACK_MOTION_WORLD, .offset = offsetof(struct MotionFixture, sample),
+	                                             .count = 1, .period = 1};
+	CTR_TEST_CHECK(LOAD_TrackMotionsValid(&fixture.level, sizeof(fixture)), "motion records fit the resident payload");
+	fixture.channel.period = 0;
+	CTR_TEST_CHECK(!LOAD_TrackMotionsValid(&fixture.level, sizeof(fixture)), "a zero period cannot reach playback");
+	fixture.channel.period = 1;
+	fixture.channel.offset = sizeof(fixture) - 4;
+	CTR_TEST_CHECK(!LOAD_TrackMotionsValid(&fixture.level, sizeof(fixture)), "truncated poses are rejected");
+}
+
 int main(void)
 {
+	TestMotionBounds();
 	int destinations[LOAD_QUEUE_SLOT_COUNT];
 
 	CTR_TEST_SECTION("extended queue preserves order and request fields");

@@ -853,7 +853,10 @@ struct Level
 	// 0x150
 	// Resident custom levels retain the validated checkpoint-to-quad table here.
 	const u16 *checkpointQuads;
-	char unk_154[0xc];
+	// 0x154 - optional custom instance tracks, resolved when loading the LEV
+	u32 motionTag;
+	const struct NativeTrackMotion *motions;
+	u32 motionTick;
 
 	// 0x160
 	// for gradient clears

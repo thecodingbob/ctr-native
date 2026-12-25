@@ -4,10 +4,9 @@
 
 /* Level and quadblock layout of the retail LEV, which the renderer reads as is. */
 enum { LEV_MESH_INFO_BYTES = 16, LEV_QUADBLOCK_BYTES = 0x5c, LEV_QUADBLOCK_TEXTURES = 0x1c, LEV_QUADBLOCK_TEXTURE_COUNT = 4,
-       LEV_TEXTURE_ALIGNMENT = 4, LEV_TAGGED_TEXTURE_PERCENT_MAX = 25 };
+       LEV_TEXTURE_ALIGNMENT = 4, LEV_SINGLE_LAYOUT_TAG = 2 };
 
-/* Retail quadblocks point at aligned texture layouts. A LEV built for a patch's own
- * renderer tags most of them, which the game would read as garbage. */
+/* Bit zero selects animation. Bit one requires expanding a single layout. */
 static bool TrackAppended_RetailTextures(const unsigned char *lev, size_t size)
 {
 	const unsigned char *payload = lev + 4;
@@ -16,24 +15,24 @@ static bool TrackAppended_RetailTextures(const unsigned char *lev, size_t size)
 	if (mesh > payloadSize || payloadSize - mesh < LEV_MESH_INFO_BYTES) { return true; }
 	uint32_t blocks = NativeBytes_ReadLE32(payload + mesh), array = NativeBytes_ReadLE32(payload + mesh + 12);
 	if (array > payloadSize || blocks > (payloadSize - array) / LEV_QUADBLOCK_BYTES) { return true; }
-	size_t pointers = 0, tagged = 0;
 	for (uint32_t i = 0; i < blocks; i++)
 	{
 		const unsigned char *block = payload + array + (size_t)i * LEV_QUADBLOCK_BYTES;
 		for (int j = 0; j < LEV_QUADBLOCK_TEXTURE_COUNT; j++)
 		{
 			uint32_t texture = NativeBytes_ReadLE32(block + LEV_QUADBLOCK_TEXTURES + j * 4);
-			pointers += texture != 0;
-			tagged += texture % LEV_TEXTURE_ALIGNMENT != 0;
+			if (texture & LEV_SINGLE_LAYOUT_TAG) { return false; }
 		}
 	}
-	return tagged * 100 <= pointers * LEV_TAGGED_TEXTURE_PERCENT_MAX;
+	return true;
 }
 
 #include "track_compressed_lev.c"
 #include "track_overlay_props.c"
+#include "track_recorded_motion.c"
+#include "track_single_loader.c"
 
-enum TrackAppendedEntryKind { TRACK_APPENDED_ENTRY_OTHER, TRACK_APPENDED_ENTRY_VRM, TRACK_APPENDED_ENTRY_LEV, TRACK_APPENDED_ENTRY_COMPRESSED };
+enum TrackAppendedEntryKind { TRACK_APPENDED_ENTRY_OTHER, TRACK_APPENDED_ENTRY_VRM, TRACK_APPENDED_ENTRY_LEV, TRACK_APPENDED_ENTRY_COMPRESSED, TRACK_APPENDED_ENTRY_TAGGED };
 
 struct TrackAppendedEntry
 {
@@ -41,15 +40,18 @@ struct TrackAppendedEntry
 	bool claimed;
 };
 
-static enum TrackAppendedEntryKind TrackAppended_EntryKind(const char *big, unsigned int index)
+static enum TrackAppendedEntryKind TrackAppended_EntryKind(const char *big, unsigned int index, struct TrackOrigins *origins)
 {
 	size_t size;
 	unsigned char *bytes = PatchExtract_BigLoad(big, index, &size);
 	enum TrackAppendedEntryKind kind = TRACK_APPENDED_ENTRY_OTHER;
 	if (bytes != NULL && NativeTrackValidate_Vrm(bytes, size)) { kind = TRACK_APPENDED_ENTRY_VRM; }
 	else if (bytes && TrackCompressed_Header(bytes, size)) { kind = TRACK_APPENDED_ENTRY_COMPRESSED; }
-	else if (bytes != NULL && !NativeCharacterModel_RacerNames(bytes, size, NULL, NULL) && NativeTrackValidate_Lev(bytes, size) &&
-	         TrackAppended_RetailTextures(bytes, size)) { kind = TRACK_APPENDED_ENTRY_LEV; }
+	else if (bytes != NULL && !NativeCharacterModel_RacerNames(bytes, size, NULL, NULL) && NativeTrackValidate_Lev(bytes, size))
+	{
+		kind = TrackAppended_RetailTextures(bytes, size) ? TRACK_APPENDED_ENTRY_LEV : TRACK_APPENDED_ENTRY_TAGGED;
+	}
+	else if (bytes) { TrackSingle_Menu(origins, &(struct PatchMusicBytes){bytes, size}); }
 	SDL_free(bytes);
 	return kind;
 }
@@ -108,7 +110,7 @@ static enum ExpandedLngString TrackAppended_ImportAppended(const char *patchName
 
 /* Supplemental strategy for patches that keep every retail slot and add their tracks
  * as new BIGFILE entries, loaded by code of their own. Entries are recognized by
- * content, as no loader signature is known. Music and titles are not recovered. */
+ * content before the metadata sources inspect the loader. */
 static enum ExpandedLngString TrackAttempt_AppendedEntries(const char *patchName, SDL_AtomicInt *cancel, const char *work, int *count,
                                                          struct TrackOrigins *origins)
 {
@@ -130,28 +132,30 @@ static enum ExpandedLngString TrackAttempt_AppendedEntries(const char *patchName
 	enum ExpandedLngString error = LNG_RESULT_OK;
 	for (unsigned int i = 0; i < appended && error == LNG_RESULT_OK; i++)
 	{
-		entries[i].kind = SDL_GetAtomicInt(cancel) ? TRACK_APPENDED_ENTRY_OTHER : TrackAppended_EntryKind(patched, retail + i);
+		entries[i].kind = SDL_GetAtomicInt(cancel) ? TRACK_APPENDED_ENTRY_OTHER : TrackAppended_EntryKind(patched, retail + i, origins);
 		if (SDL_GetAtomicInt(cancel)) { error = LNG_EXPANDED_PATCH_CANCELLED; }
 	}
 	for (unsigned int i = 0; i < appended && error == LNG_RESULT_OK && *count < PATCH_TRACK_LIMIT; i++)
 	{
 		bool compressed = entries[i].kind == TRACK_APPENDED_ENTRY_COMPRESSED;
-		if (!compressed && entries[i].kind != TRACK_APPENDED_ENTRY_LEV) { continue; }
+		bool tagged = entries[i].kind == TRACK_APPENDED_ENTRY_TAGGED;
+		if (!compressed && !tagged && entries[i].kind != TRACK_APPENDED_ENTRY_LEV) { continue; }
 		int vrm = TrackAppended_AppendedVrm(entries, appended, i);
 		if (vrm < 0) { continue; }
 		unsigned char *converted = NULL;
 		size_t convertedSize = 0;
-		if (compressed)
+		if (compressed || tagged)
 		{
 			size_t size = 0;
 			unsigned char *file = PatchExtract_BigLoad(patched, retail + i, &size);
 			if (!file) { error = LNG_EXPANDED_PATCH_EXTRACT_EXTRA_FAILED; break; }
-			converted = TrackCompressed_Expand(file, size, &convertedSize);
+			converted = TrackAppended_ExpandLev(file, size, &convertedSize);
 			SDL_free(file);
 			if (!converted) { continue; }
-			TrackProps_Apply(work, &converted, &convertedSize, cancel);
+			if (compressed) { TrackProps_Apply(work, &converted, &convertedSize, cancel); }
+			else { RecordedMotion_Apply(&converted, &convertedSize); }
 		}
-		if (converted && origins) { origins->hasCompressed = true; }
+		if (compressed && origins) { origins->hasCompressed = true; }
 		entries[vrm].claimed = true;
 		error = TrackAppended_ImportAppended(patchName, patched, prepared, directory, retail, i, (unsigned int)vrm,
 		    converted, convertedSize, count, origins);

@@ -2,6 +2,7 @@
 #include <water_visibility.h>
 #include <platform/custom-tracks/native_track_library.h>
 #include "ScenePackets.h"
+#include "TrackMotion.h"
 #include "../RenderLevel/TrackSky.h"
 
 static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
@@ -389,6 +390,7 @@ void MainFrame_GameLogic(struct GameTracker *gGT, struct GamepadSystem *gGamepad
 
 		if (!Chaos_IsTimeStopped())
 		{
+			TrackMotion_Tick(gGT);
 			BOTS_UpdateGlobals();
 		}
 		GhostTape_WriteMoves(0);

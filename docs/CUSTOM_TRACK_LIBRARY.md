@@ -132,9 +132,34 @@ and slot assumptions. When no level can be established, music is skipped rather
 than taken from an unrelated slot. A last strategy, `TrackAttempt_AppendedEntries`,
 covers patches that add entries after the retail ones and load them with code of
 their own: each appended entry is classified by content (a valid VRM, or a LEV
-that is not a racer model and whose quadblock texture pointers are retail-shaped:
-more than a quarter of them misaligned marks a level for a modified renderer), and
-a LEV takes the unclaimed VRM before or after it.
+that is not a racer model), and a LEV takes the unclaimed VRM before or after it.
+In a regular sorted relocation table, mid-detail texture references tagged
+with bit 1 point to a single layout. The importer expands each distinct layout
+into four distance slots, preserving animated references (bit 0) and low-detail
+textures. It rejects unmapped references and incomplete single layouts.
+For these levels, a shared uncompressed face mask may leave a whole checkpoint
+without visible road. The importer enables textured ground at such checkpoints,
+excluding triggers, walls and kill planes. It leaves per-area masks untouched.
+
+For empty instance lists with consecutive RM18, RM20 and RM21 data, the
+importer binds the versioned model keys to the recorded transforms. It
+converts half-rate quaternion samples to matrices, keeps the kart-relative
+poses, and pairs the two actor clips with their recorded frame selectors.
+Negative frame numbers hide the model. The RM21 sequence cycles through
+its takes with a 90-tick interval. A unique ordered route can also supply
+the floating guide. These are visual instances only.
+
+The resulting LEV uses ordinary InstDefs and the existing model, clip and
+visibility machinery. The extension at 0x154 describes one motion channel
+per definition. The loader checks channel ranges before playback. The
+simulation updates the transforms once per tick, relative to player one
+for the follower and guide, with no overlay code executed at runtime.
+
+For a single track queued directly as a VRM followed by the preceding LEV,
+the importer looks for a menu title next to the boss mode label and checks
+it against the executable, allowing the latter to omit apostrophes.
+It can use a unique replacement circuit sequence and instrument bank from
+KART.HWL when the retail music tables still match. Menu music is excluded.
 For appended LEVs with bit 31 set in the relocation map size, the importer
 expands 16-bit byte deltas (0xffff introduces a 32-bit delta). When absolute
 PS1 texture pointers reference single layouts, it repeats each mid-detail

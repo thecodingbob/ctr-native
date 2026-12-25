@@ -43,11 +43,22 @@ static bool TrackCompressed_Slots(const unsigned char *src, size_t bytes, unsign
 	return bytes == 0;
 }
 
+static uint32_t TrackAppended_RepeatLayout(unsigned char *payload, size_t *length, uint32_t offset)
+{
+	uint32_t group = (uint32_t)*length;
+	for (int lod = 0; lod < LEV_TEXTURE_LODS; lod++)
+	{
+		memcpy(payload + *length, payload + offset, LEV_LAYOUT_BYTES);
+		*length += LEV_LAYOUT_BYTES;
+	}
+	return group;
+}
+
 /* A single-layout mesh stores absolute PS1 addresses outside the map.
    Its first layout follows the mesh header. Derive the aligned load
    address from the lowest reference, checking every layout before use. */
-static bool TrackCompressed_Textures(unsigned char *payload, size_t *length, uint32_t mesh, uint32_t array,
-    uint32_t blocks, unsigned char *map, size_t *mapBytes)
+static bool TrackAppended_ExpandTextures(unsigned char *payload, size_t *length, uint32_t mesh, uint32_t array,
+    uint32_t blocks, unsigned char *map, size_t *mapBytes, uint32_t *groups)
 {
 	uint32_t lowest = UINT32_MAX;
 	for (uint32_t i = 0; i < blocks; i++)
@@ -62,7 +73,7 @@ static bool TrackCompressed_Textures(unsigned char *payload, size_t *length, uin
 	if (lowest == UINT32_MAX) { return false; }
 	bool absolute = lowest >= *length;
 	uint32_t base = lowest - (mesh + LEV_MESH_BYTES);
-	if (absolute && ((base >> 24) != 0x80 || base % LEV_LOAD_ALIGNMENT != 4)) { return false; }
+	if (absolute && (groups || (base >> 24) != 0x80 || base % LEV_LOAD_ALIGNMENT != 4)) { return false; }
 	size_t cursor = 0;
 	size_t original = *length;
 	for (uint32_t i = 0; i < blocks; i++)
@@ -79,6 +90,15 @@ static bool TrackCompressed_Textures(unsigned char *payload, size_t *length, uin
 				/* Every relative texture must already be in the sorted relocation map. */
 				while (cursor < *mapBytes && NativeBytes_ReadLE32(map + cursor) < slot) { cursor += 4; }
 				if (cursor == *mapBytes || NativeBytes_ReadLE32(map + cursor) != slot) { return false; }
+				if (!low && (address & LEV_SINGLE_LAYOUT_TAG))
+				{
+					uint32_t offset = address - LEV_SINGLE_LAYOUT_TAG;
+					if (!groups || offset % LEV_TEXTURE_ALIGNMENT || offset < mesh + LEV_MESH_BYTES ||
+					    !NativeTrackValidate_Range(original, offset, 1, LEV_LAYOUT_BYTES)) { return false; }
+					uint32_t *group = &groups[offset / LEV_TEXTURE_ALIGNMENT];
+					if (!*group) { *group = TrackAppended_RepeatLayout(payload, length, offset); }
+					NativeBytes_WriteLE32(payload + slot, *group);
+				}
 				continue;
 			}
 			uint32_t offset = address - base;
@@ -87,13 +107,7 @@ static bool TrackCompressed_Textures(unsigned char *payload, size_t *length, uin
 			   Low faces already point to a single layout. */
 			if (!low)
 			{
-				uint32_t group = (uint32_t)*length;
-				for (int lod = 0; lod < LEV_TEXTURE_LODS; lod++)
-				{
-					memcpy(payload + *length, payload + offset, LEV_LAYOUT_BYTES);
-					*length += LEV_LAYOUT_BYTES;
-				}
-				offset = group;
+				offset = TrackAppended_RepeatLayout(payload, length, offset);
 			}
 			NativeBytes_WriteLE32(payload + slot, offset);
 			NativeBytes_WriteLE32(map + *mapBytes, slot);
@@ -103,14 +117,55 @@ static bool TrackCompressed_Textures(unsigned char *payload, size_t *length, uin
 	return true;
 }
 
-static unsigned char *TrackCompressed_Expand(const unsigned char *file, size_t size, size_t *outputSize)
+/* Some loaders enable entire sections of the road at runtime. Only repair
+ * a shared, unpacked face mask when a checkpoint has no visible ground.
+ * Leave triggers, kill planes and scenery under the original mask. */
+static void TrackAppended_RestoreRoad(unsigned char *payload, size_t length, uint32_t array, uint32_t blocks)
 {
-	if (!TrackCompressed_Header(file, size)) { return NULL; }
+	enum { COUNT = 0x148, NODES = 0x14c, NODE_BYTES = 12, FLAGS = 0x12, CHECKPOINT = 0x3e, PVS = 0x44,
+	       GROUND = 0x1000, TRIGGER = 0x40, KILL = 0x200, WALL = 0x2000, NO_CHECKPOINT = 0xff };
+	if (length < NODES + 4) { return; }
+	uint32_t count = NativeBytes_ReadLE32(payload + COUNT);
+	if (!count || count > NO_CHECKPOINT || !NativeBytes_ReadLE32(payload + NODES) ||
+	    !NativeTrackValidate_Range(length, NativeBytes_ReadLE32(payload + NODES), count, NODE_BYTES)) { return; }
+	bool visible[NO_CHECKPOINT] = {false};
+	uint32_t mask = 0;
+	size_t bytes = ((blocks + 31) / 32) * 4;
+	for (uint32_t i = 0; i < blocks; i++)
+	{
+		const unsigned char *quad = payload + array + i * LEV_QUADBLOCK_BYTES;
+		uint32_t pvs = NativeBytes_ReadLE32(quad + PVS);
+		if (!pvs || pvs % 4 || !NativeTrackValidate_Range(length, pvs, 1, 8)) { return; }
+		uint32_t faces = NativeBytes_ReadLE32(payload + pvs + 4);
+		if (faces % 4 || faces < array + blocks * LEV_QUADBLOCK_BYTES ||
+		    !NativeTrackValidate_Range(pvs, faces, 1, bytes) || (mask && faces != mask)) { return; }
+		mask = faces;
+		unsigned checkpoint = quad[CHECKPOINT];
+		if (checkpoint < count && (NativeBytes_ReadLE16(quad + FLAGS) & GROUND) &&
+		    (payload[mask + i / 8] & (1u << (i % 8)))) { visible[checkpoint] = true; }
+	}
+	for (uint32_t i = 0; i < blocks; i++)
+	{
+		const unsigned char *quad = payload + array + i * LEV_QUADBLOCK_BYTES;
+		unsigned checkpoint = quad[CHECKPOINT];
+		unsigned flags = NativeBytes_ReadLE16(quad + FLAGS);
+		if (checkpoint < count && !visible[checkpoint] && (flags & (GROUND | TRIGGER | KILL | WALL)) == GROUND &&
+		    NativeBytes_ReadLE32(quad + LEV_QUADBLOCK_TEXTURES))
+		{
+			payload[mask + i / 8] |= (unsigned char)(1u << (i % 8));
+		}
+	}
+}
+
+static unsigned char *TrackAppended_ExpandLev(const unsigned char *file, size_t size, size_t *outputSize)
+{
+	bool compressed = TrackCompressed_Header(file, size);
+	if (!compressed && !NativeTrackValidate_Lev(file, size)) { return NULL; }
 	size_t length = NativeBytes_ReadLE32(file);
 	const unsigned char *src = file + 4;
 	size_t mapBytes = NativeBytes_ReadLE32(src + length) & ~LEV_DELTA_FLAG;
 	uint32_t mesh = NativeBytes_ReadLE32(src);
-	if (!mapBytes || mapBytes % 4 || mapBytes > length || mapBytes / 2 > size - length - 8 ||
+	if (length % 4 || !mapBytes || mapBytes % 4 || mapBytes > length || mapBytes / 2 > size - length - 8 ||
 	    mesh > length - LEV_MESH_BYTES) { return NULL; }
 	uint32_t blocks = NativeBytes_ReadLE32(src + mesh), array = NativeBytes_ReadLE32(src + mesh + 12);
 	if (array % 4 || !blocks || blocks > UINT16_MAX || !NativeTrackValidate_Range(length, array, blocks, LEV_QUADBLOCK_BYTES)) { return NULL; }
@@ -121,16 +176,34 @@ static unsigned char *TrackCompressed_Expand(const unsigned char *file, size_t s
 	if (!result) { return NULL; }
 	unsigned char *map = result + capacity + 8;
 	memcpy(result + 4, src, length);
-	bool ok = TrackCompressed_Slots(src + length + 4, size - length - 8, map, mapBytes, length);
+	bool ok;
+	uint32_t *groups = NULL;
+	if (compressed)
+	{
+		ok = TrackCompressed_Slots(src + length + 4, size - length - 8, map, mapBytes, length);
+	}
+	else
+	{
+		memcpy(map, src + length + 4, mapBytes);
+		groups = SDL_calloc(length / LEV_TEXTURE_ALIGNMENT, sizeof(*groups));
+		ok = groups != NULL;
+	}
 	if (ok)
 	{
 		/* Reject invalid or already mapped absolute addresses before rebasing. */
 		for (size_t i = 0; i < mapBytes; i += 4)
 		{
-			if (NativeBytes_ReadLE32(src + NativeBytes_ReadLE32(map + i)) >= length) { ok = false; break; }
+			uint32_t slot = NativeBytes_ReadLE32(map + i);
+			if (slot % 4 || (i && slot <= NativeBytes_ReadLE32(map + i - 4)) || NativeBytes_ReadLE32(src + slot) >= length)
+			{
+				ok = false;
+				break;
+			}
 		}
 	}
-	if (ok) { ok = TrackCompressed_Textures(result + 4, &length, mesh, array, blocks, map, &mapBytes); }
+	if (ok) { ok = TrackAppended_ExpandTextures(result + 4, &length, mesh, array, blocks, map, &mapBytes, groups); }
+	SDL_free(groups);
+	if (ok && !compressed) { TrackAppended_RestoreRoad(result + 4, NativeBytes_ReadLE32(file), array, blocks); }
 	if (ok)
 	{
 		NativeBytes_WriteLE32(result, (uint32_t)length);
