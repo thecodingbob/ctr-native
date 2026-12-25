@@ -271,6 +271,11 @@ void AH_Map_HubArrowOuter(struct UIMap *map, s32 arrowIndex, s32 inputX, s32 inp
 	{
 		register s32 offsetX CTR_PSX_REGISTER("$3") = innerOffsets[typeID].x;
 		register s32 offsetY CTR_PSX_REGISTER("$2") = innerOffsets[typeID].y;
+		// Sprite icons shrink from their left edge. Route arrows use unscaled vertices.
+		if (typeID != AH_MAP_ARROW_HUB_ROUTE)
+		{
+			offsetX -= Widescreen_CenteredEdgeShift(2 * offsetX);
+		}
 		posX = inputX + offsetX;
 		posY = inputY + offsetY;
 	}
@@ -326,7 +331,7 @@ void AH_Map_HubArrowOuter(struct UIMap *map, s32 arrowIndex, s32 inputX, s32 inp
 		if (localPhase >= AH_MAP_ARROW_OUTLINE_VISIBLE_PHASES)
 			continue;
 		radius = (s16)(localPhase * AH_MAP_ARROW_OUTLINE_RADIUS_MUL + AH_MAP_ARROW_OUTLINE_RADIUS_BIAS) >> 10;
-		radiusX = (radius * 8) / 5;
+		radiusX = Widescreen_ScaleWidth(radius * 8 / 5);
 		prevX = 0;
 		first = true;
 		toggle = first;
