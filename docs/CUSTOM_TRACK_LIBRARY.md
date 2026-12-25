@@ -146,6 +146,20 @@ pose for each placement, including banks stored in separate disc files.
 Movement and interactions scripted by the overlay are not
 recreated.
 
+Some tracks store checkpoint quad indices in the opening camera slot.
+The loader skips the fly-in for these tracks. When the same level supplies
+a validated four-area sky table, single-player races select the skybox, glow
+and background colors by the quad under the driver. While airborne, the
+driver's checkpoint supplies the quad.
+
+With increased draw distance, Native filters its usual set of visible
+surfaces by area for each viewport. Both sides of a crossing include the
+two road quads linked by consecutive checkpoints. The local visibility list
+can also expose the adjoining passage without drawing the whole next area.
+At standard distance only surfaces missing from every visibility list in
+the active area are added to the local list. Ordinary tracks retain their
+usual visibility rules.
+
 If the level has no mapped song, the importer looks for a unique pair of
 root XA files named after at least three initial characters of the title,
 with suffixes `N.XA` and `F.XA`. A prefix shared by both titles is ambiguous.

@@ -1,4 +1,5 @@
 #include "LevelRenderer.h"
+#include "TrackSky.h"
 #include "LevelFaces.h"
 #include "LevelOrder.h"
 #include "RenderLevelLod.h"
@@ -97,6 +98,17 @@ static void RenderLevel_PrepareViews(const struct LevelView *view, bool confirme
 	}
 }
 
+static const int *RenderLevel_ViewFaces(const struct LevelView *view, int player)
+{
+	const int *local = view->game->visMem1->visFaceList[player];
+	if (!view->extendedFaces) { return local; }
+	const struct TrackSkyTable *table = residentMesh.areaTable;
+	if (!table) { return view->extendedFaces; }
+	unsigned area = TrackSky_Area(view->level, table, view->game->drivers[player]);
+	return TrackSky_ViewFaces(residentMesh.extendedFaces, (view->mesh->numQuadBlock + 31) / 32, area, player, local,
+	                          g_config.increaseDrawDistance);
+}
+
 static void RenderLevel_DrawClassic(const struct LevelView *view)
 {
 	struct GameTracker *game = view->game;
@@ -108,7 +120,7 @@ static void RenderLevel_DrawClassic(const struct LevelView *view)
 	const int *faces[len(game->visMem1->visFaceList)];
 	for (int i = 0; i < view->players; i++)
 	{
-		faces[i] = view->extendedFaces ? view->extendedFaces : game->visMem1->visFaceList[i];
+		faces[i] = RenderLevel_ViewFaces(view, i);
 	}
 
 	if (view->players == 1)
@@ -145,28 +157,37 @@ static bool sectorsReady;
 
 // Keep collision-only faces hidden even when looking beyond the camera PVS.
 // Build once per resident mesh without changing visibility for game objects.
-static int *RenderLevel_ExtendedFaces(const struct mesh_info *source)
+static int *RenderLevel_ExtendedFaces(const struct Level *level, const struct mesh_info *source, const struct TrackSkyTable *table)
 {
-	const int bytes = ((source->numQuadBlock + 31) / 32) * sizeof(int);
-	int *faces = calloc(1, bytes);
+	const int words = (source->numQuadBlock + 31) / 32;
+	const int bytes = words * sizeof(int);
+	int *faces = calloc(table ? TRACK_AREA_OUTPUT + len(((struct VisMem *)0)->visFaceList) : 1, bytes);
 	if (!faces)
 	{
 		return NULL;
 	}
 	const int *previous = NULL;
+	int *previousMask = NULL;
 	for (int i = 0; i < source->numQuadBlock; i++)
 	{
-		const struct PVS *pvs = source->ptrQuadBlockArray[i].pvs;
-		if (pvs && pvs->visFaceSrc && pvs->visFaceSrc != previous)
+		const struct QuadBlock *quad = &source->ptrQuadBlockArray[i];
+		const struct PVS *pvs = quad->pvs;
+		int *mask = table ? faces + (TRACK_AREA_MISSING + table->indices[i]) * words : faces;
+		if (pvs && pvs->visFaceSrc && (pvs->visFaceSrc != previous || mask != previousMask))
 		{
-			CTR_OrPackedVisList(faces, pvs->visFaceSrc, bytes);
+			CTR_OrPackedVisList(mask, pvs->visFaceSrc, bytes);
 			previous = pvs->visFaceSrc;
+			previousMask = mask;
 		}
 	}
 	if (!previous)
 	{
 		free(faces);
 		return NULL;
+	}
+	if (table)
+	{
+		TrackSky_SplitFaces(level, table, faces, words);
 	}
 	return faces;
 }
@@ -227,7 +248,11 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 		             source->numVertex, source->numQuadBlock, mesh.animatedBlocks, vertexBytes, indexBytes);
 		Platform_Log("[LevelMesh] repeated layouts=%d\n", repeated);
 #endif
-		mesh.extendedFaces = RenderLevel_ExtendedFaces(source);
+		if (view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE && source == view->level->ptr_mesh_info)
+		{
+			mesh.areaTable = TrackSky_Table(view->level);
+		}
+		mesh.extendedFaces = RenderLevel_ExtendedFaces(view->level, source, mesh.areaTable);
 		residentMesh = mesh;
 		if (view->players == 1 && NativeBench_ParallelSectors() && source->numQuadBlock > LEVEL_SECTOR_MIN_BLOCKS)
 		{
@@ -422,7 +447,7 @@ static void RenderLevel_DrawViews(struct GameTracker *game, struct Level *level,
 	{
 		// Native packets use the multiview bucket handlers with either asset bundle.
 		view.highDetail = true;
-		if (g_config.increaseDrawDistance)
+		if (g_config.increaseDrawDistance || residentMesh.areaTable)
 		{
 			view.extendedFaces = residentMesh.extendedFaces;
 		}

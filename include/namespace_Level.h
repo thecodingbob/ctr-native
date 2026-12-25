@@ -851,7 +851,9 @@ struct Level
 	struct CheckpointNode *ptr_restart_points;
 
 	// 0x150
-	char unk_150[0x10];
+	// Resident custom levels retain the validated checkpoint-to-quad table here.
+	const u16 *checkpointQuads;
+	char unk_154[0xc];
 
 	// 0x160
 	// for gradient clears

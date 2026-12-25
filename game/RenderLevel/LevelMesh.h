@@ -15,6 +15,7 @@ struct LevelMesh
 {
 	LevelBlockIndices *indices;
 	int *extendedFaces;
+	const struct TrackSkyTable *areaTable;
 	bool *animated;
 	bool joinedFloors;
 	struct LevelSurface *surfaces;

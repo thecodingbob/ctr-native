@@ -1,6 +1,8 @@
 #include <common.h>
 #include <water_visibility.h>
+#include <platform/custom-tracks/native_track_library.h>
 #include "ScenePackets.h"
+#include "../RenderLevel/TrackSky.h"
 
 static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
 {
@@ -726,6 +728,10 @@ void MainFrame_VisMemFullFrame(struct GameTracker *gGT, struct Level *level)
 		struct QuadBlock *driverQuad = driver->underDriver;
 		struct PVS *driverPVS = NULL;
 
+		if ((level->configFlags & TRACK_SKY_VALID) && gGT->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE)
+		{
+			TrackSky_Update(gGT, level, driver);
+		}
 		if (driverQuad != NULL)
 		{
 			driverPVS = driverQuad->pvs;

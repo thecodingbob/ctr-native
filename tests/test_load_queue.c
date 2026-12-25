@@ -133,6 +133,99 @@ static void TestImmediateVramFinish(void)
 	CTR_TEST_CHECK_EQ(s_mempackPops, 1, "its temporary buffer is freed once");
 }
 
+static void TestTrackCamera(void)
+{
+	CTR_TEST_SECTION("checkpoint visibility in the fly-in slot");
+	struct
+	{
+		struct Level level;
+		struct mesh_info mesh;
+		struct SpawnType1 spawn;
+		void *slots[ST1_CREDITS + 1];
+		u16 values[(142 + 150) * 3];
+		struct QuadBlock blocks[10];
+		struct Skybox sky;
+		struct ShortVertex vertex;
+		struct TrackSkyArea areas[TRACK_SKY_AREAS];
+		u8 indices[10];
+	} file = {0};
+	file.level.ptr_mesh_info = &file.mesh;
+	file.mesh.numQuadBlock = 10;
+	file.level.cnt_restart_points = 2;
+	file.level.ptrSpawnType1 = &file.spawn;
+	file.spawn.count = ST1_CAMERA_PATH + 1;
+	file.slots[ST1_CAMERA_PATH] = file.values;
+	file.values[0] = 3;
+	file.values[1] = 7;
+	file.values[500] = 1;
+	LOAD_ResolveTrackCamera(&file.level, sizeof(file));
+	CTR_TEST_CHECK(file.slots[ST1_CAMERA_PATH] == file.values, "a populated camera path is retained");
+	file.values[500] = 0;
+	LOAD_ResolveTrackCamera(&file.level, sizeof(file));
+	CTR_TEST_CHECK(!file.slots[ST1_CAMERA_PATH], "a quad index table skips the fly-in");
+	CTR_TEST_CHECK(!(file.level.configFlags & TRACK_SKY_VALID), "a checkpoint list alone does not enable sky changes");
+	file.spawn.count = ST1_CREDITS + 1;
+	file.mesh.ptrQuadBlockArray = file.blocks;
+	file.slots[ST1_CREDITS] = file.areas;
+	file.sky.ptrVertex = &file.vertex;
+	file.sky.numVertex = 1;
+	for (int i = 0; i < TRACK_SKY_AREAS; i++)
+	{
+		file.areas[i].end = (i + 1) * 10 / TRACK_SKY_AREAS;
+	}
+	file.areas[1].sky = &file.sky;
+	file.areas[1].flags = TRACK_SKY_GLOW;
+	file.indices[0] = TRACK_SKY_AREAS;
+	CTR_TEST_CHECK(!LOAD_TrackSkyValid(&file.level, sizeof(file)), "invalid area indices reject the sky table");
+	file.indices[0] = 1;
+	file.slots[ST1_CAMERA_PATH] = file.values;
+	LOAD_ResolveTrackCamera(&file.level, sizeof(file));
+	static struct GameTracker game;
+	game.numPlyrCurrGame = 1;
+	struct Driver driver = {0};
+	driver.underDriver = file.blocks;
+	TrackSky_Update(&game, &file.level, &driver);
+	CTR_TEST_CHECK(file.level.ptr_skybox == &file.sky && (file.level.configFlags & TRACK_SKY_GLOW),
+	               "a transition quad selects its explicit sky and glow");
+	driver.underDriver = file.blocks + 1;
+	TrackSky_Update(&game, &file.level, &driver);
+	CTR_TEST_CHECK(!file.level.ptr_skybox && !(file.level.configFlags & TRACK_SKY_GLOW),
+	               "leaving the area restores the local background");
+
+	CTR_TEST_SECTION("Native visibility follows the area table for each driver");
+	const struct TrackSkyTable *table = TrackSky_Table(&file.level);
+	if (!table) { CtrTest_Bail("missing validated area table"); }
+	for (int i = 0; i < 10; i++) { file.blocks[i].blockID = 31 - i; }
+	file.indices[3] = 1;
+	file.indices[6] = 1;
+	file.indices[8] = 2;
+	file.indices[9] = 3;
+	int masks[TRACK_AREA_OUTPUT + 2] = {0};
+	masks[TRACK_AREA_MISSING] = 0x36;
+	masks[TRACK_AREA_MISSING + 1] = 0x89;
+	masks[TRACK_AREA_MISSING + 2] = 0x100;
+	masks[TRACK_AREA_MISSING + 3] = 0x200;
+	TrackSky_SplitFaces(&file.level, table, masks, 1);
+	CTR_TEST_CHECK(masks[1] == 0xbe && masks[2] == 0x89,
+	               "the two areas share only their crossing quads and omit invisible faces");
+	CTR_TEST_CHECK(masks[3] == 0x100 && masks[4] == 0x200, "other areas retain their own visible geometry");
+	int passage = 0x141, empty = 0;
+	const int *left = TrackSky_ViewFaces(masks, 1, 0, 0, &passage, true);
+	const int *right = TrackSky_ViewFaces(masks, 1, 2, 1, &empty, true);
+	CTR_TEST_CHECK(*left == 0x1bf && *right == 0x100, "local passage faces stay visible only in the requesting view");
+	left = TrackSky_ViewFaces(masks, 1, 0, 0, &passage, false);
+	CTR_TEST_CHECK(*left == 0x189, "standard distance only adds faces missing from every local area list");
+	struct Driver second = {0};
+	second.underDriver = file.blocks + 8;
+	CTR_TEST_CHECK(TrackSky_Area(&file.level, table, &driver) == 0 && TrackSky_Area(&file.level, table, &second) == 2,
+	               "two views can select different areas at the same time");
+	driver.underDriver = NULL;
+	driver.checkpoint.currentIndex = 0;
+	CTR_TEST_CHECK(TrackSky_Area(&file.level, table, &driver) == 1, "an airborne driver uses the checkpoint area");
+	driver.checkpoint.currentIndex = 1;
+	CTR_TEST_CHECK(TrackSky_Area(&file.level, table, &driver) == 0, "the next checkpoint can cross an area boundary");
+}
+
 int main(void)
 {
 	int destinations[LOAD_QUEUE_SLOT_COUNT];
@@ -172,5 +265,6 @@ int main(void)
 	CTR_TEST_CHECK_EQ(sdata->queueSlots[0].subfileIndex, 123, "a drained queue can be reused");
 	TestStandaloneBotModels();
 	TestImmediateVramFinish();
+	TestTrackCamera();
 	return CtrTest_Summary();
 }
