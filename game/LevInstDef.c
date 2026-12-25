@@ -21,10 +21,14 @@ static bool LevInstDef_IsDefinition(const struct Level *level, const void *recor
    across any number of blocks, so convert each slot only in the requested direction. */
 static void LevInstDef_ConvertVisibility(struct mesh_info *mesh, struct Level *level, bool unpack, bool custom)
 {
+	const void *previous = NULL;
 	for (int i = 0; i < mesh->numQuadBlock; i++)
 	{
 		struct PVS *pvs = mesh->ptrQuadBlockArray[i].pvs;
 		if (!pvs || !pvs->visInstSrc) { continue; }
+		// Retail toggles each reference. Only custom conversions are directional.
+		if (custom && previous == pvs->visInstSrc) { continue; }
+		previous = pvs->visInstSrc;
 		for (LevInstDefLink *slot = (LevInstDefLink *)pvs->visInstSrc; *slot; slot++)
 		{
 			if (!custom || LevInstDef_IsDefinition(level, *slot) == unpack) { *slot = LevInstDef_Peer(*slot); }
