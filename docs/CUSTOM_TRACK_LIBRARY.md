@@ -165,6 +165,14 @@ expands 16-bit byte deltas (0xffff introduces a 32-bit delta). When absolute
 PS1 texture pointers reference single layouts, it repeats each mid-detail
 layout across all four distance slots. When a loader selects between two
 LEV/VRM pairs, the importer can match them to name overrides in a menu overlay.
+For compressed courses, the importer checks for two map icons immediately
+after the map projection in the first spawn table. These can replace stale
+hub icons. If the level has no icon lookup and an empty spawn table, an RC
+entry following the VRM can provide both records and the projection when
+its instance offset matches the level. The importer keeps the new bindings
+only if the original map decodes from the paired VRM. Menus and races then
+use the usual icon IDs 3 and 4.
+
 For levels with a shared visibility record and a pool of hidden placeholders,
 the importer checks overlays for a placement table followed by the same ordered
 model addresses and scales. It writes level instances and precomputes the

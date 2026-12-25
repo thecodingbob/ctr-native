@@ -7,6 +7,7 @@
 #include <platform/custom-tracks/native_track_registry.c>
 #include <platform/custom-tracks/native_track_library.c>
 #include <platform/custom-tracks/native_track_validate.c>
+#include <platform/custom-tracks/native_track_map.c>
 #include <platform/custom-tracks/native_track_file.c>
 #include <platform/custom-tracks/import/folder/track_folder_import.c>
 #include <platform/custom-characters/native_character_model.c>
@@ -704,6 +705,67 @@ static void PatchTest_InstalledCopies(const char *root)
 	CTR_TEST_CHECK(scan.installed == 2 && scan.rejected == 0 && NativeTrackRegistry_Find(registry, same, NULL) &&
 	               NativeTrackRegistry_Find(registry, updated, NULL), "and both keep their identity");
 	NativeTrackRegistry_Destroy(registry);
+}
+
+static void PatchTest_AppendedMap(const char *root)
+{
+	CTR_TEST_SECTION("appended map icons and projection");
+	enum { TABLE = 96, DEFS = 160, OFFSET = 64 };
+	unsigned char rc[OFFSET + AM_PROJECTION + AM_PAIR] = "RC08";
+	CtrTest_PutLE32(rc + 4, sizeof(rc));
+	CtrTest_PutLE32(rc + AM_RC_DEFS, DEFS);
+	CtrTest_PutLE32(rc + AM_RC_MAP, OFFSET);
+	unsigned char *projection = rc + OFFSET;
+	projection[0] = projection[2] = 100;
+	projection[8] = 2;
+	projection[10] = 1;
+	for (unsigned i = 0; i < 2; i++)
+	{
+		unsigned char *icon = projection + AM_PROJECTION + i * AM_ICON;
+		icon[0] = 'a' + i;
+		CtrTest_PutLE32(icon + 16, UINT32_MAX);
+		icon[24] = 2;
+		icon[27] = 1;
+		icon[29] = 1;
+	}
+	CTR_TEST_CHECK(!TrackAppended_MapPair(rc, sizeof(rc) - 1, OFFSET), "truncated icon pair rejected");
+	unsigned char vrm[PATCH_TEST_VRM_BYTES];
+	PatchTest_VrmBytes(vrm, 1);
+	const unsigned char *entries[] = {vrm, rc};
+	const size_t sizes[] = {sizeof(vrm), sizeof(rc)};
+	char path[PATCH_PATH_BYTES];
+	ContentImport_Path(path, root, "map.big");
+	PatchTest_WriteBig(path, entries, sizes, 2);
+	size_t bytes = PATCH_TEST_LEV_BYTES;
+	unsigned char *lev = SDL_malloc(bytes);
+	if (!lev) { CtrTest_Bail("map level"); }
+	PatchTest_LevBytes(lev, 0, false);
+	CtrTest_PutLE32(lev + 4 + AM_SPAWN, TABLE);
+	CtrTest_PutLE32(lev + 4 + 16, DEFS + 4);
+	TrackAppended_Map(path, 0, true, &lev, &bytes);
+	CTR_TEST_CHECK(bytes == PATCH_TEST_LEV_BYTES, "another level's sidecar ignored");
+	CtrTest_PutLE32(lev + 4 + 16, DEFS);
+	TrackAppended_Map(path, 0, true, &lev, &bytes);
+	struct NativeTrackMap image;
+	if (!NativeTrackMap_Decode(&image, lev, bytes, vrm, sizeof(vrm))) { CtrTest_Bail("sidecar map decode"); }
+	unsigned char *base = lev + 4;
+	uint32_t spawn = NativeBytes_ReadLE32(base + AM_SPAWN);
+	uint32_t map = NativeBytes_ReadLE32(base + spawn + 4);
+	CTR_TEST_CHECK(image.width == 2 && image.height == 2 && !memcmp(base + map, projection, AM_PROJECTION),
+	               "sidecar projection and both texture halves survive");
+	unsigned char *expanded = SDL_realloc(lev, bytes + AM_PAIR);
+	if (!expanded) { CtrTest_Bail("inline map"); }
+	lev = expanded;
+	base = lev + 4;
+	memmove(base + map + AM_PROJECTION + AM_PAIR, base + map + AM_PROJECTION, bytes - 4 - map - AM_PROJECTION);
+	memcpy(base + map + AM_PROJECTION, projection + AM_PROJECTION, AM_PAIR);
+	CtrTest_PutLE32(lev, NativeBytes_ReadLE32(lev) + AM_PAIR);
+	bytes += AM_PAIR;
+	base[NativeBytes_ReadLE32(base + AM_ICONS)] = 'x';
+	TrackAppended_Map(path, 0, false, &lev, &bytes);
+	CTR_TEST_CHECK(lev[4 + NativeBytes_ReadLE32(lev + 4 + AM_ICONS)] == 'a' &&
+	               NativeTrackMap_Decode(&image, lev, bytes, vrm, sizeof(vrm)), "inline icons replace stale entries with retail IDs");
+	SDL_free(lev);
 }
 
 static void PatchTest_RecordedMotion(void)
@@ -2293,6 +2355,7 @@ int main(int argc, char **argv)
 		PatchTest_Disc(root);
 		PatchTest_RetailNames(root);
 		PatchTest_Collect(root);
+		PatchTest_AppendedMap(root);
 		PatchTest_RecordedMotion();
 		PatchTest_SharedRoad();
 		PatchTest_TaggedLev();

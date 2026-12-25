@@ -28,6 +28,7 @@ static bool TrackAppended_RetailTextures(const unsigned char *lev, size_t size)
 }
 
 #include "track_compressed_lev.c"
+#include "track_appended_map.c"
 #include "track_overlay_props.c"
 #include "track_recorded_motion.c"
 #include "track_single_loader.c"
@@ -152,7 +153,11 @@ static enum ExpandedLngString TrackAttempt_AppendedEntries(const char *patchName
 			converted = TrackAppended_ExpandLev(file, size, &convertedSize);
 			SDL_free(file);
 			if (!converted) { continue; }
-			if (compressed) { TrackProps_Apply(work, &converted, &convertedSize, cancel); }
+			if (compressed)
+			{
+				TrackAppended_Map(patched, retail + vrm, (unsigned)vrm + 1 < appended, &converted, &convertedSize);
+				TrackProps_Apply(work, &converted, &convertedSize, cancel);
+			}
 			else { RecordedMotion_Apply(&converted, &convertedSize); }
 		}
 		if (compressed && origins) { origins->hasCompressed = true; }
