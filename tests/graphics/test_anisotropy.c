@@ -310,6 +310,21 @@ int main(void)
 	NativeFilter_EndBatch();
 	const int beforeSpillHit = uploads;
 	CTR_TEST_CHECK(NativeFilter_Lookup(0, r) == spill && uploads == beforeSpillHit, "a spill survives a change in batch order");
+	NativeFilter_EndBatch();
+	// Refresh the primary set. The first spill is now older than every primary entry.
+	for (int i = 0; i < FILTER_WAYS; i++)
+	{
+		r.bottom = (u8)i;
+		NativeFilter_Lookup(0, r);
+	}
+	NativeFilter_EndBatch();
+	CTR_TEST_CHECK(NativeFilter_Lookup(0, extra) >= 0, "a miss can replace a cold spill");
+	const int afterMiss = uploads;
+	for (int i = 0; i < FILTER_WAYS; i++)
+	{
+		r.bottom = (u8)i;
+		CTR_TEST_CHECK(NativeFilter_Lookup(0, r) >= 0 && uploads == afterMiss, "a colder spill protects the primary set");
+	}
 	NativeFilter_Shutdown();
 	// Force every region into one set and exhaust all available layers.
 	s_filterLayers = 2 * FILTER_WAYS;

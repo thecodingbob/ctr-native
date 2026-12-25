@@ -463,14 +463,12 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 		return recent;
 	}
 	const int start = ((hash >> 16) % (atlas->capacity / FILTER_WAYS)) * FILTER_WAYS;
-	// A previous batch may have spilled into the next set. Prefer a primary
-	// victim on misses, but check both sets for hits before uploading.
+	// Search both sets for hits and evict the oldest unpinned entry across them.
 	const int probes = atlas->capacity > FILTER_WAYS ? 2 : 1;
 	int victim = -1;
 	for (int probe = 0; probe < probes; probe++)
 	{
 		const int first = probe ? (start + FILTER_WAYS) % atlas->capacity : start;
-		int oldest = first;
 		for (int i = first; i < first + FILTER_WAYS; i++)
 		{
 			FilterEntry *entry = &atlas->entries[i];
@@ -480,14 +478,10 @@ internal int NativeFilter_Lookup(int bank, FilterRegion r)
 				*hint = i;
 				return i;
 			}
-			if (entry->used < atlas->entries[oldest].used)
+			if (entry->used <= s_filterBatchStart && (victim < 0 || entry->used < atlas->entries[victim].used))
 			{
-				oldest = i;
+				victim = i;
 			}
-		}
-		if (victim < 0 && atlas->entries[oldest].used <= s_filterBatchStart)
-		{
-			victim = oldest;
 		}
 	}
 	if (victim < 0)
