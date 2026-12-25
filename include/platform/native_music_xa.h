@@ -10,6 +10,6 @@ enum NativeMusicXaCommand
 };
 
 /* Borrow the loaded track until detached with NULL. */
-bool NativeMusicXa_Attach(const unsigned char *data, size_t size, int volume);
+bool NativeMusicXa_Attach(const unsigned char *normal, size_t normalSize, const unsigned char *final, size_t finalSize, int volume);
 bool NativeMusicXa_Control(enum NativeMusicXaCommand command, int value);
 #endif

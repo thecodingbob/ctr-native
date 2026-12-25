@@ -2,7 +2,6 @@
  * decoder histories, so voice cues never replace the backing track. */
 #include <platform/native_music_xa.h>
 #include <platform/custom-tracks/native_track_xa.h>
-#include <platform/native_bytes.h>
 
 struct NativeMusicXa
 {
@@ -39,27 +38,34 @@ static int NativeMusicXa_Trim(const u8 *src, u32 count)
 	return rms > TARGET_RMS ? (int)(MUSIC_XA_UNITY * TARGET_RMS / rms + 0.5) : MUSIC_XA_UNITY;
 }
 
-bool NativeMusicXa_Attach(const unsigned char *data, size_t size, int volume)
+static bool NativeMusicXa_Valid(const u8 *data, size_t size)
 {
-	u32 normal = 0, fast = 0;
-	if (data)
+	if (!data || !size || size > TRACK_XA_LIMIT || size % TRACK_XA_SECTOR) { return false; }
+	for (size_t i = 0; i < size; i += TRACK_XA_SECTOR)
 	{
-		if (size < TRACK_XA_HEADER || memcmp(data, TRACK_XA_MAGIC, 4)) { return false; }
-		normal = NativeBytes_ReadLE32(data + 4);
-		fast = NativeBytes_ReadLE32(data + 8);
-		if (!normal || !fast || normal > TRACK_XA_MAX_SECTORS || fast > TRACK_XA_MAX_SECTORS ||
-		    size != TRACK_XA_HEADER + (normal + fast) * TRACK_XA_SECTOR) { return false; }
+		const u8 *p = data + i;
+		if (p[1] || (p[2] & 0x7f) != 0x64 || p[3] != 1 || memcmp(p, p + 4, 4)) { return false; }
 	}
-	int trim = data ? NativeMusicXa_Trim(data + TRACK_XA_HEADER, normal) : 0;
-	if (data && !trim) { return false; }
+	return true;
+}
+
+bool NativeMusicXa_Attach(const unsigned char *normal, size_t normalSize, const unsigned char *final, size_t finalSize, int volume)
+{
+	int trim = 0;
+	if (normal || final || normalSize || finalSize)
+	{
+		if (!NativeMusicXa_Valid(normal, normalSize) || !NativeMusicXa_Valid(final, finalSize)) { return false; }
+		trim = NativeMusicXa_Trim(normal, normalSize / TRACK_XA_SECTOR);
+		if (!trim) { return false; }
+	}
 	NativeAudio_LockOutput();
 	memset(&s_musicXa, 0, sizeof(s_musicXa));
-	if (data)
+	if (normal)
 	{
-		s_musicXa.stream[0] = data + TRACK_XA_HEADER;
-		s_musicXa.stream[1] = s_musicXa.stream[0] + normal * TRACK_XA_SECTOR;
-		s_musicXa.count[0] = normal;
-		s_musicXa.count[1] = fast;
+		s_musicXa.stream[0] = normal;
+		s_musicXa.stream[1] = final;
+		s_musicXa.count[0] = normalSize / TRACK_XA_SECTOR;
+		s_musicXa.count[1] = finalSize / TRACK_XA_SECTOR;
 		s_musicXa.master = volume;
 		s_musicXa.trim = trim;
 	}

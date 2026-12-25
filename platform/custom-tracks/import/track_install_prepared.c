@@ -31,7 +31,19 @@ static SDL_EnumerationResult SDLCALL TrackInstall_Publish(void *userdata, const 
 		if (!TrackReview_Included(publish->selection, preparedTrack->identity)) { return SDL_ENUM_CONTINUE; }
 		/* Another version of a patch names its tracks like the first. */
 		const char *folder = strrchr(target, '/') + 1;
-		publish->error = NativeTrackImport_Directory(publish->library, source, folder);
+		const char *selected = TrackReview_MusicChoice(publish->selection, preparedTrack->identity);
+		const struct NativeTrackMetadata *music = NULL;
+		if (selected)
+		{
+			int level;
+			if (!NativeTrackRegistry_Find(publish->prepared, selected, &level) ||
+			    !(music = NativeTrackRegistry_Get(publish->prepared, level)) || !music->musicPath)
+			{
+				publish->error = LNG_EXPANDED_PATCH_COPY_MUSIC_FAILED;
+				return SDL_ENUM_FAILURE;
+			}
+		}
+		publish->error = TrackFolder_Import(publish->library, source, folder, music);
 		if (publish->error == LNG_RESULT_OK)
 		{
 			SDL_strlcpy(publish->installed[publish->count++], target, PATCH_PATH_BYTES);
@@ -43,17 +55,7 @@ static SDL_EnumerationResult SDLCALL TrackInstall_Publish(void *userdata, const 
 			else
 			{
 				const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(candidate, NATIVE_TRACK_CUSTOM_ID_BASE);
-				const char *selected = TrackReview_MusicChoice(publish->selection, track->identity);
-				if (selected != NULL)
-				{
-					int level;
-					const struct NativeTrackMetadata *music = NativeTrackRegistry_Find(publish->prepared, selected, &level) ?
-					    NativeTrackRegistry_Get(publish->prepared, level) : NULL;
-					char sca[PATCH_PATH_BYTES];
-					if (music == NULL || music->scaPath == NULL || !ContentImport_Path(sca, target, "track.sca") ||
-					    !SDL_CopyFile(music->scaPath, sca)) { publish->error = LNG_EXPANDED_PATCH_COPY_MUSIC_FAILED; }
-				}
-				if (publish->error == LNG_RESULT_OK && (selected != NULL || (track->music == NULL && track->scaPath != NULL)))
+				if (publish->error == LNG_RESULT_OK && (selected != NULL || (track->music == NULL && track->musicPath != NULL)))
 				{
 					if (!NativeTrackLibrary_SetMusic(track, -1, 1)) { publish->error = LNG_EXPANDED_PATCH_SAVE_MUSIC_FAILED; }
 				}

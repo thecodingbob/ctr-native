@@ -1,3 +1,4 @@
+#include <platform/custom-tracks/native_track_xa.h>
 #include <platform/custom-tracks/native_track_library.h>
 #include <platform/native_hash.h>
 #include <platform/native_ini.h>
@@ -245,8 +246,8 @@ int NativeTrackLibrary_ReadDirectory(struct NativeTrackRegistry *registry, const
 		if (fclose(file) != 0) { valid = 0; }
 	}
 
-	char paths[3][NATIVE_TRACK_PATH_MAX] = {{0}};
-	const char *fileNames[] = {"track.lev", "track.vrm", "track.sca"};
+	const char *fileNames[] = {"track.lev", "track.vrm", "track.sca", TRACK_XA_NORMAL, TRACK_XA_FINAL};
+	char paths[SDL_arraysize(fileNames)][NATIVE_TRACK_PATH_MAX] = {{0}};
 	for (size_t i = 0; valid && i < SDL_arraysize(paths); i++)
 	{
 		SDL_PathInfo info;
@@ -257,7 +258,7 @@ int NativeTrackLibrary_ReadDirectory(struct NativeTrackRegistry *registry, const
 		}
 		if (!SDL_GetPathInfo(paths[i], &info))
 		{
-			if (i == 2)
+			if (i >= 2)
 			{
 				paths[i][0] = '\0';
 				continue;
@@ -280,9 +281,11 @@ int NativeTrackLibrary_ReadDirectory(struct NativeTrackRegistry *registry, const
 	{
 		return 0;
 	}
+	bool xa = paths[3][0] && paths[4][0];
 	struct NativeTrackMetadata metadata = {.identity = fields[0][0] ? fields[0] : localID, .identityDeclared = fields[0][0] != 0,
 	    .title = fields[1][0] ? fields[1] : name,
-	    .levPath = paths[0], .vrmPath = paths[1], .scaPath = paths[2][0] ? paths[2] : NULL,
+	    .levPath = paths[0], .vrmPath = paths[1], .musicPath = xa ? paths[3] : paths[2][0] ? paths[2] : NULL,
+	    .finalLapPath = xa ? paths[4] : NULL,
 	    .author = fields[2][0] ? fields[2] : NULL, .music = fields[3][0] ? fields[3] : NULL};
 	for (int i = 0; i < NATIVE_TRACK_RELIC_COUNT; i++)
 	{
@@ -392,9 +395,9 @@ void NativeTrackLibrary_Replace(struct NativeTrackRegistry *replacement)
 			const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(replacement, NATIVE_TRACK_CUSTOM_ID_BASE + (int)i);
 			struct NativeTrackMetadata copy = *track;
 			if (track->music != NULL && NativeTrackLibrary_Music(track) < 0 &&
-			    (strcmp(track->music, "custom") != 0 || track->scaPath == NULL))
+			    (strcmp(track->music, "custom") != 0 || track->musicPath == NULL))
 			{
-				copy.music = track->scaPath != NULL ? "custom" : fallback;
+				copy.music = track->musicPath != NULL ? "custom" : fallback;
 			}
 			valid = NativeTrackRegistry_Add(normalized, &copy, NULL);
 		}
@@ -406,7 +409,7 @@ void NativeTrackLibrary_Replace(struct NativeTrackRegistry *replacement)
 				const struct NativeTrackMetadata *fixed = NativeTrackRegistry_Get(normalized, NATIVE_TRACK_CUSTOM_ID_BASE + (int)i);
 				if (old->music != NULL && fixed->music != NULL && strcmp(old->music, fixed->music) != 0)
 				{
-					if (!NativeTrackLibrary_SetMusic(old, old->scaPath != NULL ? -1 : NATIVE_TRACK_DEFAULT_RETAIL_MUSIC, old->scaPath != NULL))
+					if (!NativeTrackLibrary_SetMusic(old, old->musicPath != NULL ? -1 : NATIVE_TRACK_DEFAULT_RETAIL_MUSIC, old->musicPath != NULL))
 					{
 						SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot persist music fallback for track %s", old->identity);
 					}

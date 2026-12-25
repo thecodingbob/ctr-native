@@ -21,7 +21,7 @@ static int MM_TrackImport_CustomMusicCount(void)
 	for (int i = 0; i < (int)NativeTrackRegistry_Count(s_trackReviewRegistry); i++)
 	{
 		const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(s_trackReviewRegistry, NATIVE_TRACK_CUSTOM_ID_BASE + i);
-		if (track != NULL && track->scaPath != NULL) { count++; }
+		if (track != NULL && track->musicPath != NULL) { count++; }
 	}
 	return count;
 }
@@ -31,7 +31,7 @@ static const struct NativeTrackMetadata *MM_TrackImport_CustomMusic(int index)
 	for (int i = 0; i < (int)NativeTrackRegistry_Count(s_trackReviewRegistry); i++)
 	{
 		const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(s_trackReviewRegistry, NATIVE_TRACK_CUSTOM_ID_BASE + i);
-		if (track != NULL && track->scaPath != NULL && index-- == 0) { return track; }
+		if (track != NULL && track->musicPath != NULL && index-- == 0) { return track; }
 	}
 	return NULL;
 }
@@ -41,7 +41,7 @@ static int MM_TrackImport_MusicChoice(const struct NativeTrackMetadata *track, i
 	int retail = NativeTrackLibrary_Music(track);
 	const char *selected = NativeContentImport_ReviewMusic(track->identity);
 	int count = MM_TrackImport_CustomMusicCount();
-	if (count == 0 || (selected == NULL && (retail >= 0 || track->scaPath == NULL)))
+	if (count == 0 || (selected == NULL && (retail >= 0 || track->musicPath == NULL)))
 	{ *custom = 0; return retail >= 0 ? retail : CRASH_COVE; }
 	*custom = 1;
 	const char *wanted = selected != NULL ? selected : track->identity;

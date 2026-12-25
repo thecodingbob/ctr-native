@@ -69,36 +69,40 @@ static int TrackXa_Write(const char *discPath, const char *prepared, const struc
 {
 	int slot = TrackXa_Selection(menu, origin);
 	if (slot < 0) { return 0; }
-	char directory[PATCH_PATH_BYTES], path[PATCH_PATH_BYTES];
-	if (!ContentImport_Path(directory, prepared, origin->name) || !ContentImport_Path(path, directory, "track.sca")) { return false; }
+	char directory[PATCH_PATH_BYTES], normal[PATCH_PATH_BYTES], final[PATCH_PATH_BYTES];
+	if (!ContentImport_Path(directory, prepared, origin->name) ||
+	    !ContentImport_Path(normal, directory, TRACK_XA_NORMAL) || !ContentImport_Path(final, directory, TRACK_XA_FINAL)) { return -1; }
 	FILE *disc = fopen(discPath, "rb");
-	if (!disc) { return false; }
+	if (!disc) { return -1; }
 	struct TrackXaPair pair = {.menu = menu, .slot = slot};
 	bool valid = PatchDisc_Walk(disc, "", NULL, NULL, TrackXa_Find, &pair) && pair.matches == 1;
-	uint32_t counts[2];
-	size_t total = TRACK_XA_HEADER;
+	size_t sizes[2];
 	for (int i = 0; i < 2; i++)
 	{
-		counts[i] = (pair.sectors[i] + TRACK_XA_STRIDE - 1) / TRACK_XA_STRIDE;
-		if (!counts[i] || counts[i] > TRACK_XA_MAX_SECTORS) { valid = false; }
-		total += counts[i] * TRACK_XA_SECTOR;
+		uint32_t count = (pair.sectors[i] + TRACK_XA_STRIDE - 1) / TRACK_XA_STRIDE;
+		if (!count || count > TRACK_XA_MAX_SECTORS) { valid = false; }
+		sizes[i] = count * TRACK_XA_SECTOR;
 	}
-	unsigned char *bytes = valid ? SDL_malloc(total) : NULL;
-	if (bytes)
+	int saved = 0;
+	if (valid)
 	{
-		memcpy(bytes, TRACK_XA_MAGIC, 4);
-		NativeBytes_WriteLE32(bytes + 4, counts[0]);
-		NativeBytes_WriteLE32(bytes + 8, counts[1]);
-		valid = TrackXa_Read(disc, pair.lba[0], pair.sectors[0], bytes + TRACK_XA_HEADER, cancel) &&
-		        TrackXa_Read(disc, pair.lba[1], pair.sectors[1], bytes + TRACK_XA_HEADER + counts[0] * TRACK_XA_SECTOR, cancel);
+		unsigned char *bytes = SDL_malloc(SDL_max(sizes[0], sizes[1]));
+		if (!bytes) { saved = -1; }
+		else if (TrackXa_Read(disc, pair.lba[0], pair.sectors[0], bytes, cancel))
+		{
+			if (!SDL_SaveFile(normal, bytes, sizes[0])) { saved = -1; }
+			else if (TrackXa_Read(disc, pair.lba[1], pair.sectors[1], bytes, cancel))
+			{
+				saved = SDL_SaveFile(final, bytes, sizes[1]) ? 1 : -1;
+			}
+			if (saved != 1)
+			{
+				SDL_RemovePath(normal);
+				SDL_RemovePath(final);
+			}
+		}
+		SDL_free(bytes);
 	}
 	fclose(disc);
-	int saved = 0;
-	if (bytes && valid)
-	{
-		saved = SDL_SaveFile(path, bytes, total) ? 1 : -1;
-		if (saved < 0) { SDL_RemovePath(path); }
-	}
-	SDL_free(bytes);
 	return saved;
 }

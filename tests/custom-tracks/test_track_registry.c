@@ -15,7 +15,7 @@ int main(void)
 	char author[] = "Author";
 	char music[] = "custom";
 	struct NativeTrackMetadata first = {.identity = "track-a", .title = title, .levPath = "a.lev", .vrmPath = "a.vrm", .author = author, .music = music};
-	struct NativeTrackMetadata second = {.identity = "track-b", .title = "Second track", .levPath = "b.lev", .vrmPath = "b.vrm", .scaPath = "b.sca"};
+	struct NativeTrackMetadata second = {.identity = "track-b", .title = "Second track", .levPath = "b.lev", .vrmPath = "b.vrm", .musicPath = "b.sca"};
 	int firstID = 0, secondID = 0, found = 0;
 	CTR_TEST_CHECK(NativeTrackRegistry_Add(registry, &first, &firstID), "first track is registered");
 	const struct NativeTrackMetadata *stored = NativeTrackRegistry_Get(registry, firstID);
@@ -35,7 +35,7 @@ int main(void)
 	CTR_TEST_CHECK(NativeTrackRegistry_Count(registry) == 2, "a failed addition leaves the registry intact");
 	CTR_TEST_CHECK(NativeTrackRegistry_Get(registry, 6) == NULL, "retail IDs do not resolve to custom metadata");
 	CTR_TEST_CHECK(NativeTrackRegistry_Get(registry, secondID + 1) == NULL, "unknown IDs do not resolve");
-	CTR_TEST_CHECK(NativeTrackRegistry_Get(registry, secondID)->scaPath != NULL, "optional music path is retained");
+	CTR_TEST_CHECK(NativeTrackRegistry_Get(registry, secondID)->musicPath != NULL, "optional music path is retained");
 	second.vrmPath = "";
 	CTR_TEST_CHECK(!NativeTrackRegistry_Add(registry, &second, NULL), "a track without VRM is rejected");
 	CTR_TEST_SECTION("registry growth");

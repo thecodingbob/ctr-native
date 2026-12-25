@@ -240,15 +240,17 @@ static int TestXaPeak(int frames)
 	return peak;
 }
 
-static void TestTrackXa(const char *path)
+static void TestTrackXa(const char *path, const char *last)
 {
 	CTR_TEST_SECTION("independent stereo track music");
-	unsigned char silent[TRACK_XA_HEADER + 2 * TRACK_XA_SECTOR] = {'X', 'A', 'M', '1', 1, 0, 0, 0, 1};
-	size_t size = sizeof(silent);
+	unsigned char silent[TRACK_XA_SECTOR] = {1, 0, 0x64, 1, 1, 0, 0x64, 1};
+	size_t size = sizeof(silent), finalSize = sizeof(silent);
 	unsigned char *bytes = path ? SDL_LoadFile(path, &size) : silent;
-	if (!bytes || !size) { CtrTest_Bail("missing stereo track fixture"); }
-	CTR_TEST_CHECK(!NativeMusicXa_Attach(bytes, size - 1, 255), "truncated music is rejected");
-	if (!NativeMusicXa_Attach(bytes, size, 255)) { CtrTest_Bail("invalid stereo track fixture"); }
+	unsigned char *final = last ? SDL_LoadFile(last, &finalSize) : silent;
+	if (!bytes || !size || !final || !finalSize) { CtrTest_Bail("missing stereo track fixture"); }
+	CTR_TEST_CHECK(!NativeMusicXa_Attach(bytes, size, final, finalSize - 1, 255), "truncated final lap is rejected");
+	CTR_TEST_CHECK(!NativeMusicXa_Attach(bytes, size, NULL, 0, 255), "both XA streams are required");
+	if (!NativeMusicXa_Attach(bytes, size, final, finalSize, 255)) { CtrTest_Bail("invalid stereo track fixture"); }
 	int trim = s_musicXa.trim;
 	CTR_TEST_CHECK(trim > 0 && trim <= MUSIC_XA_UNITY && (path || trim == MUSIC_XA_UNITY),
 	               "track gain never boosts quiet recordings");
@@ -273,15 +275,16 @@ static void TestTrackXa(const char *path)
 		NativeMusicXa_Control(MUSIC_XA_MASTER, 255);
 		CTR_TEST_CHECK(s_musicXa.trim == trim, "the same gain applies across laps and volume changes");
 	}
-	NativeMusicXa_Attach(NULL, 0, 0);
+	NativeMusicXa_Attach(NULL, 0, NULL, 0, 0);
 	CTR_TEST_CHECK(!NativeMusicXa_Control(MUSIC_XA_START, 0), "unloading restores sequenced music");
 	s_audio.masterVolumeLeft = s_audio.masterVolumeRight = 0;
-	if (path) { SDL_free(bytes); }
+	if (path) { SDL_free(bytes); SDL_free(final); }
 }
 
 int main(int argc, char **argv)
 {
-	TestTrackXa(argc == 3 && !strcmp(argv[1], "--music-pair") ? argv[2] : NULL);
+	bool pair = argc == 4 && !strcmp(argv[1], "--music-pair");
+	TestTrackXa(pair ? argv[2] : NULL, pair ? argv[3] : NULL);
 	TestMusicClock();
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	g_config.voiceLanguage = NATIVE_LANGUAGE_ENGLISH;

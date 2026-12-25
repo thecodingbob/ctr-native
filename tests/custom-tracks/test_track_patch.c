@@ -188,8 +188,10 @@ static void PatchTest_Review(const char *root, const char *source)
 	CTR_TEST_CHECK(PatchTest_PrepareCandidate(prepared, source, "discard"),
 	               "a third candidate can be excluded while retaining its music");
 	char sca[PATCH_PATH_BYTES];
-	ContentImport_Path(sca, prepared, "candidate/track.sca");
+	ContentImport_Path(sca, prepared, "candidate/track.xa");
 	CtrTest_WriteFile(sca, "first", 5);
+	ContentImport_Path(sca, prepared, "candidate/track-final.xa");
+	CtrTest_WriteFile(sca, "last", 4);
 	ContentImport_Path(sca, prepared, "other/track.sca");
 	CtrTest_WriteFile(sca, "second", 6);
 	ContentImport_Path(sca, prepared, "discard/track.sca");
@@ -217,7 +219,15 @@ static void PatchTest_Review(const char *root, const char *source)
 	SDL_free(musicBytes);
 	ContentImport_Path(sca, library, "discard");
 	CTR_TEST_CHECK(!SDL_GetPathInfo(sca, &info), "the excluded candidate is not published");
+	ContentImport_Path(sca, library, "candidate/track.xa");
+	CTR_TEST_CHECK(!SDL_GetPathInfo(sca, &info), "an SCA selection replaces the original XA pair");
 	ContentImport_Path(sca, library, "other/track.sca");
+	CTR_TEST_CHECK(!SDL_GetPathInfo(sca, &info), "an XA selection replaces the original bank");
+	ContentImport_Path(sca, library, "other/track-final.xa");
+	musicBytes = SDL_LoadFile(sca, &musicSize);
+	CTR_TEST_CHECK(musicBytes && musicSize == 4 && !memcmp(musicBytes, "last", 4), "the final lap follows the normal stream");
+	SDL_free(musicBytes);
+	ContentImport_Path(sca, library, "other/track.xa");
 	musicBytes = SDL_LoadFile(sca, &musicSize);
 	CTR_TEST_CHECK(musicBytes != NULL && musicSize == 5 && memcmp(musicBytes, "first", 5) == 0,
 	               "crossed selections do not overwrite their staged sources");
@@ -1971,7 +1981,7 @@ int main(int argc, char **argv)
 		for (size_t i = 0; i < NativeTrackRegistry_Count(tracks); i++)
 		{
 			const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(tracks, NATIVE_TRACK_CUSTOM_ID_BASE + (int)i);
-			printf("track=%s title=%s music=%s\n", track->identity, track->title, track->scaPath != NULL ? "custom" : track->music != NULL ? track->music : "fallback");
+			printf("track=%s title=%s music=%s\n", track->identity, track->title, track->musicPath != NULL ? "custom" : track->music != NULL ? track->music : "fallback");
 		}
 		NativeTrackRegistry_Destroy(tracks);
 		printf("adventure=%s\n", job.adventureFound ? job.adventure.name : "-");

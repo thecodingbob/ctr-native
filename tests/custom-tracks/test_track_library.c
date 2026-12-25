@@ -120,7 +120,7 @@ int main(void)
 	int id = 0;
 	CTR_TEST_CHECK(NativeTrackRegistry_Find(registry, "local:track", &id), "the directory supplies a local identity without a manifest");
 	const struct NativeTrackMetadata *metadata = NativeTrackRegistry_Get(registry, id);
-	CTR_TEST_CHECK(metadata != NULL && strcmp(metadata->title, "track") == 0 && metadata->scaPath == NULL && metadata->author == NULL,
+	CTR_TEST_CHECK(metadata != NULL && strcmp(metadata->title, "track") == 0 && metadata->musicPath == NULL && metadata->author == NULL,
 	               "directory name and music use defaults");
 	CTR_TEST_CHECK(NativeTrackLibrary_RelicTime(metadata, 0) == 18000 && NativeTrackLibrary_RelicTime(metadata, 1) == 15000 &&
 	               NativeTrackLibrary_RelicTime(metadata, 2) == 12000, "missing relic thresholds use the requested defaults");
@@ -253,7 +253,7 @@ int main(void)
 		WriteFixture(track, "track.ini", manifest);
 		registry = NativeTrackLibrary_Scan(root, &result);
 		metadata = NativeTrackRegistry_Get(registry, NATIVE_TRACK_CUSTOM_ID_BASE);
-		CTR_TEST_CHECK(metadata != NULL && NativeTrackLibrary_Music(metadata) == -1 && metadata->scaPath == NULL,
+		CTR_TEST_CHECK(metadata != NULL && NativeTrackLibrary_Music(metadata) == -1 && metadata->musicPath == NULL,
 		               "an unrecognized music value keeps the track and falls back without custom audio");
 		NativeTrackRegistry_Destroy(registry);
 	}
@@ -261,7 +261,7 @@ int main(void)
 	WriteFixture(track, "track.sca", "not SCA");
 	registry = NativeTrackLibrary_Scan(root, &result);
 	metadata = NativeTrackRegistry_Get(registry, NATIVE_TRACK_CUSTOM_ID_BASE);
-	CTR_TEST_CHECK(metadata != NULL && NativeTrackLibrary_Music(metadata) == -1 && metadata->scaPath != NULL,
+	CTR_TEST_CHECK(metadata != NULL && NativeTrackLibrary_Music(metadata) == -1 && metadata->musicPath != NULL,
 	               "an unrecognized music value retains the local custom audio fallback");
 	NativeTrackRegistry_Destroy(registry);
 	snprintf(path, sizeof(path), "%s/track.sca", track);
@@ -285,7 +285,7 @@ int main(void)
 	WriteFixture(track, "track.sca", "not SCA");
 	registry = NativeTrackLibrary_Scan(root, &result);
 	metadata = NativeTrackRegistry_Get(registry, NATIVE_TRACK_CUSTOM_ID_BASE);
-	CTR_TEST_CHECK(metadata != NULL && metadata->scaPath != NULL, "optional audio is indexed");
+	CTR_TEST_CHECK(metadata != NULL && metadata->musicPath != NULL, "optional audio is indexed");
 	NativeTrackRegistry_Destroy(registry);
 
 	CTR_TEST_SECTION("published library lifecycle");

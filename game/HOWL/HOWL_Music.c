@@ -490,7 +490,7 @@ void MusicPreview_Request(int retail, const struct NativeTrackMetadata *track)
 {
 	if (!sdata->boolAudioEnabled) { return; }
 	int wanted = track != NULL ? MUSIC_PREVIEW_CUSTOM : retail;
-	const char *path = track != NULL && track->scaPath != NULL ? track->scaPath : "";
+	const char *path = track != NULL && track->musicPath != NULL ? track->musicPath : "";
 	if (wanted == s_musicPreviewWanted && strcmp(path, s_musicPreviewWantedPath) == 0 && s_musicPreviewActive) { return; }
 	struct NativeTrackRegistry *registry = NULL;
 	if (track != NULL)

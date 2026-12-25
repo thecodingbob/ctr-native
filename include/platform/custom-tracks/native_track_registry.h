@@ -46,7 +46,8 @@ struct NativeTrackMetadata
 	const char *title;
 	const char *levPath;
 	const char *vrmPath;
-	const char *scaPath;
+	const char *musicPath; /* SCA bank or normal XA stream */
+	const char *finalLapPath; /* Present only for an XA pair */
 	const char *author;
 	unsigned int detectedModes;
 	int detectionKnown;

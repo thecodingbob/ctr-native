@@ -32,7 +32,8 @@ static void NativeTrackRegistry_FreeEntry(struct NativeTrackEntry *entry)
 	free((void *)entry->metadata.title);
 	free((void *)entry->metadata.levPath);
 	free((void *)entry->metadata.vrmPath);
-	free((void *)entry->metadata.scaPath);
+	free((void *)entry->metadata.musicPath);
+	free((void *)entry->metadata.finalLapPath);
 	free((void *)entry->metadata.author);
 	free((void *)entry->metadata.music);
 	free(entry);
@@ -69,7 +70,8 @@ static struct NativeTrackEntry *NativeTrackRegistry_CreateEntry(const struct Nat
 	entry->metadata.title = NativeTrackRegistry_Copy(metadata->title);
 	entry->metadata.levPath = NativeTrackRegistry_Copy(metadata->levPath);
 	entry->metadata.vrmPath = NativeTrackRegistry_Copy(metadata->vrmPath);
-	entry->metadata.scaPath = metadata->scaPath != NULL && metadata->scaPath[0] != '\0' ? NativeTrackRegistry_Copy(metadata->scaPath) : NULL;
+	entry->metadata.musicPath = metadata->musicPath != NULL && metadata->musicPath[0] != '\0' ? NativeTrackRegistry_Copy(metadata->musicPath) : NULL;
+	entry->metadata.finalLapPath = metadata->finalLapPath != NULL && metadata->finalLapPath[0] != '\0' ? NativeTrackRegistry_Copy(metadata->finalLapPath) : NULL;
 	entry->metadata.author = metadata->author != NULL && metadata->author[0] != '\0' ? NativeTrackRegistry_Copy(metadata->author) : NULL;
 	entry->metadata.music = metadata->music != NULL && metadata->music[0] != '\0' ? NativeTrackRegistry_Copy(metadata->music) : NULL;
 	entry->metadata.detectedModes = metadata->detectedModes;
@@ -80,7 +82,8 @@ static struct NativeTrackEntry *NativeTrackRegistry_CreateEntry(const struct Nat
 	entry->metadata.trackRomLodDetected = metadata->trackRomLodDetected;
 	entry->metadata.minimap = metadata->minimap;
 	if (entry->metadata.identity == NULL || entry->metadata.title == NULL || entry->metadata.levPath == NULL ||
-	    entry->metadata.vrmPath == NULL || (metadata->scaPath != NULL && metadata->scaPath[0] != '\0' && entry->metadata.scaPath == NULL) ||
+	    entry->metadata.vrmPath == NULL || (metadata->musicPath != NULL && metadata->musicPath[0] != '\0' && entry->metadata.musicPath == NULL) ||
+	    (metadata->finalLapPath != NULL && metadata->finalLapPath[0] != '\0' && entry->metadata.finalLapPath == NULL) ||
 	    (metadata->author != NULL && metadata->author[0] != '\0' && entry->metadata.author == NULL) ||
 	    (metadata->music != NULL && metadata->music[0] != '\0' && entry->metadata.music == NULL))
 	{

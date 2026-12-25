@@ -8,16 +8,17 @@ the [custom content reference](CUSTOM_CONTENT.md).
 ## Library and identity
 
 `platform/custom-tracks/native_track_library.c` scans immediate subdirectories of
-`assets/tracks/`. Each track requires `track.lev` and `track.vrm`; `track.sca`,
+`assets/tracks/`. Each track requires `track.lev` and `track.vrm`. Local music (`track.sca` or the pair
+`track.xa` and `track-final.xa`),
 `preview.png` or `preview.jpg`, `minimap.bin` and `track.ini` are optional. Missing metadata falls back to the
 directory name for the title and `local:<directory name>` for the identity.
 The manifest accepts `id`, `title`, `author`, `music`, `relic_sapphire`,
 `relic_gold`, `relic_platinum` and `trackrom_lod` (`on`/`off`, absent for Auto;
 the older `high_detail` is read as an alias) and `minimap`
 (`original`, `detailed` or `simple`; absent or unrecognised means `original`) once each; unknown or duplicate keys
-are rejected. `music` is `custom` for the track's local SCA or
+are rejected. `music` is `custom` for the track's local music or
 `retail:<level ID>` for one of the 18 retail music selections. Missing or invalid
-selections fall back to the local SCA when present, otherwise Crash Cove; invalid
+selections fall back to local music when present, otherwise Crash Cove; invalid
 explicit selections are corrected when the registry is published. Mode hints
 and selection eligibility are determined by the application. Identities must
 be unique. `.ctr-disabled` marks a disabled track.
@@ -186,9 +187,9 @@ from optional SCA files with runtime SPU and sample compatibility checks; an
 incompatible or missing bank falls back to game audio. Preview and minimap
 loading are independent and optional.
 
-For imported XA pairs the local `track.sca` uses an Expanded-specific
-`XAM1` header followed by two little-endian 32-bit sector counts and the
-normal and final-lap streams in order. Each sector retains its Form 2
+XA music uses two raw files, `track.xa` for normal laps and `track-final.xa`
+for the final lap. A complete pair takes precedence over an SCA bank.
+Each sector retains its Form 2
 subheader and occupies 2336 bytes. The mixer decodes one sector at a time
 independently of voice playback. The final-lap tempo change selects the
 second stream. Both streams loop and follow the music volume setting. At load

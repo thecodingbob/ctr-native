@@ -1,3 +1,4 @@
+#include <platform/custom-tracks/native_track_xa.h>
 #include <platform/custom-tracks/native_track_import.h>
 #include <platform/custom-tracks/native_track_library.h>
 #include <platform/custom-tracks/native_track_file.h>
@@ -13,6 +14,8 @@ enum TrackImportRole
 	TRACK_IMPORT_LEV,
 	TRACK_IMPORT_VRM,
 	TRACK_IMPORT_SCA,
+	TRACK_IMPORT_XA,
+	TRACK_IMPORT_FINAL,
 	TRACK_IMPORT_IMAGE,
 	TRACK_IMPORT_MANIFEST,
 	TRACK_IMPORT_MINIMAP,
@@ -50,7 +53,7 @@ static enum ExpandedLngString TrackFolder_Install(const char *library, const cha
 	const char *image = sources[TRACK_IMPORT_IMAGE];
 	const char *extension = image != NULL ? strrchr(image, '.') : NULL;
 	const char *preview = extension != NULL && SDL_strcasecmp(extension, ".png") == 0 ? "preview.png" : "preview.jpg";
-	const char *files[TRACK_IMPORT_ROLES] = {"track.lev", "track.vrm", "track.sca", preview, "track.ini", NATIVE_TRACK_MINIMAP_FILE};
+	const char *files[TRACK_IMPORT_ROLES] = {"track.lev", "track.vrm", "track.sca", TRACK_XA_NORMAL, TRACK_XA_FINAL, preview, "track.ini", NATIVE_TRACK_MINIMAP_FILE};
 	char target[TRACK_IMPORT_PATH_MAX], staging[TRACK_IMPORT_PATH_MAX];
 	char to[TRACK_IMPORT_PATH_MAX];
 	SDL_PathInfo info;
@@ -165,6 +168,8 @@ static SDL_EnumerationResult SDLCALL TrackFolder_Visit(void *userdata, const cha
 	if (ext != NULL && SDL_strcasecmp(ext, ".lev") == 0) { role = TRACK_IMPORT_LEV; }
 	else if (ext != NULL && SDL_strcasecmp(ext, ".vrm") == 0) { role = TRACK_IMPORT_VRM; }
 	else if (ext != NULL && SDL_strcasecmp(ext, ".sca") == 0) { role = TRACK_IMPORT_SCA; }
+	else if (!SDL_strcasecmp(name, TRACK_XA_NORMAL)) { role = TRACK_IMPORT_XA; }
+	else if (!SDL_strcasecmp(name, TRACK_XA_FINAL)) { role = TRACK_IMPORT_FINAL; }
 	else if (SDL_strcasecmp(name, "preview.png") == 0) { role = TRACK_IMPORT_GAME_PREVIEW; }
 	else if (SDL_strcasecmp(name, "preview.jpg") == 0 || SDL_strcasecmp(name, "preview.jpeg") == 0) { role = TRACK_IMPORT_NAMED_PREVIEW; }
 	else if (ext != NULL && (SDL_strcasecmp(ext, ".png") == 0 || SDL_strcasecmp(ext, ".jpg") == 0 || SDL_strcasecmp(ext, ".jpeg") == 0)) { role = TRACK_IMPORT_IMAGE; }
@@ -199,7 +204,8 @@ static SDL_EnumerationResult SDLCALL TrackFolder_Visit(void *userdata, const cha
 	return SDL_ENUM_CONTINUE;
 }
 
-enum ExpandedLngString NativeTrackImport_Directory(const char *library, const char *source, const char *name)
+static enum ExpandedLngString TrackFolder_Import(const char *library, const char *source, const char *name,
+    const struct NativeTrackMetadata *music)
 {
 	if (source == NULL)
 	{
@@ -227,5 +233,17 @@ enum ExpandedLngString NativeTrackImport_Directory(const char *library, const ch
 	{
 		sources[TRACK_IMPORT_IMAGE] = scan.paths[TRACK_IMPORT_GAME_PREVIEW];
 	}
+
+	if (music)
+	{
+		sources[TRACK_IMPORT_SCA] = music->finalLapPath ? NULL : music->musicPath;
+		sources[TRACK_IMPORT_XA] = music->finalLapPath ? music->musicPath : NULL;
+		sources[TRACK_IMPORT_FINAL] = music->finalLapPath;
+	}
 	return TrackFolder_Install(library, name, sources);
+}
+
+enum ExpandedLngString NativeTrackImport_Directory(const char *library, const char *source, const char *name)
+{
+	return TrackFolder_Import(library, source, name, NULL);
 }
