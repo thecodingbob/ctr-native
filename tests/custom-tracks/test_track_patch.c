@@ -771,6 +771,10 @@ static void PatchTest_AppendedMap(const char *root)
 static void PatchTest_RecordedMotion(void)
 {
 	CTR_TEST_SECTION("recorded pickup layout");
+	struct RecordedActor items[RM_ITEMS] = {{.motion = {.kind = TRACK_MOTION_GUIDE, .count = RM_ROUTE_COUNT}}};
+	RecordedMotion_PickupActors(items, 100, 200);
+	CTR_TEST_CHECK(items[0].model == 100 && !items[0].motion.kind && !items[0].motion.count &&
+	               items[RM_ITEMS - 1].model == 200, "a missing guide leaves only static pickups");
 	unsigned char points[(RM_POOL + RM_MAIN) * RM_ROUTE_POINT] = {0};
 	unsigned char *rows = points + RM_POOL * RM_ROUTE_POINT;
 	for (unsigned i = 0; i < RM_MAIN; i++)

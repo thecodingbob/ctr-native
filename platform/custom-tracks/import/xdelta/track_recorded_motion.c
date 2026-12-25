@@ -217,6 +217,15 @@ static const unsigned char *RecordedMotion_Grid(const unsigned char *base, uint3
 	return found;
 }
 
+static void RecordedMotion_PickupActors(struct RecordedActor *items, uint32_t question, uint32_t fruit)
+{
+	/* Without a route the first pickup reuses the optional guide slot. */
+	for (unsigned i = 0; i < RM_ITEMS; i++)
+	{
+		items[i] = (struct RecordedActor){.model = i == RM_ITEMS - 1 ? fruit : question};
+	}
+}
+
 static void RecordedMotion_Pickup(unsigned char *def, unsigned char *hit, const unsigned char *point, unsigned id)
 {
 	NativeBytes_WriteLE32(def + PROP_FLAGS, 7);
@@ -327,7 +336,8 @@ static void RecordedMotion_Apply(unsigned char **lev, size_t *size)
 	}
 	if (grid)
 	{
-		for (unsigned i = 0; i < RM_ITEMS; i++) { actors[count++].model = i == RM_ITEMS - 1 ? fruit : question; }
+		RecordedMotion_PickupActors(actors + count, question, fruit);
+		count += RM_ITEMS;
 	}
 	uint32_t defs = length, list = defs + count * PROP_DEF, channels = list + (count + 1) * 4;
 	uint32_t end = channels + count * sizeof(struct NativeTrackMotion);
