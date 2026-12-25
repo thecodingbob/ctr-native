@@ -196,7 +196,8 @@ int NativeState_Restore(const void *src, int srcSize)
 		{
 			return 0;
 		}
-		if (NativeState_GetRegionSize(region->kind) != (int)region->size)
+		if (NativeState_GetRegionSize(region->kind) != (int)region->size &&
+		    !(region->kind == NATIVE_STATE_REGION_AUDIO && region->size == (u32)NativeAudio_V5StateSize()))
 		{
 			return 0;
 		}

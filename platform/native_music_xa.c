@@ -3,19 +3,12 @@
 #include <platform/native_music_xa.h>
 #include <platform/custom-tracks/native_track_xa.h>
 
-struct NativeMusicXa
+static NativeMusicXaResolver s_musicResolver;
+
+void NativeMusicXa_SetResolver(NativeMusicXaResolver resolver)
 {
-	const u8 *stream[2];
-	u32 count[2], sector, phase;
-	bool active, paused, fast;
-	int volume, master, trim, fadeStep;
-	struct NativeAudioXaDecodeState decoder;
-	s16 samples[XA_SECTOR_MAX_SAMPLES];
-};
-
-static struct NativeMusicXa s_musicXa;
-
-enum { MUSIC_XA_UNITY = 256, MUSIC_XA_LEVEL_VOLUME = 190 };
+	s_musicResolver = resolver;
+}
 
 /* Match the level of sequenced music before applying the user's volume.
  * Measure the normal mix once outside the audio lock. Keep the same trim
@@ -48,23 +41,55 @@ static bool NativeMusicXa_Valid(const u8 *data, size_t size)
 	return true;
 }
 
-bool NativeMusicXa_Attach(const unsigned char *normal, size_t normalSize, const unsigned char *final, size_t finalSize, int volume)
+static void NativeMusicXa_ClearStreams(void)
 {
-	int trim = 0;
-	if (normal || final || normalSize || finalSize)
+	for (int i = 0; i < 2; i++)
 	{
-		if (!NativeMusicXa_Valid(normal, normalSize) || !NativeMusicXa_Valid(final, finalSize)) { return false; }
-		trim = NativeMusicXa_Trim(normal, normalSize / TRACK_XA_SECTOR);
-		if (!trim) { return false; }
+		free(s_musicStream[i]);
+		s_musicStream[i] = NULL;
+		s_musicCount[i] = 0;
+	}
+}
+
+static bool NativeMusicXa_Open(const char *identity, int volume, const struct NativeMusicXaState *restore)
+{
+	u8 *streams[2] = {NULL, NULL};
+	size_t sizes[2] = {0};
+	int trim = 0;
+	u32 fingerprint = 0;
+	if (identity)
+	{
+		bool valid = *identity && strlen(identity) < sizeof(s_musicXa.identity) && s_musicResolver &&
+		             s_musicResolver(identity, streams, sizes);
+		for (int i = 0; valid && i < 2; i++)
+		{
+			valid = NativeMusicXa_Valid(streams[i], sizes[i]);
+			if (valid) { fingerprint = SDL_crc32(fingerprint, streams[i], sizes[i]); }
+		}
+		if (valid && restore)
+		{
+			valid = restore->fingerprint == fingerprint && restore->sector <= sizes[restore->fast] / TRACK_XA_SECTOR;
+		}
+		if (valid) { trim = restore ? restore->trim : NativeMusicXa_Trim(streams[0], sizes[0] / TRACK_XA_SECTOR); }
+		if (!trim)
+		{
+			free(streams[0]);
+			free(streams[1]);
+			return false;
+		}
 	}
 	NativeAudio_LockOutput();
+	NativeMusicXa_ClearStreams();
 	memset(&s_musicXa, 0, sizeof(s_musicXa));
-	if (normal)
+	if (identity)
 	{
-		s_musicXa.stream[0] = normal;
-		s_musicXa.stream[1] = final;
-		s_musicXa.count[0] = normalSize / TRACK_XA_SECTOR;
-		s_musicXa.count[1] = finalSize / TRACK_XA_SECTOR;
+		SDL_strlcpy(s_musicXa.identity, identity, sizeof(s_musicXa.identity));
+		s_musicXa.fingerprint = fingerprint;
+		for (int i = 0; i < 2; i++)
+		{
+			s_musicStream[i] = streams[i];
+			s_musicCount[i] = sizes[i] / TRACK_XA_SECTOR;
+		}
 		s_musicXa.master = volume;
 		s_musicXa.trim = trim;
 	}
@@ -72,11 +97,35 @@ bool NativeMusicXa_Attach(const unsigned char *normal, size_t normalSize, const 
 	return true;
 }
 
+bool NativeMusicXa_Load(const char *identity, int volume)
+{
+	return NativeMusicXa_Open(identity, volume, NULL);
+}
+
+static bool NativeMusicXa_PrepareRestore(const struct NativeMusicXaState *state)
+{
+	if (!memchr(state->identity, 0, sizeof(state->identity)) || state->fast > 1 || state->paused > 1 ||
+	    state->active > 1 || state->phase >= XA_SECTOR_MAX_SAMPLES / 2 * NATIVE_AUDIO_SAMPLE_RATE + XA_SAMPLE_RATE_37800 ||
+	    (unsigned)state->volume > 255 || (unsigned)state->master > 255 || (unsigned)state->fadeStep > 255 ||
+	    (unsigned)state->trim > MUSIC_XA_UNITY) { return false; }
+	if (!state->identity[0]) { return !state->active; }
+	for (int i = 0; i < 2; i++)
+	{
+		if (state->decoder.old[i] != (s16)state->decoder.old[i] ||
+		    state->decoder.older[i] != (s16)state->decoder.older[i]) { return false; }
+	}
+	if (strcmp(state->identity, s_musicXa.identity))
+	{
+		return NativeMusicXa_Open(state->identity, state->master, state);
+	}
+	return state->sector <= s_musicCount[state->fast] && state->fingerprint == s_musicXa.fingerprint;
+}
+
 bool NativeMusicXa_Control(enum NativeMusicXaCommand command, int value)
 {
-	struct NativeMusicXa *music = &s_musicXa;
+	struct NativeMusicXaState *music = &s_musicXa;
 	NativeAudio_LockOutput();
-	bool loaded = music->stream[0] != NULL;
+	bool loaded = s_musicStream[0] != NULL;
 	if (loaded)
 	{
 		switch (command)
@@ -121,11 +170,11 @@ bool NativeMusicXa_TickFade(void)
 internal void NativeMusicXa_Mix(int *left, int *right, int fade)
 {
 	enum { SECTOR_PHASE = XA_SECTOR_MAX_SAMPLES / 2 * NATIVE_AUDIO_SAMPLE_RATE };
-	struct NativeMusicXa *music = &s_musicXa;
+	struct NativeMusicXaState *music = &s_musicXa;
 	if (!music->active || music->paused) { return; }
 	if (!music->sector || music->phase >= SECTOR_PHASE)
 	{
-		if (music->sector == music->count[music->fast]) { music->sector = 0; }
+		if (music->sector == s_musicCount[music->fast]) { music->sector = 0; }
 		if (!music->sector)
 		{
 			memset(&music->decoder, 0, sizeof(music->decoder));
@@ -133,7 +182,7 @@ internal void NativeMusicXa_Mix(int *left, int *right, int fade)
 		}
 		else { music->phase -= SECTOR_PHASE; }
 		struct NativeAudioPcmBuffer out = {.samples = music->samples, .capacity = XA_SECTOR_MAX_SAMPLES};
-		const u8 *src = music->stream[music->fast] + music->sector++ * TRACK_XA_SECTOR;
+		const u8 *src = s_musicStream[music->fast] + music->sector++ * TRACK_XA_SECTOR;
 		if (!NativeAudio_DecodeXASectorStereo(src, 0, &music->decoder, &out))
 		{
 			music->active = false;

@@ -240,6 +240,23 @@ static int TestXaPeak(int frames)
 	return peak;
 }
 
+static const u8 *testTracks[2];
+static size_t testSizes[2];
+
+static bool TestTrackResolver(const char *identity, unsigned char *streams[2], size_t sizes[2])
+{
+	if (strcmp(identity, "fixture")) { return false; }
+	for (int i = 0; i < 2; i++)
+	{
+		sizes[i] = testSizes[i];
+		if (!sizes[i]) { return false; }
+		streams[i] = malloc(sizes[i]);
+		if (!streams[i]) { return false; }
+		memcpy(streams[i], testTracks[i], sizes[i]);
+	}
+	return true;
+}
+
 static void TestTrackXa(const char *path, const char *last)
 {
 	CTR_TEST_SECTION("independent stereo track music");
@@ -248,9 +265,16 @@ static void TestTrackXa(const char *path, const char *last)
 	unsigned char *bytes = path ? SDL_LoadFile(path, &size) : silent;
 	unsigned char *final = last ? SDL_LoadFile(last, &finalSize) : silent;
 	if (!bytes || !size || !final || !finalSize) { CtrTest_Bail("missing stereo track fixture"); }
-	CTR_TEST_CHECK(!NativeMusicXa_Attach(bytes, size, final, finalSize - 1, 255), "truncated final lap is rejected");
-	CTR_TEST_CHECK(!NativeMusicXa_Attach(bytes, size, NULL, 0, 255), "both XA streams are required");
-	if (!NativeMusicXa_Attach(bytes, size, final, finalSize, 255)) { CtrTest_Bail("invalid stereo track fixture"); }
+	NativeMusicXa_SetResolver(TestTrackResolver);
+	testTracks[0] = bytes;
+	testTracks[1] = final;
+	testSizes[0] = size;
+	testSizes[1] = finalSize - 1;
+	CTR_TEST_CHECK(!NativeMusicXa_Load("fixture", 255), "truncated final lap is rejected");
+	testSizes[1] = 0;
+	CTR_TEST_CHECK(!NativeMusicXa_Load("fixture", 255), "both XA streams are required");
+	testSizes[1] = finalSize;
+	if (!NativeMusicXa_Load("fixture", 255)) { CtrTest_Bail("invalid stereo track fixture"); }
 	int trim = s_musicXa.trim;
 	CTR_TEST_CHECK(trim > 0 && trim <= MUSIC_XA_UNITY && (path || trim == MUSIC_XA_UNITY),
 	               "track gain never boosts quiet recordings");
@@ -263,7 +287,7 @@ static void TestTrackXa(const char *path, const char *last)
 		CTR_TEST_CHECK(s_musicXa.active && s_musicXa.fast == fast && s_musicXa.sector, "lap stream advances and loops");
 		if (path)
 		{
-			printf("fast=%d sectors=%u peak=%d trim=%d/%d\n", fast, (unsigned)s_musicXa.count[fast], peak, trim, MUSIC_XA_UNITY);
+			printf("fast=%d sectors=%u peak=%d trim=%d/%d\n", fast, (unsigned)s_musicCount[fast], peak, trim, MUSIC_XA_UNITY);
 			CTR_TEST_CHECK(peak > 0, "supplied track has audible samples");
 		}
 		NativeMusicXa_Control(MUSIC_XA_PAUSE, 0);
@@ -275,6 +299,22 @@ static void TestTrackXa(const char *path, const char *last)
 		NativeMusicXa_Control(MUSIC_XA_MASTER, 255);
 		CTR_TEST_CHECK(s_musicXa.trim == trim, "the same gain applies across laps and volume changes");
 	}
+	struct NativeAudioSnapshot *save = SDL_malloc(sizeof(*save));
+	if (!save || !NativeAudio_CaptureState(save, sizeof(*save))) { CtrTest_Bail("XA state capture"); }
+	NativeMusicXa_Control(MUSIC_XA_TEMPO, 0);
+	CTR_TEST_CHECK(NativeAudio_RestoreState(save, sizeof(*save)) && s_musicXa.fast && s_musicXa.phase == save->music.phase,
+	               "restore lap and exact XA playback position");
+	NativeMusicXa_Load(NULL, 0);
+	CTR_TEST_CHECK(NativeAudio_RestoreState(save, sizeof(*save)) && s_musicXa.fast && s_musicStream[1],
+	               "restore reopens the saved music after unload");
+	save->music.sector = UINT32_MAX;
+	CTR_TEST_CHECK(!NativeAudio_RestoreState(save, sizeof(*save)), "invalid XA sector rejected");
+	save->version = 5;
+	save->size = NativeAudio_V5StateSize();
+	CTR_TEST_CHECK(NativeAudio_RestoreState(save, save->size) && !s_musicStream[0], "legacy checkpoint detaches music");
+	if (!NativeMusicXa_Load("fixture", 255)) { CtrTest_Bail("XA reload"); }
+	NativeMusicXa_Control(MUSIC_XA_START, 0);
+	SDL_free(save);
 	NativeMusicXa_Control(MUSIC_XA_FADE_OUT, 8);
 	u32 sector = s_musicXa.sector;
 	int volume = s_musicXa.volume;
@@ -284,7 +324,7 @@ static void TestTrackXa(const char *path, const char *last)
 	CTR_TEST_CHECK(ends == 1 && !s_musicXa.active, "fade completes once");
 	silent[4] ^= 1;
 	CTR_TEST_CHECK(!TrackXa_StereoSector(silent), "mismatched XA subheaders rejected");
-	NativeMusicXa_Attach(NULL, 0, NULL, 0, 0);
+	NativeMusicXa_Load(NULL, 0);
 	CTR_TEST_CHECK(!NativeMusicXa_Control(MUSIC_XA_START, 0), "unloading restores sequenced music");
 	s_audio.masterVolumeLeft = s_audio.masterVolumeRight = 0;
 	if (path) { SDL_free(bytes); SDL_free(final); }

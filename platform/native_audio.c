@@ -51,7 +51,7 @@
 // NOTE(aalhendi): Little-endian tag `CTRA` = CTR native Audio snapshot.
 #define NATIVE_AUDIO_STATE_MAGIC             0x41525443
 // v2: voices snapshot streaming decode state, not decoded-PCM indices -penta3
-#define NATIVE_AUDIO_STATE_VERSION           5
+#define NATIVE_AUDIO_STATE_VERSION           6
 #define NATIVE_AUDIO_CUSTOM_PATH_BYTES       1024
 #define NATIVE_AUDIO_ADSR_MIN                (-0x8000)
 #define NATIVE_AUDIO_ADSR_MAX                0x7fff
@@ -354,6 +354,24 @@ struct NativeAudioXAState
 
 CTR_STATIC_ASSERT(NATIVE_AUDIO_SPU_FADE_FRAMES <= UINT16_MAX);
 
+enum { MUSIC_XA_UNITY = 256, MUSIC_XA_LEVEL_VOLUME = 190 };
+
+struct NativeMusicXaState
+{
+	char identity[NATIVE_AUDIO_CUSTOM_PATH_BYTES];
+	u32 fingerprint, sector, phase;
+	u8 active, paused, fast;
+	int volume, master, trim, fadeStep;
+	struct NativeAudioXaDecodeState decoder;
+	s16 samples[XA_SECTOR_MAX_SAMPLES];
+};
+
+static struct NativeMusicXaState s_musicXa;
+static u8 *s_musicStream[2];
+static u32 s_musicCount[2];
+static void NativeMusicXa_ClearStreams(void);
+static bool NativeMusicXa_PrepareRestore(const struct NativeMusicXaState *state);
+
 struct NativeAudioSnapshot
 {
 	u32 magic;
@@ -382,6 +400,7 @@ struct NativeAudioSnapshot
 	struct NativeAudioVoiceState voices[NATIVE_AUDIO_SPU_VOICE_COUNT];
 	struct NativeAudioXAState xa;
 	u8 spuSampleMem[NATIVE_AUDIO_SPU_MEMSIZE];
+	struct NativeMusicXaState music;
 };
 
 global_variable struct NativeAudioState s_audio;
@@ -2657,6 +2676,11 @@ internal int NativeAudio_ShouldReportOutputStatsNoLock(int *underrunFrames, int 
 }
 #endif
 
+int NativeAudio_V5StateSize(void)
+{
+	return offsetof(struct NativeAudioSnapshot, music);
+}
+
 int NativeAudio_GetStateSize(void)
 {
 	return (int)sizeof(struct NativeAudioSnapshot);
@@ -2700,6 +2724,7 @@ int NativeAudio_CaptureState(void *dst, int dstSize)
 		NativeAudio_CopyVoiceToState(&snapshot->voices[i], &s_audio.voices[i]);
 	}
 	NativeAudio_CopyXAToState(&snapshot->xa, &s_audio.xa);
+	snapshot->music = s_musicXa;
 	memcpy(snapshot->spuSampleMem, s_audio.spu.memory, sizeof(snapshot->spuSampleMem));
 
 	NativeAudio_UnlockOutput();
@@ -2718,11 +2743,15 @@ int NativeAudio_RestoreState(const void *src, int srcSize)
 	memset(&xaSource, 0, sizeof(xaSource));
 	memset(&xaPrepared, 0, sizeof(xaPrepared));
 
-	if ((src == NULL) || (srcSize < (int)sizeof(*snapshot)))
+	if (!src || srcSize < NativeAudio_V5StateSize())
 	{
 		return 0;
 	}
-	if ((snapshot->magic != NATIVE_AUDIO_STATE_MAGIC) || (snapshot->version != NATIVE_AUDIO_STATE_VERSION) || (snapshot->size != sizeof(*snapshot)))
+	static const struct NativeMusicXaState noMusic = {0};
+	bool legacy = snapshot->version == 5 && snapshot->size == (u32)NativeAudio_V5StateSize();
+	const struct NativeMusicXaState *music = legacy ? &noMusic : &snapshot->music;
+	if (snapshot->magic != NATIVE_AUDIO_STATE_MAGIC || snapshot->size > (u32)srcSize ||
+	    (!legacy && (snapshot->version != NATIVE_AUDIO_STATE_VERSION || snapshot->size != sizeof(*snapshot))))
 	{
 		return 0;
 	}
@@ -2779,7 +2808,14 @@ int NativeAudio_RestoreState(const void *src, int srcSize)
 		NativeAudio_XaSourceClose(&xaSource);
 	}
 
+	if (!NativeMusicXa_PrepareRestore(music))
+	{
+		NativeAudio_XaPreparedStreamClose(&xaPrepared);
+		return 0;
+	}
 	NativeAudio_LockOutput();
+	s_musicXa = *music;
+	if (!s_musicXa.identity[0]) { NativeMusicXa_ClearStreams(); }
 
 	NativeAudio_CloseXANoLock();
 
@@ -3234,6 +3270,7 @@ void NativeAudio_Shutdown(void)
 		s_audio.output.device = 0;
 	}
 
+	NativeMusicXa_Load(NULL, 0);
 	NativeAudio_CloseXANoLock();
 	if (s_audioSubsystemInitialized)
 	{

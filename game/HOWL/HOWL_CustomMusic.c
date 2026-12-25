@@ -11,7 +11,7 @@ enum { CUSTOM_SCA_SECTOR = 2048, CUSTOM_SCA_LIMIT = 1024 * 1024,
        CUSTOM_SCA_MAX_SAMPLES = 1023, CUSTOM_SCA_MAX_SONG = 65536,
        CUSTOM_SCA_SECTOR_BASE = 0x10000000, CUSTOM_SCA_MAX_PLAYERS = 4 };
 
-static unsigned char *s_musicBytes, *s_finalLapBytes;
+static unsigned char *s_musicBytes;
 static const unsigned char *s_scaBank, *s_scaSong, *s_scaSizes;
 static size_t s_scaBankSize, s_scaSongSize;
 static u16 s_scaIDs[CUSTOM_SCA_MAX_SAMPLES], s_scaOldSizes[CUSTOM_SCA_MAX_SAMPLES];
@@ -41,9 +41,7 @@ static void CustomSca_Reset(void)
 		s_scaCount--;
 		sdata->howl_spuAddrs[s_scaIDs[s_scaCount]].spuSize = s_scaOldSizes[s_scaCount];
 	}
-	NativeMusicXa_Attach(NULL, 0, NULL, 0, 0);
-	free(s_finalLapBytes);
-	s_finalLapBytes = NULL;
+	NativeMusicXa_Load(NULL, 0);
 	free(s_musicBytes);
 	s_musicBytes = NULL;
 	s_scaBank = NULL;
@@ -146,15 +144,9 @@ static int CustomSca_LoadBankFrom(struct Bank *bank, const struct NativeTrackReg
 {
 	const struct NativeTrackMetadata *track = NativeTrackRegistry_Get(registry, level);
 	if (!track || !track->musicPath) { return 0; }
-	size_t size = 0, finalSize = 0;
-	s_musicBytes = CustomMusic_Read(registry, level, NATIVE_TRACK_FILE_MUSIC,
-	    track->finalLapPath ? TRACK_XA_LIMIT : CUSTOM_SCA_LIMIT, &size);
-	if (!s_musicBytes) { return 0; }
-	unsigned int count, units;
 	if (track->finalLapPath)
 	{
-		s_finalLapBytes = CustomMusic_Read(registry, level, NATIVE_TRACK_FILE_FINAL_LAP, TRACK_XA_LIMIT, &finalSize);
-		if (!NativeMusicXa_Attach(s_musicBytes, size, s_finalLapBytes, finalSize, sdata->vol_Music))
+		if (!NativeMusicXa_Load(track->identity, sdata->vol_Music))
 		{
 			CustomSca_Reset();
 			return 0;
@@ -163,6 +155,10 @@ static int CustomSca_LoadBankFrom(struct Bank *bank, const struct NativeTrackReg
 		Platform_Log("[CUSTOM MUSIC] Loaded stereo XA pair\n");
 		return 1;
 	}
+	size_t size = 0;
+	s_musicBytes = CustomMusic_Read(registry, level, NATIVE_TRACK_FILE_MUSIC, CUSTOM_SCA_LIMIT, &size);
+	if (!s_musicBytes) { return 0; }
+	unsigned int count, units;
 	if (!CustomSca_Parse(size, sdata->ptrHowlHeader->numSpuAddrs, &count, &units))
 	{
 		Platform_LogWarn("[CUSTOM MUSIC] Invalid SCA; using default audio\n");
