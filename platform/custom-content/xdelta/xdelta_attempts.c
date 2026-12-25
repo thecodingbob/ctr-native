@@ -123,6 +123,7 @@ static enum ExpandedLngString XdeltaTrack_Titles(struct XdeltaRun *run)
 	{
 		return LNG_EXPANDED_IMPORT_PATH_TOO_LONG;
 	}
+	run->origins->standaloneLoader = TrackSingle_Pair(run->origins, &run->music->exe);
 	TrackOverlay_Open(run->origins, patched, &run->job->cancel);
 	struct TrackUnlimited unlimited;
 	TrackUnlimited_Open(&unlimited, patched, &run->job->cancel);

@@ -65,6 +65,7 @@ struct TrackOrigins
 {
 	struct TrackOverlayTitles overlay;
 	bool hasCompressed;
+	bool standaloneLoader;
 	char singleTitle[PATCH_NAME_BYTES];
 	bool ambiguousTitle;
 	struct TrackOrigin items[PATCH_TRACK_LIMIT];
