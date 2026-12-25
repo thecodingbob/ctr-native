@@ -696,6 +696,149 @@ static void PatchTest_InstalledCopies(const char *root)
 	NativeTrackRegistry_Destroy(registry);
 }
 
+static void PatchTest_CompressedLev(void)
+{
+	CTR_TEST_SECTION("compressed level pointer tables and inline textures");
+	enum { MESH = 0x20, LAYOUT = MESH + LEV_MESH_BYTES, BLOCK = 0x80, PAYLOAD = 0x200,
+	       SLOT = BLOCK + LEV_QUADBLOCK_TEXTURES, LOW = BLOCK + LEV_LOW_TEXTURE };
+	unsigned char file[PAYLOAD + 8 + 8] = {0};
+	unsigned char *src = file + 4, *map = src + PAYLOAD;
+	CtrTest_PutLE32(file, PAYLOAD);
+	CtrTest_PutLE32(src, MESH);
+	CtrTest_PutLE32(src + MESH, 1);
+	CtrTest_PutLE32(src + MESH + 12, BLOCK);
+	src[LAYOUT] = 77;
+	CtrTest_PutLE32(src + SLOT, 0x80400004 + LAYOUT);
+	CtrTest_PutLE32(src + LOW, 0x80400004 + LAYOUT);
+	CtrTest_PutLE32(map, LEV_DELTA_FLAG | 8);
+	NativeBytes_WriteLE16(map + 6, UINT16_MAX);
+	CtrTest_PutLE32(map + 8, MESH + 12);
+	size_t size = 0;
+	unsigned char *lev = TrackCompressed_Expand(file, sizeof(file), &size);
+	CTR_TEST_CHECK(lev && NativeTrackValidate_Lev(lev, size) && NativeBytes_ReadLE32(lev + 4 + SLOT) == PAYLOAD &&
+	               NativeBytes_ReadLE32(lev + 4 + LOW) == LAYOUT && NativeBytes_ReadLE32(lev + 4 + NativeBytes_ReadLE32(lev)) == 16,
+	               "absolute mid and low addresses become local slots in the expanded pointer table");
+	for (int i = 0; i < LEV_TEXTURE_LODS; i++)
+	{
+		CTR_TEST_CHECK(lev && lev[4 + PAYLOAD + i * LEV_LAYOUT_BYTES] == 77, "all texture depths use the supplied layout");
+	}
+	SDL_free(lev);
+	CTR_TEST_CHECK(!TrackCompressed_Expand(file, sizeof(file) - 1, &size), "a truncated extended delta is rejected");
+	CtrTest_PutLE32(src + LOW, 0x80400004 + PAYLOAD);
+	CTR_TEST_CHECK(!TrackCompressed_Expand(file, sizeof(file), &size), "a layout outside the original payload is rejected");
+	CtrTest_PutLE32(src + LOW, 0);
+	CtrTest_PutLE32(src + SLOT, LAYOUT);
+	CtrTest_PutLE32(map, LEV_DELTA_FLAG | 12);
+	NativeBytes_WriteLE16(map + 6, MESH + 12);
+	NativeBytes_WriteLE16(map + 8, SLOT - MESH - 12);
+	lev = TrackCompressed_Expand(file, sizeof(file) - 2, &size);
+	CTR_TEST_CHECK(lev && NativeBytes_ReadLE32(lev) == PAYLOAD && NativeBytes_ReadLE32(lev + 4 + SLOT) == LAYOUT &&
+	               NativeBytes_ReadLE32(lev + 4 + PAYLOAD + 12) == SLOT, "relative layouts only need delta expansion");
+	SDL_free(lev);
+	NativeBytes_WriteLE16(map + 8, PAYLOAD);
+	CTR_TEST_CHECK(!TrackCompressed_Expand(file, sizeof(file) - 2, &size), "overflowing slot deltas are rejected");
+}
+
+static void PatchTest_OverlayProps(void)
+{
+	CTR_TEST_SECTION("streamed scenery converted into level visibility lists");
+	enum { FIX_MESH = 0x194, FIX_QUAD = 0x1c0, FIX_PVS = 0x280, FIX_MODELS = 0x290, FIX_FIRST = 0x2a0, FIX_SECOND = 0x2c0,
+	       FIX_DEFS = 0x300, FIX_LIST = 0x380, FIX_LENGTH = 0x400, FIX_TABLE = 44 };
+	const uint32_t slots[] = {0, 16, 24, 36, FIX_MESH + 12, FIX_QUAD + 0x44, FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x44,
+	                          FIX_PVS + 8, FIX_MODELS, FIX_MODELS + 4, FIX_DEFS + 16, FIX_DEFS + PROP_DEF + 16, FIX_LIST, FIX_LIST + 4};
+	const uint32_t targets[] = {FIX_MESH, FIX_DEFS, FIX_MODELS, FIX_LIST, FIX_QUAD, FIX_PVS, FIX_PVS, FIX_LIST + 4, FIX_FIRST, FIX_SECOND, FIX_FIRST, FIX_SECOND, FIX_DEFS, FIX_DEFS + PROP_DEF};
+	unsigned char file[FIX_LENGTH + 8 + sizeof(slots)] = {0}, overlay[FIX_TABLE + 12] = {0};
+	unsigned char *base = file + 4;
+	CtrTest_PutLE32(file, FIX_LENGTH);
+	CtrTest_PutLE32(base + FIX_LENGTH, sizeof(slots));
+	for (size_t i = 0; i < SDL_arraysize(slots); i++)
+	{
+		CtrTest_PutLE32(base + slots[i], targets[i]);
+		CtrTest_PutLE32(base + FIX_LENGTH + 4 + i * 4, slots[i]);
+	}
+	CtrTest_PutLE32(base + 12, 2);
+	CtrTest_PutLE32(base + 20, 2);
+	CtrTest_PutLE32(base + FIX_MESH, 2);
+	NativeBytes_WriteLE16(base + FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x2c, 16000);
+	NativeBytes_WriteLE16(base + FIX_FIRST + 16, UINT16_MAX);
+	NativeBytes_WriteLE16(base + FIX_SECOND + 16, UINT16_MAX);
+	CtrTest_PutLE32(base + FIX_DEFS + PROP_FLAGS, PROP_HIDDEN);
+	CtrTest_PutLE32(overlay + FIX_TABLE, 0x80400004 + FIX_FIRST);
+	CtrTest_PutLE32(overlay + FIX_TABLE + 4, 0x80400004 + FIX_SECOND);
+	NativeBytes_WriteLE16(overlay + FIX_TABLE + 8, 4096);
+	NativeBytes_WriteLE16(overlay + FIX_TABLE + 10, 8192);
+	NativeBytes_WriteLE16(overlay + PROP_RECORD, 9000);
+	overlay[PROP_RECORD + 10] = 1;
+	NativeBytes_WriteLE16(overlay + PROP_RECORD + 8, 1);
+	enum { FIX_HEADER = 0x390 };
+	CtrTest_PutLE32(base + FIX_SECOND + 20, FIX_HEADER);
+	NativeBytes_WriteLE16(base + FIX_HEADER + 24, 20000);
+	NativeBytes_WriteLE16(overlay + PROP_RECORD * 2, 20000);
+	struct TrackProps props = {0};
+	CTR_TEST_CHECK(TrackProps_Level(&props, file) && TrackProps_Table(&props, overlay, sizeof(overlay)) &&
+	               props.reserved == 1 && props.count == 3, "the table matches the model sequence and hidden pool");
+	size_t size = 0;
+	unsigned char bank[24 + 2 * 32 + 4] = {0};
+	NativeBytes_WriteLE16(bank + 16, 0x8003);
+	NativeBytes_WriteLE16(bank + 18, 32);
+	CtrTest_PutLE32(bank + 24 + 24, 28);
+	CtrTest_PutLE32(bank + 24 + 32 + 24, 28);
+	CTR_TEST_CHECK(!TrackProps_ReadBank(&props.banks[1], bank, sizeof(bank) - 1, 1) &&
+	               TrackProps_ReadBank(&props.banks[1], bank, sizeof(bank), 1), "each variant requires a complete delta table");
+	props.banks[1].slot = FIX_HEADER + 60;
+	unsigned char *lev = TrackProps_Expand(&props, file, &size);
+	SDL_free(props.banks[1].data);
+	if (!lev) { CtrTest_Bail("expand scenery fixture"); }
+	base = lev + 4;
+	uint32_t firstCell = NativeBytes_ReadLE32(base + FIX_QUAD + 0x44);
+	uint32_t secondCell = NativeBytes_ReadLE32(base + FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x44);
+	uint32_t visible = NativeBytes_ReadLE32(base + secondCell + 8);
+	const unsigned char *large = base + FIX_LENGTH + 2 * PROP_DEF;
+	CTR_TEST_CHECK(NativeBytes_ReadLE16(large + PROP_SCALE) == 2048 &&
+	               (NativeBytes_ReadLE32(large + PROP_FLAGS) & NATIVE_TRACK_DRAW_HUGE) &&
+	               NativeBytes_ReadLE32(large + 40) == (NATIVE_TRACK_FRAME_TAG | 2),
+	               "large scenery retains its world scale and selected half-step pose");
+	CTR_TEST_CHECK(NativeTrackValidate_Lev(lev, size) && NativeBytes_ReadLE32(base + 12) == 4 && firstCell != secondCell &&
+	               NativeBytes_ReadLE32(base + visible) == FIX_LENGTH + 2 * PROP_DEF &&
+	               NativeBytes_ReadLE32(base + visible + 4) == FIX_LENGTH + PROP_DEF && !NativeBytes_ReadLE32(base + visible + 8),
+	               "each sector selects its nearest prop and keeps the existing race object");
+	SDL_free(lev);
+	overlay[FIX_TABLE + 4]++;
+	CTR_TEST_CHECK(!TrackProps_Table(&props, overlay, sizeof(overlay)), "unrelated model addresses are rejected");
+}
+
+static void PatchTest_OverlayTitles(void)
+{
+	CTR_TEST_SECTION("two-way overlay track selection");
+	struct TrackOrigins origins = {0};
+	TrackOrigins_Add(&origins, "second", 901);
+	TrackOrigins_Add(&origins, "first", 801);
+	unsigned char bytes[256] = {0};
+	struct PatchMusicBytes code = {bytes, sizeof(bytes)};
+	for (unsigned int i = 0; i < 2; i++)
+	{
+		unsigned char *choice = bytes + i * 32;
+		CtrTest_PutLE32(choice, 0x16020002);
+		CtrTest_PutLE32(choice + 4, 0x24060000 | (800 + i));
+		CtrTest_PutLE32(choice + 8, 0x24060000 | (900 + i));
+		unsigned char *key = bytes + 80 + i * 24;
+		CtrTest_PutLE32(key, 0x8c4430e8 + i * 24);
+		CtrTest_PutLE32(key + 4, 0x3c058050);
+		CtrTest_PutLE32(key + 12, 0x24a500a0 + i * 16);
+		CtrTest_PutLE32(key + 16, 0xac850000);
+	}
+	memcpy(bytes + 160, "First", sizeof("First"));
+	memcpy(bytes + 176, "Second", sizeof("Second"));
+	TrackOverlay_Files(&origins, &code);
+	TrackOverlay_Labels(&origins.overlay, &code);
+	struct TrackSources sources = {.overlay = &origins.overlay};
+	char title[32];
+	CTR_TEST_CHECK(TrackTitle_Overlay(&sources, &(struct TrackFile){.vrm = 901}, title, sizeof(title)) &&
+	               !strcmp(title, "Second"), "the VRM selects its own title regardless of discovery order");
+	CTR_TEST_CHECK(!TrackTitle_Overlay(&sources, &(struct TrackFile){.vrm = 902}, title, sizeof(title)),
+	               "unrelated entries keep their title");
+}
+
 static void PatchTest_Appended(const char *root)
 {
 	CTR_TEST_SECTION("tracks appended to the BIGFILE");
@@ -1947,6 +2090,9 @@ int main(int argc, char **argv)
 		PatchTest_Disc(root);
 		PatchTest_RetailNames(root);
 		PatchTest_Collect(root);
+		PatchTest_CompressedLev();
+		PatchTest_OverlayTitles();
+		PatchTest_OverlayProps();
 		PatchTest_Appended(root);
 	PatchTest_InstalledCopies(root);
 		PatchTest_Adventure(root);

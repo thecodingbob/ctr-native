@@ -30,7 +30,10 @@ static bool TrackAppended_RetailTextures(const unsigned char *lev, size_t size)
 	return tagged * 100 <= pointers * LEV_TAGGED_TEXTURE_PERCENT_MAX;
 }
 
-enum TrackAppendedEntryKind { TRACK_APPENDED_ENTRY_OTHER, TRACK_APPENDED_ENTRY_VRM, TRACK_APPENDED_ENTRY_LEV };
+#include "track_compressed_lev.c"
+#include "track_overlay_props.c"
+
+enum TrackAppendedEntryKind { TRACK_APPENDED_ENTRY_OTHER, TRACK_APPENDED_ENTRY_VRM, TRACK_APPENDED_ENTRY_LEV, TRACK_APPENDED_ENTRY_COMPRESSED };
 
 struct TrackAppendedEntry
 {
@@ -44,6 +47,7 @@ static enum TrackAppendedEntryKind TrackAppended_EntryKind(const char *big, unsi
 	unsigned char *bytes = PatchExtract_BigLoad(big, index, &size);
 	enum TrackAppendedEntryKind kind = TRACK_APPENDED_ENTRY_OTHER;
 	if (bytes != NULL && NativeTrackValidate_Vrm(bytes, size)) { kind = TRACK_APPENDED_ENTRY_VRM; }
+	else if (bytes && TrackCompressed_Header(bytes, size)) { kind = TRACK_APPENDED_ENTRY_COMPRESSED; }
 	else if (bytes != NULL && !NativeCharacterModel_RacerNames(bytes, size, NULL, NULL) && NativeTrackValidate_Lev(bytes, size) &&
 	         TrackAppended_RetailTextures(bytes, size)) { kind = TRACK_APPENDED_ENTRY_LEV; }
 	SDL_free(bytes);
@@ -61,7 +65,6 @@ static int TrackAppended_AppendedVrm(struct TrackAppendedEntry *entries, unsigne
 		if (neighbour >= 0 && (unsigned int)neighbour < count && entries[neighbour].kind == TRACK_APPENDED_ENTRY_VRM &&
 		    !entries[neighbour].claimed)
 		{
-			entries[neighbour].claimed = true;
 			return neighbour;
 		}
 	}
@@ -69,14 +72,16 @@ static int TrackAppended_AppendedVrm(struct TrackAppendedEntry *entries, unsigne
 }
 
 static enum ExpandedLngString TrackAppended_ImportAppended(const char *patchName, const char *patched, const char *prepared,
-    const char *directory, unsigned int firstIndex, unsigned int lev, unsigned int vrm, int *count, struct TrackOrigins *origins)
+    const char *directory, unsigned int firstIndex, unsigned int lev, unsigned int vrm, const unsigned char *converted, size_t convertedSize,
+    int *count, struct TrackOrigins *origins)
 {
 	char levPath[PATCH_PATH_BYTES], vrmPath[PATCH_PATH_BYTES], name[PATCH_NAME_BYTES];
 	if (!ContentImport_Path(levPath, directory, "data.lev") || !ContentImport_Path(vrmPath, directory, "data.vrm"))
 	{
 		return LNG_EXPANDED_PATCH_PREPARE_EXTRA_FAILED;
 	}
-	if (!PatchExtract_BigEntry(patched, firstIndex + lev, levPath) || !PatchExtract_BigEntry(patched, firstIndex + vrm, vrmPath))
+	bool saved = converted ? SDL_SaveFile(levPath, converted, convertedSize) : PatchExtract_BigEntry(patched, firstIndex + lev, levPath);
+	if (!saved || !PatchExtract_BigEntry(patched, firstIndex + vrm, vrmPath))
 	{
 		return LNG_EXPANDED_PATCH_EXTRACT_EXTRA_FAILED;
 	}
@@ -130,11 +135,27 @@ static enum ExpandedLngString TrackAttempt_AppendedEntries(const char *patchName
 	}
 	for (unsigned int i = 0; i < appended && error == LNG_RESULT_OK && *count < PATCH_TRACK_LIMIT; i++)
 	{
-		int vrm = entries[i].kind == TRACK_APPENDED_ENTRY_LEV ? TrackAppended_AppendedVrm(entries, appended, i) : -1;
-		if (vrm >= 0)
+		bool compressed = entries[i].kind == TRACK_APPENDED_ENTRY_COMPRESSED;
+		if (!compressed && entries[i].kind != TRACK_APPENDED_ENTRY_LEV) { continue; }
+		int vrm = TrackAppended_AppendedVrm(entries, appended, i);
+		if (vrm < 0) { continue; }
+		unsigned char *converted = NULL;
+		size_t convertedSize = 0;
+		if (compressed)
 		{
-			error = TrackAppended_ImportAppended(patchName, patched, prepared, directory, retail, i, (unsigned int)vrm, count, origins);
+			size_t size = 0;
+			unsigned char *file = PatchExtract_BigLoad(patched, retail + i, &size);
+			if (!file) { error = LNG_EXPANDED_PATCH_EXTRACT_EXTRA_FAILED; break; }
+			converted = TrackCompressed_Expand(file, size, &convertedSize);
+			SDL_free(file);
+			if (!converted) { continue; }
+			TrackProps_Apply(work, &converted, &convertedSize, cancel);
 		}
+		if (converted && origins) { origins->hasCompressed = true; }
+		entries[vrm].claimed = true;
+		error = TrackAppended_ImportAppended(patchName, patched, prepared, directory, retail, i, (unsigned int)vrm,
+		    converted, convertedSize, count, origins);
+		SDL_free(converted);
 		if (SDL_GetAtomicInt(cancel)) { error = LNG_EXPANDED_PATCH_CANCELLED; }
 	}
 	SDL_free(entries);

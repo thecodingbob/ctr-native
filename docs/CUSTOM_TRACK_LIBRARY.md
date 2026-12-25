@@ -132,8 +132,22 @@ their own: each appended entry is classified by content (a valid VRM, or a LEV
 that is not a racer model and whose quadblock texture pointers are retail-shaped:
 more than a quarter of them misaligned marks a level for a modified renderer), and
 a LEV takes the unclaimed VRM before or after it.
-Such tracks have no source for a title or music, a LEV without an adjacent VRM is skipped, and
-tracks loaded from disc files other than the BIGFILE are not found. When a patch
+For appended LEVs with bit 31 set in the relocation map size, the importer
+expands 16-bit byte deltas (0xffff introduces a 32-bit delta). When absolute
+PS1 texture pointers reference single layouts, it repeats each mid-detail
+layout across all four distance slots. When a loader selects between two
+LEV/VRM pairs, the importer can match them to name overrides in a menu overlay.
+For levels with a shared visibility record and a pool of hidden placeholders,
+the importer checks overlays for a placement table followed by the same ordered
+model addresses and scales. It writes static instances and precomputes the
+nearest objects per area within the original pool budget, giving priority to
+marked landmarks. Matching half-step animation banks supply the selected
+pose for each placement, including banks stored in separate disc files.
+Movement and interactions scripted by the overlay are not
+recreated.
+
+A LEV without an adjacent VRM is skipped. Tracks loaded from disc files
+other than the BIGFILE are not found. When a patch
 adds BIGFILE entries but nothing is recognized, the import reports unsupported
 custom code instead of a generic empty result.
 

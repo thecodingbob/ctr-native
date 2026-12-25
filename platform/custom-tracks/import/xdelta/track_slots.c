@@ -53,8 +53,18 @@ struct TrackOrigin
 	int vrm[TRACK_ORIGIN_FILES], vrmCount;
 };
 
+/* Two-way overlay loaders select a LEV and VRM with matching branches. */
+enum { TRACK_OVERLAY_CHOICES = 2 };
+struct TrackOverlayTitles
+{
+	int vrm[TRACK_OVERLAY_CHOICES];
+	char title[TRACK_OVERLAY_CHOICES][PATCH_NAME_BYTES];
+};
+
 struct TrackOrigins
 {
+	struct TrackOverlayTitles overlay;
+	bool hasCompressed;
 	struct TrackOrigin items[PATCH_TRACK_LIMIT];
 	int count;
 	/* What the completing steps have found. */
