@@ -1,3 +1,5 @@
+#include <platform/native_music_xa.h>
+#include <platform/custom-tracks/native_track_xa.h>
 /* Saphi SCA bank loading, adapted from ctr-native-ap HOWL_CustomMusic.c. */
 #include <platform/custom-tracks/native_track_file.h>
 #include <platform/native_log.h>
@@ -39,6 +41,7 @@ static void CustomSca_Reset(void)
 		s_scaCount--;
 		sdata->howl_spuAddrs[s_scaIDs[s_scaCount]].spuSize = s_scaOldSizes[s_scaCount];
 	}
+	NativeMusicXa_Attach(NULL, 0, 0);
 	free(s_scaBytes);
 	s_scaBytes = NULL;
 	s_scaBank = NULL;
@@ -125,7 +128,7 @@ static int CustomSca_LoadBankFrom(struct Bank *bank, const struct NativeTrackReg
 	struct NativeTrackFile *file = NativeTrackFile_Open(registry, level, NATIVE_TRACK_FILE_SCA);
 	if (file == NULL) { return 0; }
 	size_t size = NativeTrackFile_Size(file), padded = NativeTrackFile_SectorBytes(file);
-	if (size > CUSTOM_SCA_LIMIT || (s_scaBytes = malloc(padded)) == NULL || !NativeTrackFile_Read(file, s_scaBytes, padded))
+	if (size > TRACK_XA_LIMIT || (s_scaBytes = malloc(padded)) == NULL || !NativeTrackFile_Read(file, s_scaBytes, padded))
 	{
 		NativeTrackFile_Close(file);
 		CustomSca_Reset();
@@ -133,7 +136,13 @@ static int CustomSca_LoadBankFrom(struct Bank *bank, const struct NativeTrackReg
 	}
 	NativeTrackFile_Close(file);
 	unsigned int count, units;
-	if (!CustomSca_Parse(size, sdata->ptrHowlHeader->numSpuAddrs, &count, &units))
+	if (NativeMusicXa_Attach(s_scaBytes, size, sdata->vol_Music))
+	{
+		if (!Bank_Load(data.levBank_FX[CRASH_COVE], bank)) { CustomSca_Reset(); return 0; }
+		Platform_Log("[CUSTOM MUSIC] Loaded stereo XA pair\n");
+		return 1;
+	}
+	if (size > CUSTOM_SCA_LIMIT || !CustomSca_Parse(size, sdata->ptrHowlHeader->numSpuAddrs, &count, &units))
 	{
 		Platform_LogWarn("[CUSTOM MUSIC] Invalid SCA; using default audio\n");
 		CustomSca_Reset();

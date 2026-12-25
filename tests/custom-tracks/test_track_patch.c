@@ -837,6 +837,11 @@ static void PatchTest_OverlayTitles(void)
 	               !strcmp(title, "Second"), "the VRM selects its own title regardless of discovery order");
 	CTR_TEST_CHECK(!TrackTitle_Overlay(&sources, &(struct TrackFile){.vrm = 902}, title, sizeof(title)),
 	               "unrelated entries keep their title");
+	struct TrackXaPair pair = {.menu = &origins.overlay, .slot = TrackOverlay_Slot(&origins.overlay, 901)};
+	CTR_TEST_CHECK(pair.slot == 1 && TrackXa_Matches(&pair, "SECN.XA;1") && !TrackXa_Matches(&pair, "SECF.XA;1") &&
+	               !TrackXa_Matches(&pair, "FIRN.XA;1"), "only the selected title's normal stream identifies a pair");
+	SDL_strlcpy(origins.overlay.title[0], "Secret", PATCH_NAME_BYTES);
+	CTR_TEST_CHECK(!TrackXa_Matches(&pair, "SECN.XA;1"), "ambiguous title prefixes cannot select music");
 }
 
 static void PatchTest_Appended(const char *root)

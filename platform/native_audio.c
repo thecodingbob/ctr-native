@@ -2890,6 +2890,8 @@ b32 NativeAudio_IsSpuSilent(void)
 	return silent;
 }
 
+#include "native_music_xa.c"
+
 internal void NativeAudio_MixFrame(s16 *outLeft, s16 *outRight)
 {
 	int mixLeft = 0;
@@ -2937,6 +2939,7 @@ internal void NativeAudio_MixFrame(s16 *outLeft, s16 *outRight)
 
 	if (!s_audio.muted)
 	{
+		NativeMusicXa_Mix(&mixLeft, &mixRight, spuLevel);
 		for (i = 0; i < NATIVE_AUDIO_SPU_VOICE_COUNT; i++)
 		{
 			struct NativeAudioVoice *voice = &s_audio.voices[i];

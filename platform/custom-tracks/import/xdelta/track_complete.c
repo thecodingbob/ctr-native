@@ -6,6 +6,7 @@
  * Included by native_content_import.c after the attempts. */
 
 #include "track_overlay_titles.c"
+#include "track_overlay_music.c"
 
 /* What a track's VRM file is to the sources: a retail circuit or arena pair, and the
  * entry of a custom loader's menu that loads it. Either may be -1. */
@@ -129,7 +130,7 @@ static enum ExpandedLngString TrackComplete_Titles(struct TrackOrigins *origins,
 	return origins->count == 1 ? TrackPair_WriteAuthor(prepared, origins->items[0].name, music) : LNG_RESULT_OK;
 }
 
-static enum ExpandedLngString TrackComplete_Music(struct TrackOrigins *origins, const char *prepared, struct PatchMusic *music,
+static enum ExpandedLngString TrackComplete_Music(struct TrackOrigins *origins, const char *prepared, const char *patched, struct PatchMusic *music,
     SDL_AtomicInt *cancel)
 {
 	struct TrackSources sources = {music, NULL, NULL};
@@ -137,6 +138,15 @@ static enum ExpandedLngString TrackComplete_Music(struct TrackOrigins *origins, 
 	{
 		if (SDL_GetAtomicInt(cancel)) { return LNG_EXPANDED_PATCH_CANCELLED; }
 		int level = TrackComplete_FindLevel(&sources, &origins->items[i]);
+		int xa = level < 0 ? TrackXa_Write(patched, prepared, &origins->items[i], &origins->overlay, cancel) : 0;
+		if (xa < 0) { return LNG_EXPANDED_PATCH_SAVE_MUSIC_FAILED; }
+		if (xa > 0)
+		{
+			origins->scored++;
+			music->generated++;
+			continue;
+		}
+		if (SDL_GetAtomicInt(cancel)) { return LNG_EXPANDED_PATCH_CANCELLED; }
 		enum ExpandedLngString error = TrackPair_WriteMusic(prepared, origins->items[i].name, level, music, origins);
 		if (error != LNG_RESULT_OK) { return error; }
 	}

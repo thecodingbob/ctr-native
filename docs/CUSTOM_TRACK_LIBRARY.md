@@ -146,6 +146,12 @@ pose for each placement, including banks stored in separate disc files.
 Movement and interactions scripted by the overlay are not
 recreated.
 
+If the level has no mapped song, the importer looks for a unique pair of
+root XA files named after at least three initial characters of the title,
+with suffixes `N.XA` and `F.XA`. A prefix shared by both titles is ambiguous.
+The importer keeps channel zero from every eighth sector (37.8 kHz, stereo,
+4-bit ADPCM). Missing or unsupported pairs leave the usual fallback in place.
+
 A LEV without an adjacent VRM is skipped. Tracks loaded from disc files
 other than the BIGFILE are not found. When a patch
 adds BIGFILE entries but nothing is recognized, the import reports unsupported
@@ -162,3 +168,12 @@ callbacks. Split-screen uses the imported 1P assets. Custom music is loaded
 from optional SCA files with runtime SPU and sample compatibility checks; an
 incompatible or missing bank falls back to game audio. Preview and minimap
 loading are independent and optional.
+
+For imported XA pairs the local `track.sca` uses an Expanded-specific
+`XAM1` header followed by two little-endian 32-bit sector counts and the
+normal and final-lap streams in order. Each sector retains its Form 2
+subheader and occupies 2336 bytes. The mixer decodes one sector at a time
+independently of voice playback. The final-lap tempo change selects the
+second stream. Both streams loop and follow the music volume setting. At load
+time the mixer measures up to ten seconds of the normal stream and reduces
+both streams by the same amount if the RMS exceeds 3000 in signed 16-bit PCM.

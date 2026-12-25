@@ -133,9 +133,12 @@ static enum ExpandedLngString XdeltaTrack_Titles(struct XdeltaRun *run)
 
 static enum ExpandedLngString XdeltaTrack_Music(struct XdeltaRun *run)
 {
-	char prepared[PATCH_PATH_BYTES];
-	if (!ContentImport_Path(prepared, run->work, "prepared")) { return LNG_EXPANDED_IMPORT_PATH_TOO_LONG; }
-	return TrackComplete_Music(run->origins, prepared, run->music, &run->job->cancel);
+	char prepared[PATCH_PATH_BYTES], patched[PATCH_PATH_BYTES];
+	if (!ContentImport_Path(prepared, run->work, "prepared") || !ContentImport_Path(patched, run->work, "patched.bin"))
+	{
+		return LNG_EXPANDED_IMPORT_PATH_TOO_LONG;
+	}
+	return TrackComplete_Music(run->origins, prepared, patched, run->music, &run->job->cancel);
 }
 
 static enum ExpandedLngString XdeltaAdventure_Campaign(struct XdeltaRun *run)
