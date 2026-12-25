@@ -125,7 +125,7 @@ music as feedback. The `[Audio]` section stores `fx_volume`, `music_volume`, `vo
 
 ## Controls
 
-Input bindings, deadzones, player assignment and per-player vibration are kept
+Input bindings, deadzones, stick sensitivity, player assignment and per-player vibration are kept
 separately in `controls.ini` in the asset base and edited from **Options > System > Controls**. See
 [the controls guide](CONTROLS.md).
 

@@ -28,6 +28,7 @@
 #define NATIVE_CONTROLS_KEY_NAME     "name"
 #define NATIVE_CONTROLS_KEY_NONE     "none"
 #define NATIVE_CONTROLS_KEY_DEADZONE "deadzone"
+#define NATIVE_CONTROLS_KEY_SENSITIVITY "sensitivity"
 #define NATIVE_CONTROLS_VALUE_AUTO     "auto"
 #define NATIVE_CONTROLS_VALUE_DISABLED "disabled"
 
@@ -65,6 +66,7 @@ struct NativeControlsProfile
 	char key[NATIVE_CONTROLS_KEY_LENGTH];
 	char name[NATIVE_CONTROLS_NAME_LENGTH];
 	s32 deadzone;
+	s32 sensitivity;
 	s32 bindings[NATIVE_CONTROLS_BIND_COUNT];
 };
 
@@ -224,6 +226,11 @@ internal s32 NativeControls_ClampDeadzone(s32 percent)
 	return percent;
 }
 
+internal s32 NativeControls_ClampSensitivity(s32 percent)
+{
+	return SDL_clamp(percent, NATIVE_CONTROLS_SENSITIVITY_MIN, NATIVE_CONTROLS_SENSITIVITY_MAX);
+}
+
 internal bool NativeControls_StrEqual(const char *a, const char *b)
 {
 	return (a != NULL) && (b != NULL) && (strcmp(a, b) == 0);
@@ -266,6 +273,7 @@ internal int NativeControls_CreateProfile(int kind, const char *key, const char 
 		snprintf(profile->key, sizeof(profile->key), "%s", key);
 		snprintf(profile->name, sizeof(profile->name), "%s", name);
 		profile->deadzone = NATIVE_CONTROLS_DEADZONE_DEFAULT;
+		profile->sensitivity = NATIVE_CONTROLS_SENSITIVITY_DEFAULT;
 		memcpy(profile->bindings, NativeControls_DefaultsForKind(kind), sizeof(profile->bindings));
 		return i;
 	}
@@ -294,21 +302,19 @@ internal int NativeControls_ProfileForDevice(int kind, const char *key, const ch
 	return NativeControls_CreateProfile(kind, key, name);
 }
 
+internal struct NativeControlsProfile *NativeControls_DeviceProfile(int device)
+{
+	if (!NativeControls_IsValidDevice(device) || s_devices[device].profile < 0)
+	{
+		return NULL;
+	}
+	return &s_profiles[s_devices[device].profile];
+}
+
 internal s32 *NativeControls_BindingsOfDevice(int device)
 {
-	if (!NativeControls_IsValidDevice(device))
-	{
-		return NULL;
-	}
-
-	int profile = s_devices[device].profile;
-
-	if (profile < 0)
-	{
-		return NULL;
-	}
-
-	return s_profiles[profile].bindings;
+	struct NativeControlsProfile *profile = NativeControls_DeviceProfile(device);
+	return profile ? profile->bindings : NULL;
 }
 
 // ---------------------------------------------------------------------------
@@ -507,7 +513,8 @@ internal void NativeControls_ApplyDeviceKey(int profile, const char *key, const 
 		return;
 	}
 
-	if (NativeControls_StrEqual(key, NATIVE_CONTROLS_KEY_DEADZONE))
+	const bool sensitivity = NativeControls_StrEqual(key, NATIVE_CONTROLS_KEY_SENSITIVITY);
+	if (sensitivity || NativeControls_StrEqual(key, NATIVE_CONTROLS_KEY_DEADZONE))
 	{
 		// An unparseable figure leaves the default rather than silently trimming input.
 		char *end = NULL;
@@ -518,7 +525,14 @@ internal void NativeControls_ApplyDeviceKey(int profile, const char *key, const 
 			return;
 		}
 
-		s_profiles[profile].deadzone = NativeControls_ClampDeadzone((s32)percent);
+		if (sensitivity)
+		{
+			s_profiles[profile].sensitivity = NativeControls_ClampSensitivity(percent);
+		}
+		else
+		{
+			s_profiles[profile].deadzone = NativeControls_ClampDeadzone((s32)percent);
+		}
 		return;
 	}
 
@@ -693,7 +707,8 @@ static bool NativeControls_WriteIni(FILE *file, const void *context)
 
 		if (fprintf(file, "\n[%s%s]\n", NATIVE_CONTROLS_SECTION_PREFIX, s_profiles[i].key) < 0 ||
 		    !NativeIni_WriteValue(file, NATIVE_CONTROLS_KEY_NAME, s_profiles[i].name) ||
-		    !NativeIni_WriteInt(file, NATIVE_CONTROLS_KEY_DEADZONE, s_profiles[i].deadzone))
+		    !NativeIni_WriteInt(file, NATIVE_CONTROLS_KEY_DEADZONE, s_profiles[i].deadzone) ||
+		    !NativeIni_WriteInt(file, NATIVE_CONTROLS_KEY_SENSITIVITY, s_profiles[i].sensitivity))
 		{
 			return false;
 		}
@@ -1272,48 +1287,46 @@ void NativeControls_SetBinding(int device, int binding, s32 value)
 
 void NativeControls_RestoreDeviceDefaults(int device)
 {
-	s32 *bindings = NativeControls_BindingsOfDevice(device);
-
-	if (!NativeControls_IsValidDevice(device) || (bindings == NULL))
+	struct NativeControlsProfile *profile = NativeControls_DeviceProfile(device);
+	if (!profile)
 	{
 		return;
 	}
 
-	memcpy(bindings, NativeControls_DefaultsForKind(s_devices[device].kind), sizeof(s_profiles[0].bindings));
-	s_profiles[s_devices[device].profile].deadzone = NATIVE_CONTROLS_DEADZONE_DEFAULT;
+	memcpy(profile->bindings, NativeControls_DefaultsForKind(profile->kind), sizeof(profile->bindings));
+	profile->deadzone = NATIVE_CONTROLS_DEADZONE_DEFAULT;
+	profile->sensitivity = NATIVE_CONTROLS_SENSITIVITY_DEFAULT;
 	NativeControls_Save();
 }
 
 s32 NativeControls_GetDeadzone(int device)
 {
-	if (!NativeControls_IsValidDevice(device))
-	{
-		return NATIVE_CONTROLS_DEADZONE_DEFAULT;
-	}
-
-	int profile = s_devices[device].profile;
-	if (profile < 0)
-	{
-		return NATIVE_CONTROLS_DEADZONE_DEFAULT;
-	}
-
-	return s_profiles[profile].deadzone;
+	const struct NativeControlsProfile *profile = NativeControls_DeviceProfile(device);
+	return profile ? profile->deadzone : NATIVE_CONTROLS_DEADZONE_DEFAULT;
 }
 
 void NativeControls_SetDeadzone(int device, s32 percent)
 {
-	if (!NativeControls_IsValidDevice(device))
+	struct NativeControlsProfile *profile = NativeControls_DeviceProfile(device);
+	if (profile)
 	{
-		return;
+		profile->deadzone = NativeControls_ClampDeadzone(percent);
 	}
+}
 
-	int profile = s_devices[device].profile;
-	if (profile < 0)
+s32 NativeControls_GetSensitivity(int device)
+{
+	const struct NativeControlsProfile *profile = NativeControls_DeviceProfile(device);
+	return profile ? profile->sensitivity : NATIVE_CONTROLS_SENSITIVITY_DEFAULT;
+}
+
+void NativeControls_SetSensitivity(int device, s32 percent)
+{
+	struct NativeControlsProfile *profile = NativeControls_DeviceProfile(device);
+	if (profile)
 	{
-		return;
+		profile->sensitivity = NativeControls_ClampSensitivity(percent);
 	}
-
-	s_profiles[profile].deadzone = NativeControls_ClampDeadzone(percent);
 }
 
 // ---------------------------------------------------------------------------

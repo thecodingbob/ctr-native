@@ -85,6 +85,9 @@ void NativeControls_GetBindingLabel(int device, int binding, char *dst, size_t s
 	(void)device; (void)binding;
 	snprintf(dst, size, "A");
 }
+static int s_sensitivity = NATIVE_CONTROLS_SENSITIVITY_DEFAULT;
+s32 NativeControls_GetSensitivity(int device) { (void)device; return s_sensitivity; }
+void NativeControls_SetSensitivity(int device, s32 value) { (void)device; s_sensitivity = value; }
 s32 NativeControls_GetDeadzone(int device) { (void)device; return 0; }
 void NativeControls_SetDeadzone(int device, s32 value) { (void)device; (void)value; }
 void NativeControls_RestoreDeviceDefaults(int device) { (void)device; s_restores++; }
@@ -284,6 +287,12 @@ static void TestDeviceChanges(void)
 	Press(BTN_DOWN);
 	CTR_TEST_CHECK(!s_vibration[0] && strcmp(s_vibrationValue, LANG_GetString(LNG_EXPANDED_OFF)) == 0,
 	               "changing devices retains the player's disabled vibration preference");
+	s_menu.rowSelected = (s16)(s_rowCount - 2);
+	CTR_TEST_CHECK_EQ(s_rows[s_menu.rowSelected].kind, CONTROLS_ROW_SENSITIVITY, "gamepads expose sensitivity before restore");
+	Press(BTN_RIGHT);
+	CTR_TEST_CHECK_EQ(s_sensitivity, 134, "Right increases sensitivity by one percent");
+	Press(BTN_LEFT);
+	CTR_TEST_CHECK_EQ(s_sensitivity, 133, "Left decreases sensitivity by one percent");
 	for (int row = 0; row < s_rowCount; row++)
 	{
 		if (s_rows[row].kind == CONTROLS_ROW_RESTORE)
@@ -298,6 +307,10 @@ static void TestDeviceChanges(void)
 	s_menu.rowSelected = 1;
 	s_devices[0] = TEST_KEYBOARD_DEVICE;
 	Press(0);
+	for (int row = 0; row < s_rowCount; row++)
+	{
+		CTR_TEST_CHECK(s_rows[row].kind != CONTROLS_ROW_SENSITIVITY, "the keyboard hides stick sensitivity");
+	}
 	s_devices[0] = 1;
 	Press(0);
 	CTR_TEST_CHECK(s_vibrationColor == (JUSTIFY_RIGHT | WHITE) && strcmp(s_vibrationValue, LANG_GetString(LNG_EXPANDED_OFF)) == 0,
