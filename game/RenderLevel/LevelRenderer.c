@@ -312,7 +312,8 @@ static bool RenderLevel_PrepareMesh(const struct LevelView *view)
 		}
 		mesh.extendedFaces = RenderLevel_ExtendedFaces(view->level, source, mesh.areaTable);
 		residentMesh = mesh;
-		if (view->players == 1 && NativeBench_ParallelSectors() && source->numQuadBlock > LEVEL_SECTOR_MIN_BLOCKS)
+		if (view->players == 1 && source->numQuadBlock > LEVEL_SECTOR_MIN_BLOCKS &&
+		    (NativeBench_ParallelSectors() || view->game->levelID >= NATIVE_TRACK_CUSTOM_ID_BASE))
 		{
 			sectorJob.count = source->numQuadBlock;
 			sectorJob.results = malloc(source->numQuadBlock * sizeof(*sectorJob.results));

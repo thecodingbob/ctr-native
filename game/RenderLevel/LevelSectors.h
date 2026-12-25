@@ -13,6 +13,7 @@ struct LevelSurfaceResult
 struct LevelSectorResult
 {
 	struct LevelSurfaceResult surface;
+	struct LevelSurfaceResult faces[len(sDrawLevelOvr1PGridFaceIndices)];
 	u16 depth[len(((struct QuadBlock *)0)->index)];
 	u16 minimum;
 };
@@ -33,6 +34,26 @@ static inline s64 LevelSectors_Depth(const MATRIX *matrix, const SVec3 *v)
 	const s16 *row = matrix->m[2];
 	const s64 z = (s64)row[0] * v->x + (s64)row[1] * v->y + (s64)row[2] * v->z;
 	return matrix->t[2] + (z >> 12);
+}
+
+static inline struct LevelSurfaceResult LevelSectors_Face(const struct LevelSurface *surface, int face,
+                                                           const struct LevVertex *vertices, const u16 *indices,
+                                                           const double *eye, const u16 *depth, bool both)
+{
+	const int *corners = sDrawLevelOvr1PGridFaceIndices[face];
+	const SVec3 *anchor = &vertices[indices[corners[1]]].pos;
+	struct LevelSurfaceResult result = {
+		.first = both || LevelSurface_Front(surface->gridNormal[face][0], eye, anchor),
+		.second = both || LevelSurface_Front(surface->gridNormal[face][1], eye, anchor),
+	};
+	for (int i = 0; i < 4; i++)
+	{
+		if (depth[corners[i]] > result.farthest)
+		{
+			result.farthest = depth[corners[i]];
+		}
+	}
+	return result;
 }
 
 static inline struct LevelSurfaceResult LevelSectors_Project(const struct LevelSectorJob *job, size_t number, struct LevelSectorResult *grid)
@@ -81,6 +102,13 @@ static inline struct LevelSurfaceResult LevelSectors_Project(const struct LevelS
 			{
 				farthest = depth > UINT16_MAX ? UINT16_MAX : (int)depth;
 			}
+		}
+	}
+	if (detailed && grid->minimum)
+	{
+		for (int i = 0; i < (int)len(grid->faces); i++)
+		{
+			grid->faces[i] = LevelSectors_Face(surface, i, job->vertices, indices, view->eye, grid->depth, surface->doubleSided);
 		}
 	}
 	if (!coarse)

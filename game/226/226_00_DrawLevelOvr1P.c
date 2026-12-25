@@ -8609,22 +8609,16 @@ static bool DrawLevelOvr1P_SubmitGrid(struct PushBuffer *pb, struct PrimMem *mem
 	for (int face = 0; face < 4; face++)
 	{
 		const int *corners = sDrawLevelOvr1PGridFaceIndices[face];
-		const SVec3 *anchor = &vertices[indices[corners[1]]].pos;
-		const double *eye = residentMesh.surfaceView.eye;
-		bool first = both || LevelSurface_Front(surface->gridNormal[face][0], eye, anchor);
-		bool second = both || LevelSurface_Front(surface->gridNormal[face][1], eye, anchor);
+		const struct LevelSurfaceResult visible = preparedSurfaces && !animated
+		    ? preparedSurfaces[number].faces[face]
+		    : LevelSectors_Face(surface, face, vertices, indices, residentMesh.surfaceView.eye, depth, both);
+		bool first = both || visible.first;
+		bool second = both || visible.second;
 		if (!first && !second)
 		{
 			continue;
 		}
-		int farthest = 0;
-		for (int i = 0; i < 4; i++)
-		{
-			if (depth[corners[i]] > farthest)
-			{
-				farthest = depth[corners[i]];
-			}
-		}
+		const int farthest = visible.farthest;
 		const u32 mode = DrawLevelOvr1P_GridMode(block, face);
 		int ordered[4];
 		bool mirror = false;
