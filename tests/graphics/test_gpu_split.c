@@ -255,12 +255,14 @@ static void TestSplitCompatibility(void)
 	CTR_TEST_CHECK(!NativeGpu_CanAppend(&first, &next), "offscreen and screen draws stay separate");
 	next = first;
 	next.clip.w--;
+	CTR_TEST_CHECK(!NativeGpu_SameDrawState(&first, &next), "clip changes require rebinding");
 	CTR_TEST_CHECK(!NativeGpu_CanAppend(&first, &next), "distinct scissor rectangles stay separate");
 	next = first;
 	next.psxDrawMaskSet = true;
 	CTR_TEST_CHECK(!NativeGpu_CanAppend(&first, &next), "VRAM mask changes stay separate");
 	next = first;
 	next.blendMode = BM_ADD;
+	CTR_TEST_CHECK(NativeGpu_SameDrawState(&first, &next), "blend changes can reuse the projection and texture");
 	CTR_TEST_CHECK(!NativeGpu_CanAppend(&first, &next), "different blend equations stay separate");
 	next = first;
 	first.texFormat = next.texFormat = TF_32_BIT_RGBA;
