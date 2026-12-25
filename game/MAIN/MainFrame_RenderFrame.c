@@ -196,10 +196,13 @@ bool MainFrame_BuildScene(struct GameTracker *gGT, struct GamepadSystem *gGamepa
 	RenderAllBoxSceneSplitLines(gGT);
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_EFFECTS);
 
-	bool sectorsStarted = RenderLevel_StartSectors(gGT, lev, ptr_mesh_info);
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_QUEUE_INSTANCES);
 	RenderBucket_QueueAllInstances(gGT);
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_QUEUE_INSTANCES);
+
+	// Queueing resets render history on pause/resume and can release the mesh
+	// and its worker. Start only after that transition has completed.
+	const bool sectorsStarted = RenderLevel_StartSectors(gGT, lev, ptr_mesh_info);
 
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_EFFECTS);
 	uintptr_t particleStart = (uintptr_t)gGT->backBuffer->primMem.cursor;
