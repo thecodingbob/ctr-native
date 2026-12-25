@@ -216,7 +216,7 @@ void AH_Map_HubArrow(s32 inputX, s32 inputY, const SVec2 *positions, char *color
 			SVec2 *point = transformed + i;
 			s32 x = (((((positions[i].x * cos) >> 12) + ((positions[i].y * sin) >> 12)) * (s16)scaleX) >> 12) + 6;
 			s32 y;
-			point->x = posX + x;
+			point->x = posX + Widescreen_ScaleWidth(x);
 			y = (((((positions[i].y * cos) >> 12) - ((positions[i].x * sin) >> 12)) * scale) >> 12) + 4;
 			point->y = posY + y;
 		}
@@ -226,10 +226,11 @@ void AH_Map_HubArrow(s32 inputX, s32 inputY, const SVec2 *positions, char *color
 		for (i = 0; i < 5; i++)
 		{
 			{
+				const s32 outlineX = Widescreen_ScaleWidth(AH_ARROW_PRIM_OFFSETS[i].x);
 				s16 j;
 				for (j = 0; j < 3; j++)
 				{
-					drawPos[j].x = basePos[j].x + AH_ARROW_PRIM_OFFSETS[i].x;
+					drawPos[j].x = basePos[j].x + outlineX;
 
 					drawPos[j].y = basePos[j].y + AH_ARROW_PRIM_OFFSETS[i].y;
 				}
@@ -272,8 +273,14 @@ void AH_Map_HubArrowOuter(struct UIMap *map, s32 arrowIndex, s32 inputX, s32 inp
 	{
 		register s32 offsetX CTR_PSX_REGISTER("$3") = innerOffsets[typeID].x;
 		register s32 offsetY CTR_PSX_REGISTER("$2") = innerOffsets[typeID].y;
-		// Sprite icons shrink from their left edge. Route arrows use unscaled vertices.
-		if (typeID != AH_MAP_ARROW_HUB_ROUTE)
+		// Route arrows use local vertices, while sprites shrink from their left edge.
+		if (typeID == AH_MAP_ARROW_HUB_ROUTE)
+		{
+			const s32 index = ((u32)inputAngle >> 10) & 3;
+			offsetX = Widescreen_ScaleWidth(offsetX + AH_MAP_OUTER_OFFSETS[index].x);
+			offsetY += AH_MAP_OUTER_OFFSETS[index].y;
+		}
+		else
 		{
 			offsetX -= Widescreen_CenteredEdgeShift(2 * offsetX);
 		}
@@ -293,16 +300,10 @@ void AH_Map_HubArrowOuter(struct UIMap *map, s32 arrowIndex, s32 inputX, s32 inp
 		break;
 	case AH_MAP_ARROW_HUB_ROUTE:
 	{
-		s32 index;
-		const SVec2 *routeOffsets;
 		red = 0xff;
 		blue = red;
 		green = (timer & 1) ? 0xe0 : 0x40;
 		step = AH_MAP_ARROW_OUTLINE_ROUTE_STEP;
-		routeOffsets = AH_MAP_OUTER_OFFSETS;
-		index = ((u32)inputAngle >> 10) & 3;
-		posX += routeOffsets[index].x;
-		posY += routeOffsets[index].y;
 		break;
 	}
 	case AH_MAP_ARROW_BOSS:
