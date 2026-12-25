@@ -1,6 +1,7 @@
 #include <common.h>
 #include <platform/custom-tracks/native_track_validate.h>
 
+CTR_STATIC_ASSERT((int)ANIM_LOOP == (int)NATIVE_TRACK_ANIM_LOOP);
 CTR_STATIC_ASSERT((int)DRAW_HUGE == (int)NATIVE_TRACK_DRAW_HUGE);
 
 void INSTANCE_Birth(struct Instance *inst, struct Model *model, const char *name, struct Thread *th, u32 flags)
@@ -265,8 +266,9 @@ void INSTANCE_LevInitAll(struct InstDef *definitions, s32 count)
 
 		inst->reflectionRGBA = 0x7f7f7f;
 
-		inst->animIndex = 0;
-		inst->animFrame = (levInstDef->unk28 & 0xffff0000u) == NATIVE_TRACK_FRAME_TAG ? (u16)levInstDef->unk28 : 0;
+		u32 tag = levInstDef->unk28 & 0xffff0000u;
+		inst->animIndex = tag == NATIVE_TRACK_CLIP_TAG ? (u8)levInstDef->unk28 : 0;
+		inst->animFrame = tag == NATIVE_TRACK_FRAME_TAG ? (u16)levInstDef->unk28 : 0;
 
 		inst->instDef = levInstDef;
 

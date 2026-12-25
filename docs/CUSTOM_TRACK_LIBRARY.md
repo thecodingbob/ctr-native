@@ -142,12 +142,21 @@ layout across all four distance slots. When a loader selects between two
 LEV/VRM pairs, the importer can match them to name overrides in a menu overlay.
 For levels with a shared visibility record and a pool of hidden placeholders,
 the importer checks overlays for a placement table followed by the same ordered
-model addresses and scales. It writes static instances and precomputes the
+model addresses and scales. It writes level instances and precomputes the
 nearest objects per area within the original pool budget, giving priority to
-marked landmarks. Matching half-step animation banks supply the selected
-pose for each placement, including banks stored in separate disc files.
-Movement and interactions scripted by the overlay are not
-recreated. On custom tracks without camera-search surfaces, the camera uses
+marked landmarks. Matching external banks can supply packed deltas or direct
+vertices. The importer interprets placement selectors per model. In-range
+pose indices keep their fixed variants. Values beyond the frame range are
+treated as millisecond offsets into a retail animation loop. External banks
+with only zero selectors loop from the start. For direct-vertex banks with
+matching motion channels and a shared period, the importer interpolates
+the poses forward and backward at the retail tick rate. If the overlay also
+references matching angle-dependent height curves and vertex weights, each
+placement gets a separate animation with the rotation and vertical displacement
+baked into its vertices. Unsupported layouts keep the shared pose sequence.
+The original overlay's movement
+paths, firing schedules and interactions are not reproduced.
+On custom tracks without camera-search surfaces, the camera uses
 the driver's visibility list for level objects.
 
 Some tracks store checkpoint quad indices in the opening camera slot.

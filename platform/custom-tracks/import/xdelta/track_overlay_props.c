@@ -8,13 +8,21 @@ enum
 	PROP_MODEL = 16, PROP_SCALE = 20, PROP_COLOR = 28, PROP_FLAGS = 32, PROP_POSITION = 48, PROP_YAW = 56
 };
 
-/* Some scenery models carry only a rest pose. The full half-step animation
-   may follow the placement table or occupy a separate disc extent. */
+/* A single rest pose may be backed by an external animation or a set of fixed variants. */
 struct PropBank
 {
 	unsigned char *data;
-	uint32_t bytes, slot, frames;
+	uint32_t bytes, slot, ticks, maxSelector, period;
+	uint32_t clips, header;
 };
+
+enum { PROP_HALF_STEPS = 0x8000, PROP_TICK_MASK = PROP_HALF_STEPS - 1,
+       PROP_ANIM_HEADER = 24, PROP_FRAME_HEADER = 28, PROP_TICK_MS = 32 };
+
+static uint32_t TrackProps_Frames(uint32_t ticks)
+{
+	return ticks & PROP_HALF_STEPS ? ((ticks & PROP_TICK_MASK) + 1) / 2 : ticks;
+}
 
 static uint32_t TrackProps_VertexCount(const unsigned char *base, size_t length, uint32_t header)
 {
@@ -31,32 +39,34 @@ static uint32_t TrackProps_VertexCount(const unsigned char *base, size_t length,
 
 static bool TrackProps_ReadBank(struct PropBank *bank, const unsigned char *data, size_t size, uint32_t vertices)
 {
-	enum { ANIM_HEADER = 24, FRAME_HEADER = 28, HALF_STEPS = 0x8000 };
-	if (size < ANIM_HEADER || !vertices) { return false; }
+	if (size < PROP_ANIM_HEADER || !vertices) { return false; }
 	uint32_t ticks = NativeBytes_ReadLE16(data + 16), stride = NativeBytes_ReadLE16(data + 18);
-	if (!(ticks & HALF_STEPS) || !(ticks & 1) || stride <= FRAME_HEADER || stride % 4) { return false; }
-	uint32_t frames = ((ticks & ~HALF_STEPS) + 1) / 2;
-	size_t delta = ANIM_HEADER + (size_t)frames * stride;
-	if (!NativeTrackValidate_Range(size, delta, vertices, 4)) { return false; }
+	uint32_t frames = TrackProps_Frames(ticks);
+	if (frames < 2 || ((ticks & PROP_HALF_STEPS) && !(ticks & 1)) || stride <= PROP_FRAME_HEADER || stride % 4) { return false; }
+	if (!NativeTrackValidate_Range(size, PROP_ANIM_HEADER, frames, stride)) { return false; }
+	size_t delta = PROP_ANIM_HEADER + (size_t)frames * stride;
+	bool packed = NativeBytes_ReadLE32(data + 20) != 0;
+	if (packed && !NativeTrackValidate_Range(size, delta, vertices, 4)) { return false; }
+	if (!packed && vertices > (stride - PROP_FRAME_HEADER) / 3) { return false; }
 	for (uint32_t i = 0; i < frames; i++)
 	{
-		if (NativeBytes_ReadLE32(data + ANIM_HEADER + i * stride + 24) != FRAME_HEADER) { return false; }
+		if (NativeBytes_ReadLE32(data + PROP_ANIM_HEADER + i * stride + 24) != PROP_FRAME_HEADER) { return false; }
 	}
 	uint32_t bits = 0;
-	for (uint32_t i = 0; i < vertices; i++)
+	for (uint32_t i = 0; packed && i < vertices; i++)
 	{
 		uint32_t item = NativeBytes_ReadLE32(data + delta + i * 4);
 		bits += 3 + (item & 7) + ((item >> 3) & 7) + ((item >> 6) & 7);
 	}
-	if (bits > (stride - FRAME_HEADER) * 8) { return false; }
-	uint32_t bytes = (uint32_t)delta + vertices * 4;
+	if (bits > (stride - PROP_FRAME_HEADER) * 8) { return false; }
+	uint32_t bytes = (uint32_t)delta + (packed ? vertices * 4 : 0);
 	unsigned char *copy = SDL_malloc(bytes);
 	if (!copy) { return false; }
 	memcpy(copy, data, bytes);
-	NativeBytes_WriteLE32(copy + 20, (uint32_t)delta);
+	NativeBytes_WriteLE32(copy + 20, packed ? (uint32_t)delta : 0);
 	bank->data = copy;
 	bank->bytes = bytes;
-	bank->frames = frames;
+	bank->ticks = ticks;
 	return true;
 }
 
@@ -67,6 +77,8 @@ struct TrackProps
 	uint32_t length;
 	uint32_t modelCount, reserved, pvs, blocks, array;
 	unsigned char *overlay;
+	size_t overlaySize;
+	unsigned char channel[PROP_MAX];
 	const unsigned char *records, *scales;
 	uint32_t count, pendingBanks;
 	SDL_AtomicInt *cancel;
@@ -142,10 +154,85 @@ static bool TrackProps_Table(struct TrackProps *props, const unsigned char *data
 		props->records = records;
 		props->count = count;
 		props->scales = table + bytes;
+		props->overlaySize = size;
 		return true;
 	}
 	return false;
 }
+
+/* The motion table follows the aligned scale array. Each entry repeats its
+   placement and model indices. Only accept a common period for the entire
+   set of direct-vertex poses, with one consecutive channel per placement. */
+static uint32_t TrackProps_Period(struct TrackProps *props, uint32_t model, size_t *curves, uint32_t *channels)
+{
+	enum { MOTION_BYTES = 10 };
+	size_t start = (props->scales - props->overlay + 2 * props->modelCount + 3) & ~(size_t)3;
+	uint32_t period = 0, matched = 0, expected = 0, nextIndex = 0;
+	for (uint32_t i = 0; i < props->count; i++)
+	{
+		if (props->records[i * PROP_RECORD + 10] == model) { expected++; }
+	}
+	size_t pos = start;
+	for (; pos + MOTION_BYTES <= props->overlaySize; pos += MOTION_BYTES)
+	{
+		const unsigned char *entry = props->overlay + pos;
+		uint32_t index = NativeBytes_ReadLE16(entry), id = NativeBytes_ReadLE16(entry + 2);
+		if (index < nextIndex || index >= props->count || props->records[index * PROP_RECORD + 10] != id) { break; }
+		nextIndex = index + 1;
+		if (id != model) { continue; }
+		uint32_t duration = NativeBytes_ReadLE16(entry + 4);
+		if (!duration || (matched && duration != period) || NativeBytes_ReadLE16(entry + 6) ||
+		    NativeBytes_ReadLE16(entry + 8) != matched) { return 0; }
+		period = duration;
+		if (matched > UINT8_MAX) { return 0; }
+		props->channel[index] = matched++;
+	}
+	*curves = (pos + 3) & ~(size_t)3;
+	*channels = matched;
+	return matched == expected ? period : 0;
+}
+
+/* Sample the out-and-back motion once so retail ANIM_LOOP crosses the
+   seam without jumping from the last keyframe to the first. */
+static void TrackProps_BakeMotion(struct PropBank *bank, uint32_t period)
+{
+	uint32_t ticks = (period + PROP_TICK_MS / 2) / PROP_TICK_MS;
+	uint32_t stride = NativeBytes_ReadLE16(bank->data + 18);
+	if (ticks < 2 * (bank->ticks - 1) || ticks > (PATCH_BIG_ENTRY_LIMIT - PROP_ANIM_HEADER) / stride) { return; }
+	uint32_t bytes = PROP_ANIM_HEADER + stride * ticks;
+	unsigned char *data = SDL_malloc(bytes);
+	if (!data) { return; }
+	memcpy(data, bank->data, PROP_ANIM_HEADER);
+	NativeBytes_WriteLE16(data + 16, ticks);
+	for (uint32_t i = 0; i < ticks; i++)
+	{
+		uint32_t phase = SDL_min(i, ticks - i) * 2 * (bank->ticks - 1);
+		uint32_t frame = phase / ticks, weight = phase % ticks;
+		const unsigned char *a = bank->data + PROP_ANIM_HEADER + frame * stride;
+		const unsigned char *b = a + stride;
+		unsigned char *out = data + PROP_ANIM_HEADER + i * stride;
+		memcpy(out, a, stride);
+		if (!weight) { continue; }
+		for (int axis = 0; axis < 6; axis += 2)
+		{
+			int x = (int16_t)NativeBytes_ReadLE16(a + axis), y = (int16_t)NativeBytes_ReadLE16(b + axis);
+			int change = (y - x) * (int)weight;
+			int half = (int)ticks / 2;
+			NativeBytes_WriteLE16(out + axis, x + (change + (change < 0 ? -half : half)) / (int)ticks);
+		}
+		for (uint32_t j = PROP_FRAME_HEADER; j < stride; j++)
+		{
+			out[j] = (a[j] * (ticks - weight) + b[j] * weight + ticks / 2) / ticks;
+		}
+	}
+	SDL_free(bank->data);
+	bank->data = data;
+	bank->bytes = bytes;
+	bank->ticks = ticks;
+	bank->period = period;
+}
+
+#include "track_overlay_motion.c"
 
 static void TrackProps_FindBanks(struct TrackProps *props, const unsigned char *data, size_t size)
 {
@@ -153,13 +240,23 @@ static void TrackProps_FindBanks(struct TrackProps *props, const unsigned char *
 	for (uint32_t i = 0; i < props->modelCount; i++)
 	{
 		struct PropBank *bank = &props->banks[i];
-		if (!bank->slot || bank->frames) { continue; }
+		if (!bank->slot || bank->ticks) { continue; }
 		uint32_t header = NativeBytes_ReadLE32(base + NativeBytes_ReadLE32(props->models + i * 4) + 20);
 		for (size_t pos = 0; pos + 24 <= size; pos += 4)
 		{
 			if (!memcmp(data + pos, base + header, PROP_MODEL) &&
 			    TrackProps_ReadBank(bank, data + pos, size - pos, TrackProps_VertexCount(base, props->length, header)))
 			{
+				if (!(bank->ticks & PROP_HALF_STEPS) && !NativeBytes_ReadLE32(bank->data + 20))
+				{
+					size_t curves = 0;
+					uint32_t channels = 0, poses = bank->ticks;
+					TrackProps_BakeMotion(bank, TrackProps_Period(props, i, &curves, &channels));
+					if (bank->period)
+					{
+						TrackMotion_Apply(props, i, header, curves, channels, poses);
+					}
+				}
 				props->pendingBanks--;
 				break;
 			}
@@ -173,9 +270,10 @@ static void TrackProps_PrepareBanks(struct TrackProps *props)
 	for (uint32_t i = 0; i < props->count; i++)
 	{
 		const unsigned char *row = props->records + i * PROP_RECORD;
-		if (!NativeBytes_ReadLE16(row + 8)) { continue; }
 		struct PropBank *bank = &props->banks[row[10]];
-		if (bank->slot || bank->frames) { continue; }
+		uint32_t selector = NativeBytes_ReadLE16(row + 8);
+		bank->maxSelector = SDL_max(bank->maxSelector, selector);
+		if (bank->slot || bank->ticks) { continue; }
 		uint32_t model = NativeBytes_ReadLE32(props->models + row[10] * 4);
 		uint32_t header = NativeBytes_ReadLE32(base + model + 20);
 		if (NativeBytes_ReadLE16(base + model + 18) != 1 || !NativeTrackValidate_Range(props->length, header, 1, 64) ||
@@ -190,7 +288,7 @@ static void TrackProps_PrepareBanks(struct TrackProps *props)
 			bank->slot = slot;
 			props->pendingBanks++;
 		}
-		else if (ticks & 0x8000) { bank->frames = ((ticks & 0x7fff) + 1) / 2; }
+		else if (TrackProps_Frames(ticks) > 1) { bank->ticks = ticks; }
 	}
 }
 
@@ -237,10 +335,23 @@ static void TrackProps_Define(unsigned char *def, const struct TrackProps *props
 			}
 		}
 	}
-	uint32_t frame = NativeBytes_ReadLE16(row + 8);
-	if (frame && frame < props->banks[row[10]].frames)
+	const struct PropBank *bank = &props->banks[row[10]];
+	uint32_t selector = NativeBytes_ReadLE16(row + 8);
+	uint32_t frames = TrackProps_Frames(bank->ticks);
+	/* A model uses one convention across placements. In-range selectors pin
+	   poses. Time offsets can exceed the bank and include a zero-phase copy. */
+	if (frames > 1)
 	{
-		NativeBytes_WriteLE32(def + 40, NATIVE_TRACK_FRAME_TAG | (frame * 2));
+		uint32_t tick = selector * (bank->ticks & PROP_HALF_STEPS ? 2 : 1);
+		if (bank->period || bank->maxSelector >= frames || (!bank->maxSelector && bank->data))
+		{
+			enum { TICKS_PER_SECOND = 30, MS_PER_SECOND = 1000 };
+			flags |= NATIVE_TRACK_ANIM_LOOP;
+			tick = bank->period ? selector % bank->period * bank->ticks / bank->period :
+			    selector * TICKS_PER_SECOND / MS_PER_SECOND % (bank->ticks & PROP_TICK_MASK);
+		}
+		if (bank->clips) { NativeBytes_WriteLE32(def + 40, NATIVE_TRACK_CLIP_TAG | props->channel[index]); }
+		else if (tick) { NativeBytes_WriteLE32(def + 40, NATIVE_TRACK_FRAME_TAG | tick); }
 	}
 	for (int axis = 0; axis < 3; axis++) { NativeBytes_WriteLE16(def + PROP_SCALE + axis * 2, scale); }
 	NativeBytes_WriteLE32(def + PROP_COLOR, 0x808080);
@@ -322,7 +433,7 @@ static void TrackProps_Visibility(const struct TrackProps *props, unsigned char 
 	}
 }
 
-/* Materialize the pool as ordinary static instances. Preserve the indices
+/* Materialize the pool as ordinary level instances. Preserve the indices
  * and links of existing race objects, including the time crates. */
 static unsigned char *TrackProps_Expand(const struct TrackProps *props, const unsigned char *lev, size_t *size)
 {
@@ -335,8 +446,9 @@ static unsigned char *TrackProps_Expand(const struct TrackProps *props, const un
 	size_t total = capacity + 8 + mapSize + (extra + count) * 4 + PROP_CELLS * (PROP_PVS + oldCount * 4);
 	for (uint32_t i = 0; i < props->modelCount; i++)
 	{
-		capacity += props->banks[i].bytes;
-		total += props->banks[i].bytes + 4;
+		if (total > PATCH_BIG_ENTRY_LIMIT) { return NULL; }
+		capacity += props->banks[i].bytes + props->banks[i].clips * 4;
+		total += props->banks[i].bytes + props->banks[i].clips * 8 + 4;
 	}
 	if (total > PATCH_BIG_ENTRY_LIMIT) { return NULL; }
 	unsigned char *result = SDL_calloc(1, total);
@@ -393,11 +505,28 @@ static unsigned char *TrackProps_Expand(const struct TrackProps *props, const un
 	{
 		const struct PropBank *bank = &props->banks[i];
 		if (!bank->data) { continue; }
+		if (bank->clips)
+		{
+			NativeBytes_WriteLE32(out + bank->header + 52, bank->clips);
+			NativeBytes_WriteLE32(out + bank->header + 56, end);
+			uint32_t first = end + bank->clips * 4;
+			for (uint32_t j = 0; j < bank->clips; j++)
+			{
+				NativeBytes_WriteLE32(out + end, first + j * (bank->bytes / bank->clips));
+				NativeBytes_WriteLE32(map + mapSize, end);
+				mapSize += 4;
+				end += 4;
+			}
+		}
+		else { NativeBytes_WriteLE32(out + bank->slot, end); }
 		memcpy(out + end, bank->data, bank->bytes);
-		NativeBytes_WriteLE32(out + bank->slot, end);
-		NativeBytes_WriteLE32(out + end + 20, end + NativeBytes_ReadLE32(bank->data + 20));
-		NativeBytes_WriteLE32(map + mapSize, end + 20);
-		mapSize += 4;
+		uint32_t delta = NativeBytes_ReadLE32(bank->data + 20);
+		if (delta)
+		{
+			NativeBytes_WriteLE32(out + end + 20, end + delta);
+			NativeBytes_WriteLE32(map + mapSize, end + 20);
+			mapSize += 4;
+		}
 		end += bank->bytes;
 	}
 	TrackProps_Visibility(props, out, &end, map, &mapSize, oldCount);

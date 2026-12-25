@@ -757,7 +757,8 @@ static void PatchTest_OverlayProps(void)
 	const uint32_t slots[] = {0, 16, 24, 36, FIX_MESH + 12, FIX_QUAD + 0x44, FIX_QUAD + LEV_QUADBLOCK_BYTES + 0x44,
 	                          FIX_PVS + 8, FIX_MODELS, FIX_MODELS + 4, FIX_DEFS + 16, FIX_DEFS + PROP_DEF + 16, FIX_LIST, FIX_LIST + 4};
 	const uint32_t targets[] = {FIX_MESH, FIX_DEFS, FIX_MODELS, FIX_LIST, FIX_QUAD, FIX_PVS, FIX_PVS, FIX_LIST + 4, FIX_FIRST, FIX_SECOND, FIX_FIRST, FIX_SECOND, FIX_DEFS, FIX_DEFS + PROP_DEF};
-	unsigned char file[FIX_LENGTH + 8 + sizeof(slots)] = {0}, overlay[FIX_TABLE + 12] = {0};
+	enum { FIX_MOTION = FIX_TABLE + 12 };
+	unsigned char file[FIX_LENGTH + 8 + sizeof(slots)] = {0}, overlay[FIX_MOTION + 20] = {0};
 	unsigned char *base = file + 4;
 	CtrTest_PutLE32(file, FIX_LENGTH);
 	CtrTest_PutLE32(base + FIX_LENGTH, sizeof(slots));
@@ -791,10 +792,12 @@ static void PatchTest_OverlayProps(void)
 	unsigned char bank[24 + 2 * 32 + 4] = {0};
 	NativeBytes_WriteLE16(bank + 16, 0x8003);
 	NativeBytes_WriteLE16(bank + 18, 32);
+	CtrTest_PutLE32(bank + 20, 0x80000058);
 	CtrTest_PutLE32(bank + 24 + 24, 28);
 	CtrTest_PutLE32(bank + 24 + 32 + 24, 28);
 	CTR_TEST_CHECK(!TrackProps_ReadBank(&props.banks[1], bank, sizeof(bank) - 1, 1) &&
 	               TrackProps_ReadBank(&props.banks[1], bank, sizeof(bank), 1), "each variant requires a complete delta table");
+	TrackProps_PrepareBanks(&props);
 	props.banks[1].slot = FIX_HEADER + 60;
 	unsigned char *lev = TrackProps_Expand(&props, file, &size);
 	SDL_free(props.banks[1].data);
@@ -805,6 +808,7 @@ static void PatchTest_OverlayProps(void)
 	uint32_t visible = NativeBytes_ReadLE32(base + secondCell + 8);
 	const unsigned char *large = base + FIX_LENGTH + 2 * PROP_DEF;
 	CTR_TEST_CHECK(NativeBytes_ReadLE16(large + PROP_SCALE) == 2048 &&
+	               !(NativeBytes_ReadLE32(large + PROP_FLAGS) & NATIVE_TRACK_ANIM_LOOP) &&
 	               (NativeBytes_ReadLE32(large + PROP_FLAGS) & NATIVE_TRACK_DRAW_HUGE) &&
 	               NativeBytes_ReadLE32(large + 40) == (NATIVE_TRACK_FRAME_TAG | 2),
 	               "large scenery retains its world scale and selected half-step pose");
@@ -813,8 +817,71 @@ static void PatchTest_OverlayProps(void)
 	               NativeBytes_ReadLE32(base + visible + 4) == FIX_LENGTH + PROP_DEF && !NativeBytes_ReadLE32(base + visible + 8),
 	               "each sector selects its nearest prop and keeps the existing race object");
 	SDL_free(lev);
+	CTR_TEST_SECTION("overlay scenery uses retail animation loops");
+	struct PropBank *raw = &props.banks[0];
+	NativeBytes_WriteLE16(bank + 16, 2);
+	CtrTest_PutLE32(bank + 20, 0);
+	const size_t rawSize = sizeof(bank) - 4;
+	CTR_TEST_CHECK(!TrackProps_ReadBank(raw, bank, rawSize - 1, 1) &&
+	               !TrackProps_ReadBank(raw, bank, rawSize, 2), "raw frames must fit all vertices");
+	if (!TrackProps_ReadBank(raw, bank, rawSize, 1)) { CtrTest_Bail("raw scenery bank"); }
+	CTR_TEST_CHECK(raw->bytes == rawSize && !NativeBytes_ReadLE32(raw->data + 20),
+	               "direct vertices need no delta table");
+	unsigned char def[PROP_DEF];
+	TrackProps_Define(def, &props, 0, file + 4);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + PROP_FLAGS) & NATIVE_TRACK_ANIM_LOOP,
+	               "an external animation with no pose selections loops from zero");
+	props.overlay = overlay;
+	size_t curves = 0;
+	uint32_t channels = 0;
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 4, 8 * PROP_TICK_MS);
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 10, 2);
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 14, 8 * PROP_TICK_MS);
+	CTR_TEST_CHECK(!TrackProps_Period(&props, 0, &curves, &channels), "repeated motion channels do not identify a cycle");
+	NativeBytes_WriteLE16(overlay + FIX_MOTION + 18, 1);
+	CTR_TEST_CHECK(TrackProps_Period(&props, 0, &curves, &channels) == 8 * PROP_TICK_MS, "each placement confirms the motion period");
+	struct PropBank motion = {0};
+	bank[PROP_ANIM_HEADER + 32 + PROP_FRAME_HEADER] = 100;
+	if (!TrackProps_ReadBank(&motion, bank, rawSize, 1)) { CtrTest_Bail("motion bank"); }
+	TrackProps_BakeMotion(&motion, TrackProps_Period(&props, 0, &curves, &channels));
+	const unsigned char *vertex = motion.data + PROP_ANIM_HEADER + PROP_FRAME_HEADER;
+	CTR_TEST_CHECK(motion.ticks == 8 && vertex[0] == 0 && vertex[32] == 25 &&
+	               vertex[4 * 32] == 100 && vertex[7 * 32] == 25,
+	               "a timed pose sequence reverses at the endpoint and approaches its start smoothly");
+	SDL_free(motion.data);
+	SDL_free(raw->data);
+	raw->data = NULL;
+	NativeBytes_WriteLE16(overlay + PROP_RECORD * 2 + 8, 100);
+	TrackProps_PrepareBanks(&props);
+	TrackProps_Define(def, &props, 0, file + 4);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + PROP_FLAGS) & NATIVE_TRACK_ANIM_LOOP,
+	               "timed placements include the zero-offset instance");
+	TrackProps_Define(def, &props, 2, file + 4);
+	CTR_TEST_CHECK(NativeBytes_ReadLE32(def + 40) == (NATIVE_TRACK_FRAME_TAG | 1),
+	               "time offsets wrap within the animation");
 	overlay[FIX_TABLE + 4]++;
 	CTR_TEST_CHECK(!TrackProps_Table(&props, overlay, sizeof(overlay)), "unrelated model addresses are rejected");
+}
+
+static void PatchTest_WeightedMotion(void)
+{
+	CTR_TEST_SECTION("weighted rotation of direct-vertex poses");
+	unsigned char curves[2 * MOTION_SAMPLES * 2] = {0};
+	unsigned char weights[] = {0, 255, 0, 255};
+	struct TrackMotion motion = {curves, weights, 2, 2, 0, MOTION_Q12};
+	unsigned char src[PROP_FRAME_HEADER + 6] = {0}, out[sizeof(src)];
+	int coords[6];
+	src[PROP_FRAME_HEADER] = src[PROP_FRAME_HEADER + 3] = 10;
+	NativeBytes_WriteLE16(curves, 8);
+	NativeBytes_WriteLE16(curves + MOTION_SAMPLES * 2, 16);
+	CTR_TEST_CHECK(TrackMotion_Frame(&motion, src, out, PROP_ANGLE_TURN / 4, PROP_ANGLE_TURN / 4, coords) &&
+	               coords[0] == 0 && coords[1] == 10 && coords[2] == 0 && coords[5] == 12,
+	               "the placement yaw selects the height curve and only weighted vertices move");
+	CTR_TEST_CHECK(NativeBytes_ReadLE16(out + 4) == 10 && out[PROP_FRAME_HEADER + 5] == 12,
+	               "the rotated origin and relative vertex bytes preserve the deformed pose");
+	NativeBytes_WriteLE16(curves, 400);
+	CTR_TEST_CHECK(!TrackMotion_Frame(&motion, src, out, 0, 0, coords),
+	               "unsupported displacement cannot wrap vertex coordinates");
 }
 
 static void PatchTest_OverlayTitles(void)
@@ -2108,6 +2175,7 @@ int main(int argc, char **argv)
 		PatchTest_CompressedLev();
 		PatchTest_OverlayTitles();
 		PatchTest_OverlayProps();
+		PatchTest_WeightedMotion();
 		PatchTest_Appended(root);
 	PatchTest_InstalledCopies(root);
 		PatchTest_Adventure(root);
