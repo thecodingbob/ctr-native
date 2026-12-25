@@ -78,6 +78,8 @@ because the staged folder cannot be moved while a helper is using it.
 
 `platform/custom-tracks/native_track_minimap.c` generates, stores and loads
 minimaps; `native_track_map.c` decodes a track's own map from its LEV and VRM.
+A decoded map needs both visible and transparent pixels. An empty image or
+an opaque rectangle triggers the generated fallback on import.
 Neither track file is modified, so record identities are unaffected.
 
 The generator reads the ground quadblocks and restart point links. The game
@@ -144,7 +146,8 @@ nearest objects per area within the original pool budget, giving priority to
 marked landmarks. Matching half-step animation banks supply the selected
 pose for each placement, including banks stored in separate disc files.
 Movement and interactions scripted by the overlay are not
-recreated.
+recreated. On custom tracks without camera-search surfaces, the camera uses
+the driver's visibility list for level objects.
 
 Some tracks store checkpoint quad indices in the opening camera slot.
 The loader skips the fly-in for these tracks. When the same level supplies

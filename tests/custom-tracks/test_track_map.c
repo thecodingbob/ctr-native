@@ -82,6 +82,10 @@ int main(int argc, char **argv)
 	vrm[40 + 21] = 0x80;
 	CTR_TEST_CHECK(NativeTrackMap_Decode(&map, lev, sizeof(lev), vrm, sizeof(vrm)) && !map.pixels[0] && map.pixels[1] == 0x7fff,
 	               "black STP background is transparent in the layered menu map");
+	vrm[40 + 21] = 0x10;
+	CTR_TEST_CHECK(!NativeTrackMap_Decode(&map, lev, sizeof(lev), vrm, sizeof(vrm)) &&
+	               !map.width && !map.height && !map.pixels[1],
+	               "opaque scenery at valid icon coordinates leaves no original map");
 	vrm[40 + 21] = 0;
 	Write32(bottom + 16, 3);
 	CTR_TEST_CHECK(!NativeTrackMap_Decode(&map, lev, sizeof(lev), vrm, sizeof(vrm)), "ambiguous icon IDs are rejected");

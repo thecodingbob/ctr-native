@@ -788,7 +788,10 @@ void MainFrame_VisMemFullFrame(struct GameTracker *gGT, struct Level *level)
 			MainFrame_VisMemAddDriverPVS(gGT, playerIndex);
 		}
 
-		if ((camDC->cameraMode == 0) && ((camDC->flags & 0x2000) != 0) && (driverPVS != NULL) && (driverPVS->visInstSrc != NULL))
+		/* Some custom meshes have no camera-search surfaces. Follow the
+		 * driver's sector on every update until the camera finds its own. */
+		bool driverObjects = !camDC->ptrQuadBlock && NativeTrackRegistry_Get(NativeTrackLibrary_Current(), gGT->levelID);
+		if ((driverObjects || (camDC->cameraMode == 0 && (camDC->flags & 0x2000))) && driverPVS && driverPVS->visInstSrc)
 		{
 			camDC->visInstSrc = driverPVS->visInstSrc;
 		}

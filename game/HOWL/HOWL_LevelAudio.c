@@ -340,7 +340,12 @@ static u32 PlaySound3D_CalculateLR(s32 *dir)
 static u32 PlaySound3D_BuildFlags(struct GameTracker *gGT, int cameraIndex, u32 distance, u32 lr)
 {
 	u32 volume;
-	u32 echo = (u32)gGT->cameraDC[cameraIndex].ptrQuadBlock->quadFlags & QUADBLOCK_FLAG_ENGINE_ECHO;
+	const struct QuadBlock *quad = gGT->cameraDC[cameraIndex].ptrQuadBlock;
+	if (!quad && gGT->drivers[cameraIndex])
+	{
+		quad = gGT->drivers[cameraIndex]->underDriver;
+	}
+	u32 echo = quad ? (u32)quad->quadFlags & QUADBLOCK_FLAG_ENGINE_ECHO : 0;
 
 	if (distance < 301)
 	{
@@ -390,23 +395,6 @@ void PlaySound3D(u32 soundID, struct Instance *inst)
 	Chaos_SetAudioOwner(previousAudio);
 }
 
-static u32 PlaySound3D_Flags_BuildFlags(struct GameTracker *gGT, int cameraIndex, u32 distance, u32 lr)
-{
-	u32 volume;
-	u32 echo = (u32)gGT->cameraDC[cameraIndex].ptrQuadBlock->quadFlags & QUADBLOCK_FLAG_ENGINE_ECHO;
-
-	if (distance < 301)
-	{
-		volume = 0xff;
-	}
-	else
-	{
-		volume = VehCalc_MapToRange(distance, 300, 9000, 0xff, 0);
-	}
-
-	return HowlSfx_Pack(lr, HOWL_SFX_DISTORTION_NONE, volume, echo);
-}
-
 void PlaySound3D_Flags(u32 *flags, u32 soundID, struct Instance *inst)
 {
 	struct GameTracker *gGT = sdata->gGT;
@@ -450,7 +438,7 @@ void PlaySound3D_Flags(u32 *flags, u32 soundID, struct Instance *inst)
 
 	GTE_AudioLR_Inst(&gGT->pushBuffer[closestCamera].matrix_Camera, dir[closestCamera]);
 
-	modifyFlags = PlaySound3D_Flags_BuildFlags(gGT, closestCamera, closestDistance, PlaySound3D_CalculateLR(dir[closestCamera]));
+	modifyFlags = PlaySound3D_BuildFlags(gGT, closestCamera, closestDistance, PlaySound3D_CalculateLR(dir[closestCamera]));
 	if (*flags == 0)
 	{
 		const enum ChaosAudioOwner previousAudio = Chaos_SetSpatialAudio(inst->thread);

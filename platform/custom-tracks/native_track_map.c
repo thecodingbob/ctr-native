@@ -109,7 +109,7 @@ int NativeTrackMap_Decode(struct NativeTrackMap *out, const void *levData, size_
 		}
 	}
 	else { TrackMap_VramImage(vram, present, vrm); }
-	int ok = 1, any = 0;
+	int ok = 1, visible = 0;
 	for (int y = 0; ok && y < drawHeight; y++)
 	{
 		int sy = y * height / drawHeight;
@@ -126,12 +126,18 @@ int NativeTrackMap_Decode(struct NativeTrackMap *out, const void *levData, size_
 			// for every menu outline and shadow layer, producing an opaque rectangle.
 			uint16_t menuColor = color == 0x8000 ? 0 : color;
 			out->pixels[y * NATIVE_TRACK_MAP_TEXTURE_SIZE + x] = menuColor;
-			any |= menuColor != 0;
+			visible += menuColor != 0;
 		}
 	}
 	free(vram);
 	free(present);
-	if (!ok || !any) { memset(out, 0, sizeof(*out)); return 0; }
+	/* Stale map icons can point at opaque scenery. A HUD silhouette needs
+	 * both a visible route and transparent background. */
+	if (!ok || !visible || visible == drawWidth * drawHeight)
+	{
+		memset(out, 0, sizeof(*out));
+		return 0;
+	}
 	out->width = drawWidth;
 	out->height = drawHeight;
 	out->topHeight = (topHeight * drawHeight + height - 1) / height;
