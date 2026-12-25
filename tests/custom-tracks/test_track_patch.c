@@ -749,6 +749,13 @@ static void PatchTest_AppendedMap(const char *root)
 	struct NativeTrackMap image;
 	if (!NativeTrackMap_Decode(&image, lev, bytes, vrm, sizeof(vrm))) { CtrTest_Bail("sidecar map decode"); }
 	unsigned char *base = lev + 4;
+	uint32_t payload = NativeBytes_ReadLE32(lev);
+	unsigned relocated = 0;
+	for (uint32_t j = 0; j < NativeBytes_ReadLE32(base + payload); j += 4)
+	{
+		relocated += NativeBytes_ReadLE32(base + payload + 4 + j) == AM_SPAWN;
+	}
+	CTR_TEST_CHECK(relocated == 1, "spawn pointer is relocated exactly once");
 	uint32_t spawn = NativeBytes_ReadLE32(base + AM_SPAWN);
 	uint32_t map = NativeBytes_ReadLE32(base + spawn + 4);
 	CTR_TEST_CHECK(image.width == 2 && image.height == 2 && !memcmp(base + map, projection, AM_PROJECTION),
