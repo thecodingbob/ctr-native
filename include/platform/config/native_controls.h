@@ -28,7 +28,12 @@
 // Figures are percentages of the full axis travel, so the scale stays 100 whatever the
 // maximum is allowed to be. Scaling by the maximum instead would quietly make every
 // figure mean a larger share of the stick than it says.
-#define NATIVE_CONTROLS_DEADZONE_SCALE 100
+#define NATIVE_CONTROLS_PERCENT_SCALE 100
+
+#define NATIVE_CONTROLS_SENSITIVITY_MIN     1
+#define NATIVE_CONTROLS_SENSITIVITY_MAX     300
+#define NATIVE_CONTROLS_SENSITIVITY_STEP    1
+#define NATIVE_CONTROLS_SENSITIVITY_DEFAULT 133
 
 // Returned by NativeControls_GetPlayerDevice when a player has no device. Also a
 // valid index into the device table, so callers can use one sentinel for both.
@@ -159,6 +164,10 @@ s32 NativeControls_GetDeadzone(int device);
 
 // Sets the deadzone in memory. The value is clamped, not refused.
 void NativeControls_SetDeadzone(int device, s32 percent);
+
+// Per-device gain applied to both sticks after the deadzone.
+s32 NativeControls_GetSensitivity(int device);
+void NativeControls_SetSensitivity(int device, s32 percent);
 
 // Waits for the device to go neutral, then takes the next press on that device alone and
 // applies it. The binding reads as unbound for the duration; if the capture is cancelled

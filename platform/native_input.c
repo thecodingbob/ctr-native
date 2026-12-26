@@ -321,7 +321,7 @@ internal s32 NativeInput_ApplyDeadzone(s32 axis, s32 percent)
 	// magnitude is the full scale. Measuring against the shorter positive end instead would
 	// push the far negative end back outside the axis range.
 	const s32 full = -SDL_JOYSTICK_AXIS_MIN;
-	const s32 dead = percent * full / NATIVE_CONTROLS_DEADZONE_SCALE;
+	const s32 dead = percent * full / NATIVE_CONTROLS_PERCENT_SCALE;
 	const s32 magnitude = (axis < 0) ? -axis : axis;
 
 	// A deadzone wide enough to cover the whole axis trims everything, which leaves nothing
@@ -342,6 +342,12 @@ internal s32 NativeInput_ApplyDeadzone(s32 axis, s32 percent)
 	return (axis < 0) ? -stretched : stretched;
 }
 
+internal u8 NativeInput_StickByte(s32 axis, s32 deadzone, s32 sensitivity)
+{
+	const s32 travel = NativeInput_ApplyDeadzone(axis, deadzone);
+	return NativeInput_AxisToByte(travel * sensitivity / NATIVE_CONTROLS_PERCENT_SCALE);
+}
+
 internal void NativeInput_ApplyController(s32 slot)
 {
 	struct NativeInputController *nativeController = &s_controllers[slot];
@@ -356,6 +362,7 @@ internal void NativeInput_ApplyController(s32 slot)
 	int device = nativeController->device;
 	u16 buttons = NativeInput_ReadDeviceButtons(device, gamepad);
 	const s32 deadzone = NativeControls_GetDeadzone(device);
+	const s32 sensitivity = NativeControls_GetSensitivity(device);
 
 	snapshot->connected = 1;
 	snapshot->status = 0;
@@ -367,10 +374,10 @@ internal void NativeInput_ApplyController(s32 slot)
 	s32 leftY = NativeInput_ControllerButtonState(gamepad, NativeControls_GetBinding(device, NATIVE_CONTROLS_BIND_AXIS_LEFT_Y));
 
 	NativeInput_SetSnapshotButtons(snapshot, buttons);
-	snapshot->analog[0] = NativeInput_AxisToByte(NativeInput_ApplyDeadzone(rightX, deadzone));
-	snapshot->analog[1] = NativeInput_AxisToByte(NativeInput_ApplyDeadzone(rightY, deadzone));
-	snapshot->analog[2] = NativeInput_AxisToByte(NativeInput_ApplyDeadzone(leftX, deadzone));
-	snapshot->analog[3] = NativeInput_AxisToByte(NativeInput_ApplyDeadzone(leftY, deadzone));
+	snapshot->analog[0] = NativeInput_StickByte(rightX, deadzone, sensitivity);
+	snapshot->analog[1] = NativeInput_StickByte(rightY, deadzone, sensitivity);
+	snapshot->analog[2] = NativeInput_StickByte(leftX, deadzone, sensitivity);
+	snapshot->analog[3] = NativeInput_StickByte(leftY, deadzone, sensitivity);
 }
 
 internal u16 NativeInput_ReadKeyboard(int device)

@@ -16,7 +16,9 @@ enum ControlsRowKind
 	CONTROLS_ROW_VIBRATION,
 	CONTROLS_ROW_BINDING,
 	CONTROLS_ROW_DEADZONE,
+	CONTROLS_ROW_SENSITIVITY,
 	CONTROLS_ROW_RESTORE,
+	CONTROLS_ROW_KIND_COUNT,
 };
 
 struct ControlsRow
@@ -48,7 +50,8 @@ static struct FullScreenMenu_Scroll s_scroll = {0};
 
 // Rebuilt every frame from the selected player's device, because the device can
 // change under the cursor at any time via hotplug or the row above.
-static struct ControlsRow s_rows[NATIVE_CONTROLS_BIND_COUNT + 4];
+// Each kind has one row except bindings, which have one per control.
+static struct ControlsRow s_rows[CONTROLS_ROW_KIND_COUNT - 1 + NATIVE_CONTROLS_BIND_COUNT];
 static int s_rowCount;
 
 static char s_valueBuffer[80];
@@ -114,13 +117,10 @@ static void Controls_BuildRows(void)
 		s_rowCount++;
 	}
 
-	// Only for a device with axes to trim: the keyboard's stick rows are hidden above, so
-	// a deadzone there would be a figure that changes nothing.
 	if (hasAnalog)
 	{
-		s_rows[s_rowCount].kind = CONTROLS_ROW_DEADZONE;
-		s_rows[s_rowCount].binding = -1;
-		s_rowCount++;
+		s_rows[s_rowCount++] = (struct ControlsRow){CONTROLS_ROW_DEADZONE, -1};
+		s_rows[s_rowCount++] = (struct ControlsRow){CONTROLS_ROW_SENSITIVITY, -1};
 	}
 
 	s_rows[s_rowCount].kind = CONTROLS_ROW_RESTORE;
@@ -336,9 +336,7 @@ static void Controls_SelectPlayer(int player)
 	s_player = player;
 }
 
-// Nudges the deadzone like a config slider: same cadence for a held direction, same
-// clamping at the ends.
-static void Controls_AdjustDeadzone(int device, int tapped, int held)
+static void Controls_AdjustStick(int device, int kind, u32 tapped, u32 held)
 {
 	if (device == NATIVE_CONTROLS_NO_DEVICE)
 	{
@@ -346,9 +344,20 @@ static void Controls_AdjustDeadzone(int device, int tapped, int held)
 		return;
 	}
 
+	if (kind == CONTROLS_ROW_SENSITIVITY)
+	{
+		int value = NativeControls_GetSensitivity(device);
+		if (FullScreenMenu_OptionAdjust(&value, tapped, held, NATIVE_CONTROLS_SENSITIVITY_MIN,
+		                                NATIVE_CONTROLS_SENSITIVITY_MAX, NATIVE_CONTROLS_SENSITIVITY_STEP))
+		{
+			NativeControls_SetSensitivity(device, value);
+		}
+		return;
+	}
+
 	int value = NativeControls_GetDeadzone(device);
 
-	if (FullScreenMenu_OptionAdjust(&value, (u32)tapped, (u32)held, NATIVE_CONTROLS_DEADZONE_MIN,
+	if (FullScreenMenu_OptionAdjust(&value, tapped, held, NATIVE_CONTROLS_DEADZONE_MIN,
 	                                NATIVE_CONTROLS_DEADZONE_MAX, NATIVE_CONTROLS_DEADZONE_STEP))
 	{
 		NativeControls_SetDeadzone(device, value);
@@ -381,6 +390,7 @@ static void Controls_HandleConfirm(int device, const struct ControlsRow *row)
 		OtherFX_Play(0, 1);
 		break;
 
+	case CONTROLS_ROW_SENSITIVITY:
 	case CONTROLS_ROW_DEADZONE:
 		// Left and Right are the editing gesture here; Cross has nothing to confirm.
 		OtherFX_Play(2, 1);
@@ -483,9 +493,10 @@ static void Controls_DrawValue(int device, const struct ControlsRow *row, int y,
 		return;
 	}
 
-	if ((row->kind == CONTROLS_ROW_DEADZONE) && (device != NATIVE_CONTROLS_NO_DEVICE))
+	if ((row->kind == CONTROLS_ROW_DEADZONE || row->kind == CONTROLS_ROW_SENSITIVITY) && (device != NATIVE_CONTROLS_NO_DEVICE))
 	{
-		FullScreenMenu_DrawPercent(NativeControls_GetDeadzone(device), y, ot);
+		const int value = row->kind == CONTROLS_ROW_SENSITIVITY ? NativeControls_GetSensitivity(device) : NativeControls_GetDeadzone(device);
+		FullScreenMenu_DrawPercent(value, y, ot);
 		return;
 	}
 
@@ -555,6 +566,9 @@ static void Controls_DrawRow(const void *context, int index, int y, bool selecte
 		break;
 	case CONTROLS_ROW_DEADZONE:
 		label = LANG_GetString(LNG_EXPANDED_DEADZONE);
+		break;
+	case CONTROLS_ROW_SENSITIVITY:
+		label = LANG_GetString(LNG_EXPANDED_SENSITIVITY);
 		break;
 	case CONTROLS_ROW_RESTORE:
 		label = LANG_GetString(LNG_EXPANDED_RESTORE_DEFAULTS);
@@ -648,9 +662,10 @@ static void Controls_HandleInput(struct RectMenu *menu, u32 tapped, u32 held, in
 		Controls_OpenPicker();
 		OtherFX_Play(0, 1);
 	}
-	else if (s_rows[menu->rowSelected].kind == CONTROLS_ROW_DEADZONE)
+	else if (s_rows[menu->rowSelected].kind == CONTROLS_ROW_DEADZONE ||
+	         s_rows[menu->rowSelected].kind == CONTROLS_ROW_SENSITIVITY)
 	{
-		Controls_AdjustDeadzone(device, (int)tapped, (int)held);
+		Controls_AdjustStick(device, s_rows[menu->rowSelected].kind, tapped, held);
 	}
 	else if (s_rows[menu->rowSelected].kind == CONTROLS_ROW_VIBRATION && (tapped & (BTN_LEFT | BTN_RIGHT)) != 0)
 	{

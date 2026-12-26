@@ -1015,6 +1015,23 @@ static void TestDeadzoneTrimsCentreAndKeepsFullTravel(void)
 	}
 }
 
+static void TestStickSensitivity(void)
+{
+	CTR_TEST_SECTION("stick gain is applied after the deadzone and before packet quantization");
+	bool unchanged = true;
+	for (s32 axis = SDL_JOYSTICK_AXIS_MIN; axis <= SDL_JOYSTICK_AXIS_MAX; axis++)
+	{
+		unchanged &= NativeInput_StickByte(axis, 0, 100) == NativeInput_AxisToByte(axis);
+	}
+	CTR_TEST_CHECK(unchanged, "100 percent preserves every previous axis value");
+	CTR_TEST_CHECK_EQ(NativeInput_StickByte(0, 0, 133), 128, "centre remains neutral");
+	CTR_TEST_CHECK_EQ(NativeInput_StickByte(16384, 0, 133), 213, "half travel gains 33 percent");
+	CTR_TEST_CHECK_EQ(NativeInput_StickByte(-16384, 0, 133), 43, "negative travel gets the same gain");
+	CTR_TEST_CHECK_EQ(NativeInput_StickByte(25000, 0, 133), 255, "positive travel saturates");
+	CTR_TEST_CHECK_EQ(NativeInput_StickByte(-25000, 0, 133), 0, "negative travel saturates");
+	CTR_TEST_CHECK_EQ(NativeInput_StickByte(8192, 25, 300), 128, "gain cannot amplify drift inside the deadzone");
+}
+
 // Restoring defaults has to take the deadzone with it, or a pad the player reset would
 // keep trimming input it no longer shows a figure for.
 static void TestRestoreDefaultsClearsTheDeadzone(void)
@@ -1027,10 +1044,12 @@ static void TestRestoreDefaultsClearsTheDeadzone(void)
 	SetupDevices(1, pads, &keyboard);
 
 	NativeControls_SetDeadzone(pads[0], 30);
+	NativeControls_SetSensitivity(pads[0], 100);
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(pads[0]) == 30, "the deadzone takes");
 
 	NativeControls_RestoreDeviceDefaults(pads[0]);
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(pads[0]) == NATIVE_CONTROLS_DEADZONE_DEFAULT, "the default is back");
+	CTR_TEST_CHECK_EQ(NativeControls_GetSensitivity(pads[0]), 133, "restore defaults resets stick sensitivity");
 }
 
 // The value is clamped at both ends however it arrives, so a hand-edited file cannot
@@ -1068,6 +1087,7 @@ static void TestDeadzoneRoundTripsPerDevice(void)
 
 	NativeControls_SetDeadzone(pads[0], 15);
 	NativeControls_SetDeadzone(pads[1], 40);
+	NativeControls_SetSensitivity(pads[0], 100);
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(pads[0]) == 15, "the first pad keeps its own figure");
 
 	// The menu's flush is what reaches the file.
@@ -1082,6 +1102,8 @@ static void TestDeadzoneRoundTripsPerDevice(void)
 
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(reloadedPads[0]) == 15, "the first pad's figure survived");
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(reloadedPads[1]) == 40, "the second pad's figure survived");
+	CTR_TEST_CHECK_EQ(NativeControls_GetSensitivity(reloadedPads[0]), 100, "custom sensitivity survives reload");
+	CTR_TEST_CHECK_EQ(NativeControls_GetSensitivity(reloadedPads[1]), 133, "another pad retains the default gain");
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(reloadedKeyboard) == NATIVE_CONTROLS_DEADZONE_DEFAULT,
 	      "the keyboard has no figure of its own");
 }
@@ -1108,6 +1130,11 @@ static void TestAHandEditedDeadzoneCannotExceedTheMaximum(void)
 	SetupDevices(1, pads, &keyboard);
 
 	CTR_TEST_CHECK(NativeControls_GetDeadzone(pads[0]) == NATIVE_CONTROLS_DEADZONE_MAX, "it clamps to the maximum");
+	CTR_TEST_CHECK_EQ(NativeControls_GetSensitivity(pads[0]), 133, "older profiles without sensitivity use the default");
+	NativeControls_SetSensitivity(pads[0], 0);
+	CTR_TEST_CHECK_EQ(NativeControls_GetSensitivity(pads[0]), 1, "sensitivity cannot disable the axes");
+	NativeControls_SetSensitivity(pads[0], 301);
+	CTR_TEST_CHECK_EQ(NativeControls_GetSensitivity(pads[0]), 300, "gain is capped at triple travel");
 
 	// And the clamped value is one the input layer can actually rescale.
 	CTR_TEST_CHECK(NativeInput_AxisToByte(NativeInput_ApplyDeadzone(SDL_JOYSTICK_AXIS_MIN, NativeControls_GetDeadzone(pads[0]))) == 0x00,
@@ -1725,6 +1752,7 @@ int main(void)
 	TestDisabledPlayerLeavesAHole();
 	TestTheKeyboardReportsAPadLikeAnyOtherDevice();
 	TestDeadzoneTrimsCentreAndKeepsFullTravel();
+	TestStickSensitivity();
 	TestRestoreDefaultsClearsTheDeadzone();
 	TestDeadzoneIsClamped();
 	TestDeadzoneRoundTripsPerDevice();
