@@ -2,7 +2,7 @@
 
 The **Controls** screen decides which device each of the four
 players uses, and lets you rebind every button and stick direction on it.
-Bindings, device assignments, deadzones and vibration apply immediately and are
+Bindings, device assignments, deadzones, stick sensitivity and vibration apply immediately and are
 remembered in `controls.ini`.
 
 ## Opening the screen
@@ -80,6 +80,16 @@ unless your stick actually drifts.
 Like the bindings, the figure belongs to the device rather than the player, so
 it is shared by two identical controllers, and `Restore Defaults` puts it back to 0. The keyboard has no axes, so the row is not shown for it.
 
+## Stick sensitivity
+
+Use `Left` and `Right` on **SENSITIVITY** to adjust both sticks from 1% to 300%
+in steps of one percentage point. The default **133%** matches DuckStation's
+default gain. At this setting, about three quarters of the travel remaining
+after the deadzone gives full input. Choose **100%** for the previous response.
+
+The setting follows the controller profile. Existing profiles without a value
+start at 133%, and **Restore Defaults** returns to 133%. The D-pad is unaffected.
+
 ## Editing someone else's controls
 
 `L1` and `R1` on player 1's device switch between players, and the cursor jumps
@@ -94,7 +104,7 @@ for them — which is enough to give them a device back.
 
 ## `controls.ini`
 
-Your bindings, deadzones, player assignment and vibration are kept in `controls.ini`, next to
+Your bindings, deadzones, sensitivity, player assignment and vibration are kept in `controls.ini`, next to
 `config.ini`, and rewritten after every change. Values are readable names rather
 than numbers, so the file can be edited by hand:
 
@@ -113,6 +123,7 @@ name = Xbox 360 Controller
 cross = A
 l2 = Left Trigger
 deadzone = 15
+sensitivity = 133
 ```
 
 Keyboard values are key names such as `C`, `Space` or `Left Shift`. Controller
