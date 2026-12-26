@@ -655,6 +655,24 @@ s32 NativeGte_NclipProjectedTriangle(const s16 *a, const s16 *b, const s16 *c)
 	return GTE_Nclip();
 }
 
+void NativeGte_NclipProjectedQuad(const s16 *a, const s16 *b, const s16 *c, const s16 *d, s32 *first, s32 *second)
+{
+	s64 area;
+	if (NATIVE_PGXP_ACTIVE() && NativePgxp_TryLoadQuad(a, b, c, d, first, &area))
+	{
+		C2_SXY0 = CTR_ReadU32LE(d);
+		C2_SXY1 = CTR_ReadU32LE(b);
+		C2_SXY2 = CTR_ReadU32LE(c);
+		m_sf = 0;
+		C2_MAC0 = (s32)F(area);
+		C2_FLAG = 0;
+		*second = C2_MAC0;
+		return;
+	}
+	*first = NativeGte_NclipProjectedTriangle(a, b, c);
+	*second = NativeGte_NclipProjectedTriangle(d, b, c);
+}
+
 int GTE_operator(int op)
 {
 	int v;

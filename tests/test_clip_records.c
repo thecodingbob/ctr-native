@@ -44,6 +44,8 @@ static int DrawLevelOvr1P_ResolveProjectedOtIndex(const struct QuadBlock *block,
 }
 
 #include "game/226/226_clip_records.h"
+#include "game/RenderLevel/LevelFaces.h"
+#include "game/226/226_visibility.h"
 
 enum TestWriter
 {
@@ -227,8 +229,46 @@ static void TestCapacity(enum TestWriter writer)
 	}
 }
 
+static void TestViewportEdge(void)
+{
+	struct DrawLevelOvr1PScratchVertex face[4] = {0};
+	const int indices[] = {0, 1, 2, 3};
+	s_scratch.clipWindowPacked = CTR_PackS16Pair(512, 240);
+	for (int i = 0; i < 4; i++)
+	{
+		face[i].posScreen[0] = 256 + i * 10;
+		face[i].posScreen[1] = 250;
+		face[i].depth = 160;
+	}
+	face[0].posScreen[1] = 246;
+	gCTRNativeScratchpadBase = (u8 *)face;
+	const u32 packed = CTR_ReadU32LE(face[0].posScreen);
+	*LevelScreen_Slot(face[0].posScreen) = (NativeProjectionVertex){256, 239.75f, 160, packed};
+	g_config.renderer = RENDERER_CLASSIC;
+	CTR_TEST_CHECK(DrawLevelOvr1P_IsOffscreen(face, indices, 4, NULL), "Classic keeps retail bottom clipping");
+	g_config.renderer = RENDERER_NATIVE;
+	CTR_TEST_CHECK(!DrawLevelOvr1P_IsOffscreen(face, indices, 4, NULL), "Native retains a panel corner near the bottom edge");
+	const struct NativeQuadPoint clipped[] = {{256, 241, 130}, {266, 250, 160}, {276, 250, 160}};
+	CTR_TEST_CHECK(DrawLevelOvr1P_IsOffscreen(face, indices, 3, clipped), "clipped corners supersede the subdivision scratch positions");
+	s_scratch.depthClipThreshold = 129;
+	face[1].depth = 100;
+	CTR_TEST_CHECK(!DrawLevelOvr1P_IsOffscreen(face, indices + 1, 3, NULL), "a saturated corner defers rejection until near clipping");
+	face[1].depth = 160;
+	CTR_TEST_CHECK(DrawLevelOvr1P_IsOffscreen(face, indices + 1, 3, NULL), "an unrelated offscreen triangle is still culled");
+	g_config.renderer = RENDERER_PGXP;
+	NativeProjection_Project(256, 239.75f, 160, packed);
+	NativePgxp_StoreGteSXY(face[0].posScreen, 14, packed);
+	CTR_TEST_CHECK(!DrawLevelOvr1P_IsOffscreen(face, indices, 3, NULL), "PGXP retains a triangle near the bottom edge");
+	face[0].posScreen[1] = 250;
+	CTR_TEST_CHECK(DrawLevelOvr1P_IsOffscreen(face, indices, 4, NULL), "a panel well below the viewport is still culled");
+	g_config.renderer = RENDERER_CLASSIC;
+	gCTRNativeScratchpadBase = NULL;
+}
+
 int main(void)
 {
+	CTR_TEST_SECTION("Projected viewport edges");
+	TestViewportEdge();
 	for (enum TestWriter writer = WRITER_GENERIC; writer < WRITER_COUNT; writer++)
 	{
 		CTR_TEST_SECTION(s_writerNames[writer]);

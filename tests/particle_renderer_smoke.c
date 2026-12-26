@@ -2,6 +2,7 @@
 #include <shared/ctr_test.h>
 #include "../game/Particle.c"
 #include <game/LIST.c>
+#include <game/widescreen.c>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -269,6 +270,32 @@ int main(void)
 	CHECK(backBuffer.primMem.cursor == prim + NATIVE_QUAD_WORDS + 1);
 	CHECK(packets.nativeQuad.points[0].x == 240.25f && packets.nativeQuad.points[2].x == 272.25f);
 	CHECK(packets.nativeQuad.points[3].w == 1024);
+	CTR_TEST_SECTION("rotating fireball keeps its shape when switching aspect ratio");
+	{
+		struct Particle fire = particle;
+		fire.flagsAxis = PARTICLE_AXIS_FLAG_ROT_Y | PARTICLE_AXIS_FLAG_SCALE_X;
+		fire.axis[PARTICLE_AXIS_SCALE_X_OR_LINE_SCALE].startVal = 0xA00;
+		data.trigApprox[0] = (struct TrigTable){.sin = 0, .cos = FP_ONE};
+		const int factors[] = {1000, 750, 833, 563};
+		for (unsigned aspect = 0; aspect < len(factors); aspect++)
+		{
+			g_config.aspectRatio = aspect;
+			for (int quarter = 0; quarter <= 1; quarter++)
+			{
+				fire.axis[PARTICLE_AXIS_ROT_Y_OR_LINE_PREV_Z].startVal = quarter * ANG_HALF_PI;
+				backBuffer.primMem.cursor = prim;
+				Particle_RenderList(&pushBuffer, &fire);
+				const struct NativeQuadPoint *points = packets.nativeQuad.points;
+				const int extent = quarter ? 34 : 32;
+				const int horizontal = 0x1400 * factors[aspect] / 1000;
+				CHECK(points[2].x - points[0].x == (float)(extent * horizontal) / (2 * FP_ONE));
+				CHECK(points[0].x + points[2].x == 512.5f);
+				CHECK(points[2].y - points[0].y == (quarter ? -10.0f : 10.625f));
+				CHECK(points[0].w == 1024);
+			}
+		}
+		g_config.aspectRatio = 0;
+	}
 	CTR_TEST_SECTION("rotated smoke matches general projection at extended depth");
 	{
 		const s16 rotation[3][3] = {{7141, -4012, 0}, {2006, 3570, 0}, {0, 0, FP_ONE}};

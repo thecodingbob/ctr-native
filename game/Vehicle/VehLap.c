@@ -34,30 +34,49 @@ void VehLap_UpdateProgress(struct Driver *driver)
 		return;
 	}
 
-	checkpointIndex = -1;
+	level = GAME_TRACKER->level1;
+	const int nodeCount = level->cnt_restart_points;
+	if (nodeCount <= 0 || nodeCount > VEH_LAP_INVALID_CHECKPOINT)
+	{
+		return;
+	}
 
 	if ((driver->actionsFlagSet & ACTION_BOT) != 0)
 	{
 		checkpointIndex = driver->botData.ai_quadblock_checkpointIndex;
+		// During jumps the AI can report a surface with no checkpoint.
+		// Keep projecting movement along the last valid segment.
+		if (checkpointIndex >= nodeCount)
+		{
+			checkpointIndex = driver->checkpoint.currentIndex;
+		}
 	}
 	else
 	{
 		struct QuadBlock *quad = driver->lastValid;
 
-		if ((quad != NULL) && (quad->checkpointIndex != VEH_LAP_INVALID_CHECKPOINT))
+		if (quad == NULL)
 		{
-			checkpointIndex = quad->checkpointIndex;
+			return;
 		}
+		checkpointIndex = quad->checkpointIndex;
 	}
-	level = GAME_TRACKER->level1;
-	if (((u32)(level->cnt_restart_points - 1) >= VEH_LAP_INVALID_CHECKPOINT) || (checkpointIndex < 0))
+	if (checkpointIndex >= nodeCount)
 	{
 		return;
 	}
 
 	nodes = level->ptr_restart_points;
 	checkpointNode = &nodes[checkpointIndex];
+	if (checkpointNode->nextIndex_forward >= nodeCount)
+	{
+		return;
+	}
 	progressNode = &nodes[checkpointNode->nextIndex_forward];
+	if (progressNode->nextIndex_forward >= nodeCount)
+	{
+		return;
+	}
 	nextNode = &nodes[progressNode->nextIndex_forward];
 
 	// NOTE(aalhendi): Retail snapshots the world position before normalizing

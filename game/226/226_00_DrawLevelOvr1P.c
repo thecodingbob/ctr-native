@@ -1424,21 +1424,6 @@ static void Ovr226_800a2c4c_ApplyWaterRenderedColorFades(struct DrawLevelOvr1PSc
 	}
 }
 
-static int DrawLevelOvr1P_NclipProjected(const struct DrawLevelOvr1PScratchVertex *projected, const int *indices)
-{
-	const struct DrawLevelOvr1PScratchVertex *vertex0 = &projected[indices[0]];
-	const struct DrawLevelOvr1PScratchVertex *vertex1 = &projected[indices[1]];
-	const struct DrawLevelOvr1PScratchVertex *vertex2 = &projected[indices[2]];
-	if (g_config.renderer == RENDERER_NATIVE)
-	{
-		const NativeProjectionVertex a = LevelScreen_Read(vertex0->posScreen);
-		const NativeProjectionVertex b = LevelScreen_Read(vertex1->posScreen);
-		const NativeProjectionVertex c = LevelScreen_Read(vertex2->posScreen);
-		return (s32)NativeProjection_Area(&a, &b, &c);
-	}
-	return NativeGte_NclipProjectedTriangle(vertex0->posScreen, vertex1->posScreen, vertex2->posScreen);
-}
-
 static u32 DrawLevelOvr1P_PackProjectedSxy(const struct DrawLevelOvr1PScratchVertex *projected)
 {
 	return (u16)projected->posScreen[0] | ((u32)(u16)projected->posScreen[1] << 16);
@@ -1454,39 +1439,7 @@ static void DrawLevelOvr1P_WriteProjectedXY(VERTTYPE *xy, const struct DrawLevel
 	CtrGpu_CopyPackedXY(xy, &projected->posScreen[0], DrawLevelOvr1P_PackProjectedSxy(projected));
 }
 
-static int DrawLevelOvr1P_IsProjectedPolyOffscreenPacked(const struct DrawLevelOvr1PScratchVertex *projected, const int *indices, int count)
-{
-	u32 packedWindow = DrawLevelOvr1P_Scratch()->clipWindowPacked;
-	u32 packedAnd = 0xffffffff;
-	u32 packedSubOr = 0;
-
-	for (s32 vertexIndex = 0; vertexIndex < count; vertexIndex++)
-	{
-		u32 packedSxy = DrawLevelOvr1P_PackProjectedSxy(&projected[indices[vertexIndex]]);
-
-		packedAnd &= packedSxy;
-		packedSubOr |= packedSxy - packedWindow;
-	}
-
-	// NOTE(aalhendi): Retail uses packed SXY sign bits to reject polys that are
-	// wholly left/right/top/bottom of the pushbuffer rectangle.
-	u32 packedReject = ~packedSubOr | packedAnd;
-	return ((s32)packedReject < 0) || ((s32)(packedReject << 16) < 0);
-}
-
-static int DrawLevelOvr1P_IsProjectedFaceOffscreen(struct PushBuffer *pb, const struct DrawLevelOvr1PScratchVertex *projected, const int *indices)
-{
-	(void)pb;
-
-	return DrawLevelOvr1P_IsProjectedPolyOffscreenPacked(projected, indices, 4);
-}
-
-static int DrawLevelOvr1P_IsProjectedTriOffscreen(struct PushBuffer *pb, const struct DrawLevelOvr1PScratchVertex *projected, const int *indices)
-{
-	(void)pb;
-
-	return DrawLevelOvr1P_IsProjectedPolyOffscreenPacked(projected, indices, 3);
-}
+#include "226_visibility.h"
 
 static int DrawLevelOvr1P_IsProjectedFaceFullyNear(const struct DrawLevelOvr1PScratchVertex *projected, const int *indices)
 {
@@ -2663,7 +2616,7 @@ static int Ovr226_800aad44_EmitClipRecordGT4(struct PushBuffer *pb, struct PrimM
 
 	DrawLevelOvr1P_ProjectClipCorner(&emit[3], &projected[indices[3]], &points[3]);
 
-	if (DrawLevelOvr1P_IsProjectedFaceOffscreen(pb, emit, emitIndices))
+	if (DrawLevelOvr1P_IsOffscreen(emit, emitIndices, len(emit), points))
 	{
 		return 1;
 	}
@@ -2690,6 +2643,7 @@ static int Ovr226_800aad44_EmitClipRecordGT4(struct PushBuffer *pb, struct PrimM
 static int Ovr226_800aac00_EmitClipRecordGT3(struct PushBuffer *pb, struct PrimMem *primMem, u32 *otEntry, const struct DrawLevelOvr1PScratchVertex *projected,
                                              const int *indices, const struct DrawLevelOvr1PClipRecord *record)
 {
+	(void)pb;
 	struct DrawLevelOvr1PScratchVertex emit[3];
 	int emitIndices[3] = {0, 1, 2};
 
@@ -2701,7 +2655,7 @@ static int Ovr226_800aac00_EmitClipRecordGT3(struct PushBuffer *pb, struct PrimM
 		return 1;
 	}
 
-	if (DrawLevelOvr1P_IsProjectedTriOffscreen(pb, emit, emitIndices))
+	if (DrawLevelOvr1P_IsOffscreen(emit, emitIndices, len(emit), points))
 	{
 		return 1;
 	}
@@ -3376,19 +3330,28 @@ static int DrawLevelOvr1P_SelectDirectBit(s32 nclipResult, u32 tableWord, u32 dr
 static u32 DrawLevelOvr1P_SelectDirectMask(const struct QuadBlock *block, const struct DrawLevelOvr1PScratchVertex *projected, const int *indices,
                                            u32 tableWord, u32 allowedMask)
 {
-	int primaryIndices[3] = {indices[0], indices[1], indices[2]};
-	int secondaryNclipIndices[3] = {indices[3], indices[1], indices[2]};
-	u32 drawOrderLow = DrawLevelOvr1P_GetActiveDrawOrderLow();
-	u32 directMask;
-
-	// NOTE(aalhendi): Retail derives direct offsets 4/8 from the GTE NCLIP
-	// sign folded with scratch 0x7c and the selected scratch table word.
 	(void)block;
-	directMask = DrawLevelOvr1P_SelectDirectBit(DrawLevelOvr1P_NclipProjected(projected, primaryIndices), tableWord, drawOrderLow, 1,
-	                                            DRAW_LEVEL_OVR1P_DIRECT_TRI_PRIMARY);
-	directMask |= DrawLevelOvr1P_SelectDirectBit(DrawLevelOvr1P_NclipProjected(projected, secondaryNclipIndices), tableWord, drawOrderLow, 0,
-	                                             DRAW_LEVEL_OVR1P_DIRECT_TRI_SECONDARY);
-
+	const s16 *a = projected[indices[0]].posScreen;
+	const s16 *b = projected[indices[1]].posScreen;
+	const s16 *c = projected[indices[2]].posScreen;
+	const s16 *d = projected[indices[3]].posScreen;
+	s32 primary, secondary;
+	if (g_config.renderer == RENDERER_NATIVE)
+	{
+		const NativeProjectionVertex v0 = LevelScreen_Read(a);
+		const NativeProjectionVertex v1 = LevelScreen_Read(b);
+		const NativeProjectionVertex v2 = LevelScreen_Read(c);
+		const NativeProjectionVertex v3 = LevelScreen_Read(d);
+		primary = (s32)NativeProjection_Area(&v0, &v1, &v2);
+		secondary = (s32)NativeProjection_Area(&v3, &v1, &v2);
+	}
+	else
+	{
+		NativeGte_NclipProjectedQuad(a, b, c, d, &primary, &secondary);
+	}
+	const u32 drawOrderLow = DrawLevelOvr1P_GetActiveDrawOrderLow();
+	u32 directMask = DrawLevelOvr1P_SelectDirectBit(primary, tableWord, drawOrderLow, 1, DRAW_LEVEL_OVR1P_DIRECT_TRI_PRIMARY);
+	directMask |= DrawLevelOvr1P_SelectDirectBit(secondary, tableWord, drawOrderLow, 0, DRAW_LEVEL_OVR1P_DIRECT_TRI_SECONDARY);
 	return directMask & allowedMask;
 }
 
@@ -3410,7 +3373,7 @@ static int Ovr226_800a18c0_FullDynamicRecursiveGate(const struct DrawLevelOvr1PS
 	gate->forceDirect = 0;
 	DrawLevelOvr1P_Scratch()->directMask = allowedMask;
 
-	if (DrawLevelOvr1P_IsProjectedPolyOffscreenPacked(projected, indices, 4))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 0;
 	}
@@ -3951,7 +3914,7 @@ static int DrawLevelOvr1P_CopiedGridDirectPreflight(struct PushBuffer *pb, struc
 	// List/default 0x800a7588/0x800a91a8 use this same branch shape.
 	DrawLevelOvr1P_Scratch()->directMask = allowedMask;
 
-	if (DrawLevelOvr1P_IsProjectedFaceOffscreen(pb, projected, indices))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 1;
 	}
@@ -4452,28 +4415,14 @@ static int Ovr226_800a4c0c_DispatchGround4x1RenderedDirectTail(struct PushBuffer
 static int Ovr226_800a3b90_SelectAndStoreGround4x1DirectMask(const struct DrawLevelOvr1PScratchVertex *projected, const int *indices, u32 allowedMask,
                                                              u32 *directMask)
 {
-	int primaryIndices[3] = {indices[0], indices[1], indices[2]};
-	int secondaryIndices[3] = {indices[3], indices[1], indices[2]};
-	u32 tableWord = DrawLevelOvr1P_Scratch()->selected4x1TableWord;
-	u32 drawOrderLow = DrawLevelOvr1P_GetActiveDrawOrderLow();
-
-	// NOTE(aalhendi): Retail 0x800a3b90 leaves the caller mask in scratch 0x70
-	// when the packed-SXY reject exits before final direct-mask storage.
+	const u32 tableWord = DrawLevelOvr1P_Scratch()->selected4x1TableWord;
+	// Preserve the caller mask on early rejection.
 	DrawLevelOvr1P_Scratch()->directMask = allowedMask;
-
-	s32 primaryNclip = DrawLevelOvr1P_NclipProjected(projected, primaryIndices);
-	s32 secondaryNclip = DrawLevelOvr1P_NclipProjected(projected, secondaryIndices);
-
-	if (DrawLevelOvr1P_IsProjectedFaceOffscreen(NULL, projected, indices))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 0;
 	}
-
-	*directMask = DrawLevelOvr1P_SelectDirectBit(primaryNclip, tableWord, drawOrderLow, 1, DRAW_LEVEL_OVR1P_DIRECT_TRI_PRIMARY);
-	*directMask |= DrawLevelOvr1P_SelectDirectBit(secondaryNclip, tableWord, drawOrderLow, 0, DRAW_LEVEL_OVR1P_DIRECT_TRI_SECONDARY);
-	*directMask &= allowedMask;
-	DrawLevelOvr1P_Scratch()->directMask = *directMask;
-
+	*directMask = DrawLevelOvr1P_SelectAndStoreDirectMask(NULL, projected, indices, tableWord, allowedMask);
 	return *directMask != 0;
 }
 
@@ -4557,22 +4506,11 @@ static int Ovr226_800a39c4_DispatchGround4x1HelperWrappers(struct PushBuffer *pb
 static int Ovr226_800a3c70_SelectAndStoreGround4x1SelectorDirectMask(const struct DrawLevelOvr1PScratchVertex *projected, const int *indices, u32 tableWord,
                                                                      u32 *directMask)
 {
-	int primaryIndices[3] = {indices[0], indices[1], indices[2]};
-	int secondaryIndices[3] = {indices[3], indices[1], indices[2]};
-	u32 drawOrderLow = DrawLevelOvr1P_GetActiveDrawOrderLow();
-
-	s32 primaryNclip = DrawLevelOvr1P_NclipProjected(projected, primaryIndices);
-	s32 secondaryNclip = DrawLevelOvr1P_NclipProjected(projected, secondaryIndices);
-
-	if (DrawLevelOvr1P_IsProjectedFaceOffscreen(NULL, projected, indices))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 0;
 	}
-
-	*directMask = DrawLevelOvr1P_SelectDirectBit(primaryNclip, tableWord, drawOrderLow, 1, DRAW_LEVEL_OVR1P_DIRECT_TRI_PRIMARY);
-	*directMask |= DrawLevelOvr1P_SelectDirectBit(secondaryNclip, tableWord, drawOrderLow, 0, DRAW_LEVEL_OVR1P_DIRECT_TRI_SECONDARY);
-	DrawLevelOvr1P_Scratch()->directMask = *directMask;
-
+	*directMask = DrawLevelOvr1P_SelectAndStoreDirectMask(NULL, projected, indices, tableWord, DRAW_LEVEL_OVR1P_DIRECT_QUAD);
 	return *directMask != 0;
 }
 
@@ -7600,7 +7538,7 @@ static int Ovr226_800a19a8_SelectFullDynamicDirectSlot(struct QuadBlock *block, 
 {
 	u32 tableWord = DrawLevelOvr1P_Select4x1ProjectedFace(projected, block, faceIndex, indices);
 
-	if (DrawLevelOvr1P_IsProjectedPolyOffscreenPacked(projected, indices, 4))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 0;
 	}
@@ -7923,7 +7861,7 @@ static int Ovr226_800a1338_DispatchFullDynamicLowDirect(struct PushBuffer *pb, s
 	const int *indices = sDrawLevelOvr1PFullDynamicLowIndices;
 	u32 directMask;
 
-	if (DrawLevelOvr1P_IsProjectedPolyOffscreenPacked(projected, indices, 4))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 1;
 	}
@@ -9278,7 +9216,7 @@ static int Ovr226_800a25d0_WaterListFaceGate(struct PushBuffer *pb, struct PrimM
 	// NOTE(aalhendi): Retail 0x800a25d0..0x800a27b8 owns the shared water-list
 	// face gate: packed rectangle reject, color-derived direct mask, top-frame
 	// OT inheritance, near-mask selection, and recursive child dispatch.
-	if (DrawLevelOvr1P_IsProjectedFaceOffscreen(pb, projected, indices))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 1;
 	}
@@ -9868,7 +9806,7 @@ static int Ovr226_800a30f0_WaterRenderedFaceGate(struct PushBuffer *pb, struct P
 		return Ovr226_800a31bc_WaterRenderedNearDispatch(pb, primMem, block, projected, indices, faceIndex, depth, allowedMask, inheritedOtEntry);
 	}
 
-	if (DrawLevelOvr1P_IsProjectedFaceOffscreen(pb, projected, indices))
+	if (DrawLevelOvr1P_IsOffscreen(projected, indices, 4, NULL))
 	{
 		return 1;
 	}

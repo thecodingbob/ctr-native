@@ -1372,6 +1372,14 @@ static void Particle_RenderView(struct GameTracker *gGT, struct PushBuffer *pb, 
 			}
 
 			struct ParticleRenderListMatrix matrix = Particle_RenderList_BuildNormalMatrix(particle, flagsAxis);
+			// The camera already scales the center. Scale both rotated offsets
+			// contributing to screen X so the sprite keeps its shape.
+			if (g_config.aspectRatio != 0)
+			{
+				const s16 xx = (s16)matrix.r11r12;
+				const s16 xy = (s16)(matrix.r11r12 >> 16);
+				matrix.r11r12 = Particle_RenderList_PackXY(Widescreen_ScaleWidth(xx), Widescreen_ScaleWidth(xy));
+			}
 
 			Particle_RenderList_WriteNormalPrimitive((POLY_FT4 *)prim, icon, flagsAxis, flagsSetColor, color, &matrix, &scratch->depth, pb, origin);
 			Particle_RenderList_LinkAndAdvance(&primCursor, particle, idpp, flagsSetColor, scratch->depth, scratch->ot, privatePacket, resolveOwner != NULL);
